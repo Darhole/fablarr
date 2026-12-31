@@ -58,11 +58,12 @@ export async function api(method, path, data) {
   return body;
 }
 
-let request = 0;
-export async function refresh(redraw = true) {
+let request = 0, newest;
+export const refresh = (redraw = true) => newest = fetchState(redraw);
+async function fetchState(redraw) {
   const current = ++request;
   const next = await api("GET", "/state?have=" + (state?.version ?? ""));
-  if (current !== request) return;
+  if (current !== request) return newest; // so whoever asked still gets what's current
   state = next ?? state; // null when nothing has changed
   document.dispatchEvent(new CustomEvent("snapshot", { detail: redraw }));
 }

@@ -157,28 +157,34 @@ function keyRow(key) {
   return box;
 }
 
-/** Saves only what's given, so edits on other tabs wait for their own Save. */
+/** Saves only what's given, so edits on other tabs wait for their own Save. Returns what's now saved. */
 async function saveSettings(change) {
-  await api("POST", "/settings", change);
-  await refresh(false);
+  const saved = await api("POST", "/settings", change);
   toast("Settings saved");
+  await refresh(false);
+  return saved;
 }
 
 function prowlarrIndexers() {
   const list = h("div", {});
-  let boxes, sitesVersion;
+  let boxes, sitesVersion, loads = 0;
   const load = async () => {
+    const mine = ++loads; // an earlier try can fail after this one works
     ({ sitesVersion } = state);
     boxes = null;
     list.replaceChildren(line("Checking Prowlarr…"));
     try {
-      boxes = (await api("GET", "/sites")).map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
+      const sites = await api("GET", "/sites");
+      if (mine !== loads) return;
+      boxes = sites.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
       list.replaceChildren(...boxes.map(x => h("div", {},
         h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent",
           " · Priority " + x.priority, x.enabled ? "" : " (off in Prowlarr)"),
         state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
       if (!boxes.length) list.append(line("No indexers in Prowlarr yet"));
-    } catch (e) { list.replaceChildren(notice(e.message, "warn")); }
+    } catch (e) {
+      if (mine === loads) list.replaceChildren(notice(e.message, "warn"));
+    }
   };
   const save = button("Save indexers", () => {
     if (!boxes) throw new Error("The list from Prowlarr hasn’t loaded");
@@ -186,7 +192,9 @@ function prowlarrIndexers() {
       siteIds: boxes.filter(b => b.input.checked).map(b => b.id) });
   }, { class: "main" });
   load();
-  return { load, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
+  /** Ticks that aren't saved yet stay, unless they were for another address. */
+  const prowlarrSaved = () => { if (!boxes || state.sitesVersion !== sitesVersion) load(); };
+  return { prowlarrSaved, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
 }
 
 function searching() {
@@ -199,11 +207,11 @@ function searching() {
   const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
   // The box is only sent if someone changed it, as it can be switched off elsewhere meanwhile.
   let drawn;
-  const drawAuto = () => {
-    drawn = { autoSearch: state.settings.autoSearch, sitesVersion: state.sitesVersion };
-    auto.checked = drawn.autoSearch;
+  const drawAuto = ({ autoSearch }) => {
+    drawn = { autoSearch, sitesVersion: state.sitesVersion };
+    auto.checked = autoSearch;
   };
-  drawAuto();
+  drawAuto(s);
   const content = [
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
@@ -214,12 +222,11 @@ function searching() {
       h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")), line("Separate words with commas."), words),
     button("Save changes", async () => {
-      await saveSettings({ ...(auto.checked !== drawn.autoSearch && { autoSearch: auto.checked, sitesVersion: drawn.sitesVersion }),
+      drawAuto(await saveSettings({ ...(auto.checked !== drawn.autoSearch && { autoSearch: auto.checked, sitesVersion: drawn.sitesVersion }),
         preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
-        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
-      drawAuto();
+        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }));
     }, { class: "main" })];
-  return { content, prowlarrSaved: () => { if (state.sitesVersion !== drawn.sitesVersion) drawAuto(); } };
+  return { content, prowlarrSaved: () => { if (state.sitesVersion !== drawn.sitesVersion) drawAuto(state.settings); } };
 }
 
 function requests() {
@@ -231,15 +238,15 @@ function requests() {
     const askDays = h("input", { type: "number", min: 1, value: a.askDays, ariaLabel: "Days" });
     panel.replaceChildren(
       h("section", {}, keyRow(key)),
-      h("section", {}, h("h2", {}, "Limits"),
+      h("section", {}, h("h2", {}, "Rules"),
         h("label", { class: "check" }, newPeople, "New people may ask for books"),
         h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
         h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
         line("Audiobooks and ebooks count together. Admins have no limit."),
-        button("Save limits", async () => {
+        button("Save rules", async () => {
           await api("POST", "/ask-settings", { newPeople: newPeople.checked, askFirst: askFirst.checked,
             maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
-          toast("Limits saved");
+          toast("Rules saved");
         }, { class: "main" })),
       h("section", {}, h("h2", {}, "People"), line("Everyone who has opened Library Card. Changes here save by themselves."), people.map(personRow)));
   }).catch(e => panel.replaceChildren(notice(e.message, "warn")));
@@ -253,7 +260,7 @@ function settings() {
   const search = searching();
   const services = connections(() => {
     search.prowlarrSaved();
-    return sites.load();
+    sites.prowlarrSaved();
   });
   const panels = {
     media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet],

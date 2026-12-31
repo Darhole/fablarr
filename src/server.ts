@@ -268,7 +268,7 @@ export function createWebServer(app: App): Server {
       }
       const saved = store.settings();
       const { preference, retention, minimumAge, autoSearch, ignoreWords } = { ...saved, ...data };
-      return store.saveSettings({
+      store.saveSettings({
         ...saved, ...chosen,
         preference: preference === "usenet" || preference === "none" ? preference : "torrent",
         retention: whole(retention ?? 0, 0, 100000),
@@ -276,6 +276,7 @@ export function createWebServer(app: App): Server {
         autoSearch: autoSearch === true,
         ignoreWords: strings(ignoreWords),
       });
+      return store.settings();
     }
     if (route === "POST /ask-settings")
       return store.saveAskSettings({

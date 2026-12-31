@@ -124,7 +124,7 @@ If you changed the mounts, run `docker compose up -d`. Here is one way to fill i
 
 Leave each field empty when replacing the media root with the client's media root gives the correct path. Otherwise enter the **full download folder as the client sees it**, as in the last column above. Use absolute Unix paths. Both sides must see the same files. Mapping a name does not transfer files or mount a remote disk.
 
-Press **Save folders** for both sections. Check warnings before unlocking. A different filesystem or a mount that blocks hard links will stop imports. Fablarr never falls back to copying or moving files.
+**Save folders** saves both sections. Check warnings before unlocking. A different filesystem or a mount that blocks hard links will stop imports. Fablarr never falls back to copying or moving files.
 
 ## Change or reset the password
 
