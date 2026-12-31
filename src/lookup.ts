@@ -1,22 +1,28 @@
 // Finds books by name. Audible comes first, as it knows the narrators. Hardcover
 // adds missing series and books without an audiobook, then Open Library the rest.
 // Apple Books is the backup, for books the others barely know or have no cover or description for.
+import type { Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { norm, splitTitle } from "./match.ts";
 import type { Book } from "./types.ts";
 
-const GROUPS = "series,contributors,product_desc,product_attrs,product_extended_attrs,category_ladders,media";
+/** Asks Audible for everything a book page shows. */
+const DETAILS = { response_groups: "series,contributors,product_desc,product_attrs,product_extended_attrs,category_ladders,media", image_sizes: "500" };
+
+/** What a source says when it knows no more than a title and an author. */
+export const NOTHING_KNOWN: Omit<Book, "title" | "authors" | "sourceId"> = {
+  subtitle: null, narrators: [], series: null, seriesNo: null, seriesId: null, year: null, cover: null,
+  genres: [], description: null, runtimeMin: null, publisher: null, language: null,
+};
+
+type Addresses = Pick<Config, "audibleUrl" | "openLibraryUrl" | "appleUrl" | "hardcover">;
 
 export class Lookup {
-  #audible: string;
-  #openLibrary: string;
-  #apple: string;
+  #cfg: Addresses;
   readonly hardcover: Hardcover;
-  constructor(cfg: { audibleUrl: string; openLibraryUrl: string; appleUrl: string; hardcover: { url: string; apiKey: string } }) {
+  constructor(cfg: Addresses) {
     this.hardcover = new Hardcover(cfg.hardcover);
-    this.#audible = cfg.audibleUrl;
-    this.#openLibrary = cfg.openLibraryUrl;
-    this.#apple = cfg.appleUrl;
+    this.#cfg = cfg;
   }
 
   async #json(url: string): Promise<any> {
@@ -29,17 +35,21 @@ export class Lookup {
     throw new Error("Couldn't reach the book lookup");
   }
 
+  async #askAudible(params: Record<string, string>, seriesId?: string): Promise<Book[]> {
+    const q = new URLSearchParams({ ...params, ...DETAILS });
+    return fromAudible((await this.#json(`${this.#cfg.audibleUrl}/1.0/catalog/products?${q}`)).products, seriesId);
+  }
+
   async find(query: string): Promise<Book[]> {
-    const a = new URLSearchParams({ keywords: query, num_results: "20", response_groups: GROUPS, image_sizes: "500" });
     const o = new URLSearchParams({ q: query, limit: "15", fields: "key,title,subtitle,author_name,first_publish_year,cover_i" });
     const [audible, open, hardcover] = await Promise.allSettled([
-      this.#json(`${this.#audible}/1.0/catalog/products?${a}`),
-      this.#json(`${this.#openLibrary}/search.json?${o}`),
+      this.#askAudible({ keywords: query, num_results: "20" }),
+      this.#json(`${this.#cfg.openLibraryUrl}/search.json?${o}`),
       this.hardcover.find(query),
     ]);
     const nothing = [audible, open, hardcover].every((r) => r.status === "rejected");
     const books = merge(
-      audible.status === "fulfilled" ? fromAudible(audible.value.products) : [],
+      audible.status === "fulfilled" ? audible.value : [],
       hardcover.status === "fulfilled" ? hardcover.value : [],
     );
     if (open.status === "fulfilled") books.push(...fromOpenLibrary(open.value.docs));
@@ -52,7 +62,7 @@ export class Lookup {
 
   async #searchApple(term: string): Promise<Book[]> {
     const q = new URLSearchParams({ term, media: "ebook", entity: "ebook", country: "US", limit: "25" });
-    return fromApple((await this.#json(`${this.#apple}/search?${q}`)).results);
+    return fromApple((await this.#json(`${this.#cfg.appleUrl}/search?${q}`)).results);
   }
 
   /** Fills what a book is still missing from Apple Books, and leaves the rest alone. */
@@ -72,18 +82,15 @@ export class Lookup {
   async byId(sourceId: string): Promise<Book | null> {
     const id = /^audible:([A-Z0-9]{10})$/.exec(sourceId)?.[1];
     if (!id) return null;
-    const { product } = await this.#json(`${this.#audible}/1.0/catalog/products/${id}?response_groups=${GROUPS}&image_sizes=500`);
+    const { product } = await this.#json(`${this.#cfg.audibleUrl}/1.0/catalog/products/${id}?${new URLSearchParams(DETAILS)}`);
     return fromAudible([product])[0] ?? null;
   }
 
   /** Different recordings of the same book. */
   async editions(book: { title: string; authors: string[] }): Promise<Book[]> {
-    const q = new URLSearchParams({
-      title: book.title.split(":")[0]!, author: book.authors[0] ?? "", num_results: "50", response_groups: GROUPS, image_sizes: "500",
-    });
-    const { products } = await this.#json(`${this.#audible}/1.0/catalog/products?${q}`);
+    const found = await this.#askAudible({ title: book.title.split(":")[0]!, author: book.authors[0] ?? "", num_results: "50" });
     const seen = new Set<string>();
-    return fromAudible(products).filter((b) => {
+    return found.filter((b) => {
       const recording = `${b.narrators.map(norm).join()}|${b.year}|${b.runtimeMin}`;
       return bookKey(b) === bookKey(book) && !seen.has(recording) && seen.add(recording);
     });
@@ -93,15 +100,13 @@ export class Lookup {
   async series(seriesId: string): Promise<Book[]> {
     if (seriesId.startsWith("hardcover:")) return unique(await this.hardcover.series(Number(seriesId.slice(10))));
     if (!/^[A-Z0-9]{10}$/.test(seriesId)) throw new Error("Unknown series");
-    const s = await this.#json(`${this.#audible}/1.0/catalog/products/${seriesId}?response_groups=relationships`);
+    const s = await this.#json(`${this.#cfg.audibleUrl}/1.0/catalog/products/${seriesId}?response_groups=relationships`);
     const ids: string[] = (s.product?.relationships ?? [])
       .filter((r: any) => r.relationship_to_product === "child" && r.asin)
       .map((r: any) => String(r.asin));
     const books: Book[] = [];
-    for (let i = 0; i < ids.length && i < 200; i += 50) {
-      const q = new URLSearchParams({ asins: ids.slice(i, i + 50).join(","), num_results: "50", response_groups: GROUPS, image_sizes: "500" });
-      books.push(...fromAudible((await this.#json(`${this.#audible}/1.0/catalog/products?${q}`)).products, seriesId));
-    }
+    for (let i = 0; i < ids.length && i < 200; i += 50)
+      books.push(...(await this.#askAudible({ asins: ids.slice(i, i + 50).join(","), num_results: "50" }, seriesId)));
     const at = (b: Book) => (b.seriesNo ? parseFloat(b.seriesNo) : Infinity);
     return unique(books).sort((x, y) => at(x) - at(y));
   }
@@ -137,14 +142,13 @@ export function fromAudible(products: any[] = [], seriesId?: string): Book[] {
       const all: any[] = p.series ?? [];
       const numbered = (x: any) => /^\d+(\.\d+)?$/.test(x?.sequence ?? "");
       const s = all.find((x) => x.asin === seriesId) ?? all.find(numbered) ?? all[0];
-      const no = numbered(s) ? String(s.sequence) : null;
       return {
         title: withoutNarrator(p.title),
         subtitle: p.subtitle ? String(p.subtitle) : null,
         authors: p.authors.map((a: any) => String(a.name)).filter((n: string) => !/ [-–—] /.test(n)),
         narrators: (p.narrators ?? []).map((n: any) => String(n.name)),
         series: s ? withoutNarrator(s.title) : null,
-        seriesNo: no,
+        seriesNo: numbered(s) ? String(s.sequence) : null,
         seriesId: s?.asin ? String(s.asin) : null,
         year: Number(String(p.release_date ?? "").slice(0, 4)) || null,
         cover: p.product_images?.["500"] ?? null,
@@ -163,41 +167,27 @@ function fromOpenLibrary(docs: any[] = []): Book[] {
   return docs
     .filter((d) => d.title && d.author_name?.length)
     .map((d) => ({
+      ...NOTHING_KNOWN,
       title: String(d.title),
       subtitle: d.subtitle ? String(d.subtitle) : null,
       authors: d.author_name.slice(0, 3).map(String),
-      narrators: [],
-      series: null,
-      seriesNo: null,
-      seriesId: null,
       year: d.first_publish_year ?? null,
       cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${Number(d.cover_i)}-L.jpg` : null,
       sourceId: `openlibrary:${d.key}`,
-      genres: [],
-      description: null,
-      runtimeMin: null,
-      publisher: null,
-      language: null,
     }));
 }
 
-export function fromApple(results: any[] = []): Book[] {
+function fromApple(results: any[] = []): Book[] {
   return results
     .map((r) => ({
+      ...NOTHING_KNOWN,
       title: String(r.trackName ?? "").trim(),
-      subtitle: null,
       authors: String(r.artistName ?? "").split(/, | & /).filter(Boolean),
-      narrators: [],
-      series: null,
-      seriesNo: null,
-      seriesId: null,
       year: Number(String(r.releaseDate ?? "").slice(0, 4)) || null,
       cover: /^https:/.test(r.artworkUrl100 ?? "") ? String(r.artworkUrl100).replace(/\/\d+x\d+bb\./, "/600x600bb.") : null,
       sourceId: `apple:${r.trackId}`,
       genres: (r.genres ?? []).filter((g: string) => g !== "Books").slice(0, 3).map(String),
       description: plainText(r.description),
-      runtimeMin: null,
-      publisher: null,
       language: "English",
     }))
     // Apple doesn't say which language a book is in, so its description has to show it.

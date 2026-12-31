@@ -105,14 +105,33 @@ export function size(n) {
 export const runtime = (n) => !n ? null : n < 60 ? `${n} min` : `${Math.floor(n / 60)} hr ${n % 60} min`;
 export const kindName = (k) => k === "audiobook" ? "Audiobook" : "Ebook";
 export const seriesText = (b) => b.series ? `${b.series}${b.seriesNo ? ` #${b.seriesNo}` : ""}` : null;
-export const line = (...parts) => h("div", { class: "soft" }, parts.filter(Boolean).join(" · "));
+/** "Ebook · 2019 · 3 MB", leaving out whatever isn't known. */
+export const joined = (...parts) => parts.filter(Boolean).join(" · ");
+export const line = (...parts) => h("div", { class: "soft" }, joined(...parts));
+export const count = (n, word = "book") => `${n} ${n === 1 ? word : word + "s"}`;
+export const numberedTitle = (b) => (b.seriesNo ? `#${b.seriesNo} · ` : "") + b.title;
+export const mediaIcon = (kind) => icon(kind === "audiobook" ? "headphones" : "book");
+export const rows = (items, row, className = "rows") => h("ul", { class: className }, items.map(row));
+export const notice = (text, className = "soft") => h("p", { class: className, role: "status" }, text);
+
+export const isOpen = (el) => Boolean(el.closest("dialog")?.open);
+/** Fills part of a dialog once its data arrives, or offers another try. Does nothing if it was closed meanwhile. */
+export async function loadInto(content, waiting, get, show, retry) {
+  content.replaceChildren(waiting);
+  try {
+    const data = await get();
+    if (isOpen(content)) show(data);
+  } catch (e) {
+    if (isOpen(content)) content.replaceChildren(notice(e.message, "warn"), button("Try again", retry));
+  }
+}
 
 export function cover(b) {
   const wrap = h("span", { class: "cover", "aria-hidden": "true" });
   function jacket() {
     const seed = [...b.title].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 0);
     wrap.replaceChildren(h("span", { class: `jacket color-${seed % 9} art-${(seed >> 8) % 4}` },
-      h("span", {}, b.title), h("small", {}, b.authors?.[0] ?? "")));
+      h("span", {}, b.title), h("small", {}, b.authors[0])));
   }
   if (b.cover) wrap.append(h("img", { alt: "", loading: "lazy", onerror: jacket, src: b.cover }));
   else jacket();

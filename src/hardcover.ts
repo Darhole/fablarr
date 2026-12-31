@@ -1,6 +1,7 @@
 // Looks up books and series on Hardcover. Only reads its public catalogue.
+import type { Config } from "./config.ts";
 import { publicMessage } from "./errors.ts";
-import { plainText } from "./lookup.ts";
+import { NOTHING_KNOWN, plainText } from "./lookup.ts";
 import type { Book } from "./types.ts";
 
 const SEARCH = `query ($q: String!) { search(query: $q, query_type: "Book", per_page: 20, page: 1) { results } }`;
@@ -29,7 +30,7 @@ export class Hardcover {
   #key: string;
   /** Why it isn't working, or null. Searching carries on without it. */
   problem: string | null = null;
-  constructor(cfg: { url: string; apiKey: string }) {
+  constructor(cfg: Config["hardcover"]) {
     this.#url = cfg.url;
     this.#key = cfg.apiKey;
   }
@@ -90,10 +91,10 @@ function book(d: any, cover: unknown, series: any, position: unknown): Book {
     .filter((c: any) => c.author?.name && (!c.contribution || c.contribution === "Author"))
     .map((c: any) => String(c.author.name));
   return {
+    ...NOTHING_KNOWN,
     title: String(d.title).trim(),
     subtitle: d.subtitle ? String(d.subtitle) : null,
     authors: authors.slice(0, 5),
-    narrators: [],
     series: series?.name ? String(series.name) : null,
     seriesNo: series?.name && typeof position === "number" && position >= 0 ? String(position) : null,
     seriesId: series?.name && series.id ? `hardcover:${series.id}` : null,
@@ -103,7 +104,5 @@ function book(d: any, cover: unknown, series: any, position: unknown): Book {
     genres: (d.genres ?? d.cached_tags?.Genre?.map((g: any) => g.tag) ?? []).slice(0, 5).map(String),
     description: plainText(d.description),
     runtimeMin: d.audio_seconds ? Math.round(d.audio_seconds / 60) : null,
-    publisher: null,
-    language: null,
   };
 }

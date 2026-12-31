@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { bookKey } from "./lookup.ts";
+import { bookKey, NOTHING_KNOWN } from "./lookup.ts";
 import type { Book, Download, Item, Judgement, Kind, Release } from "./types.ts";
 
 export interface Settings {
@@ -79,8 +79,7 @@ export class Store {
 
   #item(row: any): Item {
     const { book, key: _key, ...rest } = row;
-    const details = { genres: [], description: null, runtimeMin: null, publisher: null, language: null };
-    return { ...details, ...JSON.parse(book), ...rest };
+    return { ...NOTHING_KNOWN, ...JSON.parse(book), ...rest };
   }
   items(): Item[] {
     return this.#db.prepare("SELECT * FROM items ORDER BY id").all().map((r) => this.#item(r));
@@ -148,9 +147,11 @@ export class Store {
     const add = this.#db.prepare("INSERT INTO releases (itemId, data) VALUES (?, ?)");
     return releases.map((r) => ({ ...r, itemId, id: Number(add.run(itemId, JSON.stringify(r)).lastInsertRowid) }));
   }
+  #release({ data, id, itemId }: any): StoredRelease {
+    return { ...JSON.parse(data), id, itemId };
+  }
   releases(itemId: number): StoredRelease[] {
-    const rows: any[] = this.#db.prepare("SELECT * FROM releases WHERE itemId = ? ORDER BY id").all(itemId);
-    return rows.map((r) => ({ ...JSON.parse(r.data), id: r.id, itemId }));
+    return this.#db.prepare("SELECT * FROM releases WHERE itemId = ? ORDER BY id").all(itemId).map((r) => this.#release(r));
   }
   /** How many saved results each book has to choose from. */
   choices(): Map<number, number> {
@@ -158,9 +159,9 @@ export class Store {
     return new Map(rows.map((r) => [r.itemId, r.n]));
   }
   release(id: number): StoredRelease {
-    const row: any = this.#db.prepare("SELECT * FROM releases WHERE id = ?").get(id);
+    const row = this.#db.prepare("SELECT * FROM releases WHERE id = ?").get(id);
     if (!row) throw new Error("Those search results are out of date. Search again");
-    return { ...JSON.parse(row.data), id: row.id, itemId: row.itemId };
+    return this.#release(row);
   }
 
   settings(): Settings {
@@ -176,8 +177,7 @@ export class Store {
     this.#db.exec("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 5000");
   }
   history(itemId?: number): { at: number; text: string }[] {
-    const where = itemId === undefined ? "" : "WHERE itemId = ?";
-    return this.#db.prepare(`SELECT at, text FROM history ${where} ORDER BY id DESC LIMIT 50`).all(...(itemId === undefined ? [] : [itemId])) as any;
+    return this.#db.prepare("SELECT at, text FROM history WHERE ?1 IS NULL OR itemId = ?1 ORDER BY id DESC LIMIT 50").all(itemId ?? null) as any;
   }
   close(): void {
     this.#db.close();

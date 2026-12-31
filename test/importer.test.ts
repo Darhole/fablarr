@@ -2,21 +2,23 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { alreadyLinked, linkBook, NeedsAttention, planFiles, safeName, scanLibrary, targetDir } from "../src/importer.ts";
+import { alreadyLinked, bookFacts, groupFiles, linkBook, planFiles, safeName, scanLibrary, targetDir } from "../src/importer.ts";
+import type { Kind } from "../src/types.ts";
 import { testConfig } from "./fakes.ts";
+import { book, file } from "./setup.ts";
 
 const SAVE = "/host/media/Downloads/Audiobooks";
 const item = { kind: "audiobook" as const, title: "The Glass Harbor", authors: ["Mira J. Holloway"], series: "Tidewater", seriesNo: "2" };
-const file = (name: string) => ({ name, size: 1, wanted: true });
 
-function setup(names: string[], over = {}) {
-  const cfg = testConfig(over);
+function setup(names: string[], folder = "Audiobooks") {
+  const cfg = testConfig();
+  const src = (n: string) => path.join(cfg.mediaDir, "Downloads", folder, n);
   for (const n of names) {
-    const f = path.join(cfg.mediaDir, "Downloads/Audiobooks", n);
+    const f = src(n);
     mkdirSync(path.dirname(f), { recursive: true });
     writeFileSync(f, n);
   }
-  return { cfg, files: names.map(file), src: (n: string) => path.join(cfg.mediaDir, "Downloads/Audiobooks", n) };
+  return { cfg, files: names.map(file), src };
 }
 
 test("hard-links a book and leaves the download alone", () => {
@@ -67,20 +69,86 @@ test("a leading The doesn't split a series over two folders", () => {
   assert.equal(path.relative(cfg.mediaDir, targetDir(cfg.mediaDir, item)), "Audiobooks/Mira J. Holloway/The Tidewater/02 - The Glass Harbor");
 });
 
-test("stops for anything that isn't clearly one book", () => {
-  const two = [file("Set/One/a.m4b"), file("Set/Two/b.m4b")];
-  assert.throws(() => planFiles("audiobook", two), /could be 2 books/);
-  assert.deepEqual(planFiles("audiobook", two, true).links.map((l) => l.to), ["Disc 1/a.m4b", "Disc 2/b.m4b"]);
-  assert.throws(() => planFiles("audiobook", [file("Set/One.m4b"), file("Set/Two.m4b")]), NeedsAttention);
-  assert.equal(planFiles("audiobook", [file("Set/One.m4b"), file("Set/Two.m4b")], true).links.length, 2);
-  assert.equal(planFiles("audiobook", [file("B/Part 1.m4b"), file("B/Part 2.m4b")]).links.length, 2);
-  assert.throws(() => planFiles("audiobook", [file("notes.txt")]), /No audiobook files/);
-  assert.throws(() => planFiles("audiobook", [file("../../x.m4b")], true), /unsafe/);
+const from = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).links.map((l) => l.from);
+const to = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).links.map((l) => l.to);
+const groups = (kind: Kind, names: string[]) => groupFiles(kind, names.map(file)).map((g) => g.files.join("+")).sort();
+const asksAbout = (books: number, kind: Kind, names: string[], confirmed = false) =>
+  assert.throws(() => planFiles(kind, names.map(file), confirmed), new RegExp(`could be ${books} books`), names.join());
+
+test("one book goes straight in, whole", () => {
+  for (const [kind, ...names] of [
+    ["audiobook", "B/Low Tide.mp3"],
+    ["audiobook", "B/Part 1.m4b", "B/Part 2.m4b"],
+    ["audiobook", "L/Low Tide Part 1.m4b", "L/Low Tide Part 2.m4b"],
+    ["audiobook", "B/Intro.mp3", "B/01 - One.mp3", "B/02 - Two.mp3", "B/03.mp3"],
+    ["audiobook", "B/Tides Book 2 - 01.mp3", "B/Tides Book 2 - 02.mp3"],
+    ["audiobook", "B/Disc 1/01.mp3", "B/Disc 2/01.mp3"],
+    ["ebook", "Low Tide Part 1.epub", "Low Tide Part 2.epub"],
+  ] as [Kind, ...string[]][]) assert.deepEqual(from(kind, names).sort(), names.sort());
 });
 
-test("takes only the best ebook format", () => {
-  const p = planFiles("ebook", ["B/b.pdf", "B/b.epub", "B/b.mobi", "B/cover.jpg"].map(file));
-  assert.deepEqual(p.links.map((l) => l.to).sort(), ["b.epub", "cover.jpg"]);
+test("takes only the best format of a book", () => {
+  assert.deepEqual(to("ebook", ["B/b.pdf", "B/b.epub", "B/b.mobi", "B/cover.jpg"]), ["b.epub", "cover.jpg"]);
+  assert.deepEqual(from("ebook", ["B/PDF/b.pdf", "B/EPUB/b.epub"]), ["B/EPUB/b.epub"]);
+  assert.deepEqual(from("ebook", ["Low Tide.epub", "Low Tide (PDF).pdf"]), ["Low Tide.epub"]);
+  assert.deepEqual(from("audiobook", ["Low Tide.m4b", "Low Tide.mp3"]), ["Low Tide.m4b"]);
+  assert.deepEqual(from("audiobook", ["B/CD1/01.m4a", "B/CD1/01.mp3"]), ["B/CD1/01.mp3"]);
+  assert.equal(from("ebook", ["Sea Part 1.epub", "Sea Part 2.epub", "Sea Part 1.pdf", "Sea Part 2.pdf"]).length, 2);
+});
+
+test("asks when files could be several books, and takes them as one if a person says so", () => {
+  for (const names of [
+    ["Set/One/a.m4b", "Set/Two/b.m4b"],
+    ["Set/One.m4b", "Set/Two.m4b"],
+    ["Set/One.mp3", "Set/Two.mp3"],
+    ["S/Book 1 - Low Tide.mp3", "S/Book 2 - High Tide.mp3"],
+    ["S/Low Tide CD1/01.mp3", "S/High Tide CD1/01.mp3"],
+    ["L/01/a1.mp3", "L/02/a1.mp3"],
+  ]) {
+    asksAbout(2, "audiobook", names);
+    assert.deepEqual(groups("audiobook", names), names.toSorted());
+    assert.equal(to("audiobook", names, true).length, 2);
+  }
+  asksAbout(2, "audiobook", ["L/Alpha Part 1.m4b", "L/Alpha Part 2.m4b", "L/Beta Part 1.m4b", "L/Beta Part 2.m4b"]);
+});
+
+test("a second book or part in another format is never quietly left out", () => {
+  for (const [kind, ...names] of [
+    ["ebook", "Set/One/Alpha.pdf", "Set/Two/Beta.epub"],
+    ["ebook", "Set/Alpha.pdf", "Set/Beta.epub"],
+    ["ebook", "Sea Part 1.epub", "Sea Part 2.pdf"],
+    ["audiobook", "Set/Alpha.m4b", "Set/Beta.mp3"],
+    ["audiobook", "L/CD1/01.m4a", "L/CD2/01.mp3"],
+  ] as [Kind, ...string[]][]) {
+    // Not even when a person says it's all one book.
+    for (const confirmed of [false, true]) asksAbout(2, kind, names, confirmed);
+    assert.deepEqual(groups(kind, names), names);
+  }
+  asksAbout(2, "audiobook", ["B/one.m4b", "B/01.mp3", "B/02.mp3"]);
+  assert.deepEqual(groups("ebook", ["Set/Alpha.pdf", "Set/Beta.epub", "Set/Beta.mobi"]), ["Set/Alpha.pdf", "Set/Beta.epub"]);
+});
+
+test("disc folders get names Silo knows, in order", () => {
+  assert.deepEqual(to("audiobook", ["L/Low Tide CD1/01.mp3", "L/Low Tide CD2/01.mp3", "L/cover.jpg"]), ["Disc 1/01.mp3", "Disc 2/01.mp3", "cover.jpg"]);
+  assert.deepEqual(to("audiobook", ["L/Disc 1 - Dawn/01.mp3", "L/Disc 2 - Dusk/01.mp3"]), ["Disc 1/01.mp3", "Disc 2/01.mp3"]);
+  assert.deepEqual(to("audiobook", ["L/CD1/01.mp3", "L/CD2/01.mp3"]), ["CD1/01.mp3", "CD2/01.mp3"]);
+  // Other folders become discs once a person says they're one book. 2 comes before 10.
+  assert.deepEqual(to("audiobook", ["Set/One/a.m4b", "Set/Two/b.m4b"], true), ["Disc 1/a.m4b", "Disc 2/b.m4b"]);
+  assert.deepEqual(to("audiobook", ["L/10/a1.mp3", "L/2/a1.mp3"], true), ["Disc 2/a1.mp3", "Disc 1/a1.mp3"]);
+  assert.deepEqual(to("audiobook", ["Part 1/CD1/01.mp3", "Part 1/CD2/01.mp3", "Part 2/CD1/01.mp3"], true), ["Disc 1/01.mp3", "Disc 2/01.mp3", "Disc 3/01.mp3"]);
+});
+
+test("refuses a download with no book or an unsafe path", () => {
+  assert.throws(() => from("audiobook", ["notes.txt"]), /No audiobook files/);
+  assert.throws(() => from("audiobook", ["../../x.m4b"], true), /unsafe/);
+});
+
+test("a book in format folders goes in as one plain book", () => {
+  const { cfg, files } = setup(["Low/EPUB/Low.epub", "Low/PDF/Low.pdf", "Low/EPUB/cover.jpg", "Low/PDF/cover.jpg"], "Ebooks");
+  const dir = linkBook({ kind: "ebook", ...book("Low Tide") }, "/host/media/Downloads/Ebooks", files, cfg);
+  assert.deepEqual(readdirSync(dir).sort(), ["Low.epub", "cover.jpg"]);
+  assert.deepEqual(scanLibrary(cfg.mediaDir, "ebook").map((f) => f.title), ["Low Tide"]);
+  assert.equal(bookFacts(dir, "ebook").format, "epub");
 });
 
 test("refuses files outside Downloads", () => {
@@ -91,6 +159,15 @@ test("refuses files outside Downloads", () => {
   assert.throws(() => linkBook(item, SAVE, [file("link.m4b")], cfg), /normal file/);
   assert.throws(() => linkBook(item, "/host/elsewhere", [file("a.m4b")], cfg), /media folder/);
   assert.throws(() => linkBook(item, "/host/media", [file("secret.m4b")], cfg), /Downloads/);
+});
+
+test("a link inside the library can't send a book outside it", () => {
+  const { cfg, files } = setup(["a.m4b"]);
+  const outside = path.join(cfg.mediaDir, "Audiobooks-archive");
+  mkdirSync(outside);
+  symlinkSync(outside, path.join(cfg.mediaDir, "Audiobooks/Mira West"));
+  assert.throws(() => linkBook({ kind: "audiobook", ...book("Low Tide", { series: "Tides" }) }, SAVE, files, cfg), /outside the library/);
+  assert.deepEqual(readdirSync(outside), []);
 });
 
 test("makes safe folder names", () => {

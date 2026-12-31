@@ -38,7 +38,7 @@ nav a[aria-current] { color: var(--accent); background: var(--tint); font-weight
 #appearance button { padding: 6px 12px; min-height: 30px; color: var(--soft); background: none; border: none; }
 #appearance [aria-pressed=true] { background: var(--tint); color: var(--accent); }
 main:focus { outline: none; }
-main { margin-left: var(--sidebar); padding: 36px clamp(28px, 3.8vw, 76px) 80px; outline: none; overflow-wrap: anywhere; }
+main { margin-left: var(--sidebar); padding: 36px clamp(28px, 3.8vw, 76px) 80px; overflow-wrap: anywhere; }
 #page, #problems { max-width: 1600px; margin: auto; }
 h1, h2, h3 { margin: 0; font-family: var(--serif); line-height: 1.15; }
 h1 { font-size: 46px; font-weight: normal; letter-spacing: -.045em; }
@@ -47,7 +47,7 @@ h3 { font-size: 19px; }
 .bar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .bar { justify-content: space-between; margin-bottom: 24px; }
 .actions { justify-content: flex-end; }
-.grow { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.grow { min-width: 0; flex: 1; }
 .soft, .warn { font-size: 14px; color: var(--soft); }
 .warn { color: var(--warn); }
 .soft:empty { display: none; }

@@ -1,4 +1,4 @@
-import { h, button, api, toast, refresh, state, cover, seriesText, kindName, icon, openDialog, closeDialog } from "./ui.js";
+import { h, button, api, toast, refresh, state, cover, seriesText, numberedTitle, joined, count, kindName, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
 import { bookDetails, wholeSeries, addButton, owned } from "./books.js";
 
 const tabs = { books: "All books", author: "Authors", series: "Series", narrator: "Narrators", genre: "Genres" };
@@ -10,7 +10,6 @@ const keys = Object.keys(fields);
 const compare = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
 const sortName = name => name.replace(/^(an?|the)\s+/i, "");
 const fold = (value) => String(value).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const count = (n) => n === 1 ? "1 book" : `${n} books`;
 const position = (book) => book.seriesNo ? Number(book.seriesNo) : Infinity;
 
 function values(book, key) {
@@ -23,12 +22,14 @@ function display(key, value) {
   return key === "format" ? value.toUpperCase() : value;
 }
 
-function route(params, changes) {
+function setParam(params, key, value) {
+  if (value) params.set(key, value);
+  else params.delete(key);
+}
+
+function route(params, changes = {}) {
   const next = new URLSearchParams(params);
-  for (const [key, value] of Object.entries(changes)) {
-    if (value) next.set(key, value);
-    else next.delete(key);
-  }
+  for (const [key, value] of Object.entries(changes)) setParam(next, key, value);
   return next.size ? "#library?" + next : "#library";
 }
 
@@ -64,8 +65,7 @@ function filters(books, params, searchMatches) {
       choices.map(([value, items]) => h("option", { value }, display(key, value) + " (" + items.length + ")")));
     select.value = current || "";
     select.onchange = () => {
-      if (select.value) draft.set(key, select.value);
-      else draft.delete(key);
+      setParam(draft, key, select.value);
       update();
     };
     return h("label", {}, fields[key], select);
@@ -75,7 +75,7 @@ function filters(books, params, searchMatches) {
     event.preventDefault();
     if (params.get("series") !== draft.get("series")) draft.delete("sort");
     closeDialog();
-    location.hash = route(draft, {});
+    location.hash = route(draft);
   } }, h("div", { class: "lib-fields" }, controls),
   h("div", { class: "actions" }, button("Reset", () => {
     for (const label of controls) label.querySelector("select").value = "";
@@ -101,14 +101,13 @@ function bookTile(book, list, series) {
   const label = kindName(book.kind);
   const format = book.format?.toUpperCase();
   return h("button", { type: "button", class: "lib-tile", onclick: () => bookDetails(book),
-    title: [book.title, author, seriesText(book), label, format].filter(Boolean).join(" · ") },
+    title: joined(book.title, author, seriesText(book), label, format) },
     cover(book),
     h("span", { class: "lib-copy" },
-      h("span", { class: "lib-title" }, series && book.seriesNo ? "#" + book.seriesNo + " · " : "", book.title),
+      h("span", { class: "lib-title" }, series ? numberedTitle(book) : book.title),
       h("span", { class: "lib-author" }, author)),
-    list && h("span", { class: "lib-extra" }, [seriesText(book), book.year].filter(Boolean).join(" · ")),
-    h("span", { class: "lib-kind" }, icon(book.kind === "audiobook" ? "headphones" : "book"),
-      [label, format].filter(Boolean).join(" · ")));
+    list && h("span", { class: "lib-extra" }, joined(seriesText(book), book.year)),
+    h("span", { class: "lib-kind" }, mediaIcon(book.kind), joined(label, format)));
 }
 
 function groupTile(key, name, items, params) {
@@ -135,8 +134,7 @@ async function missingBooks(example, members, kind) {
         status.textContent = kindName(format) + " · On your list";
       });
       missing.push(h("li", {}, cover(book), h("div", { class: "grow" },
-        h("strong", {}, book.seriesNo ? "#" + book.seriesNo + " · " : "", book.title),
-        status), h("div", { class: "actions" }, action)));
+        h("strong", {}, numberedTitle(book)), status), h("div", { class: "actions" }, action)));
     }
   }
   openDialog(example.series, missing.length ? h("ul", { class: "rows" }, missing)
@@ -247,9 +245,8 @@ export function library() {
   let editing = false;
   input.onblur = () => { editing = false; };
   input.oninput = () => {
-    if (input.value) params.set("q", input.value);
-    else params.delete("q");
-    const url = route(params, {});
+    setParam(params, "q", input.value);
+    const url = route(params);
     if (editing) history.replaceState(history.state, "", url);
     else history.pushState(history.state, "", url);
     editing = true;

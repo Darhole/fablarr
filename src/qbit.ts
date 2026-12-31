@@ -1,6 +1,6 @@
 // Adds torrents to qBittorrent and reads their progress. It has no way to
 // pause, move, rename or delete a torrent, and drops tracker links on arrival.
-import { Locked } from "./config.ts";
+import { Locked, type Config } from "./config.ts";
 
 export interface Torrent {
   hash: string;
@@ -19,10 +19,10 @@ export interface TorrentFile {
 }
 
 export class QBit {
-  #cfg: { url: string; apiKey: string; username: string; password: string };
+  #cfg: Config["qbit"];
   #cookie = "";
   #locked: boolean;
-  constructor(cfg: { url: string; apiKey: string; username: string; password: string }, locked: boolean) {
+  constructor(cfg: Config["qbit"], locked: boolean) {
     this.#locked = locked;
     this.#cfg = { ...cfg, url: cfg.url.replace(/\/+$/, "") };
   }

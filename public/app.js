@@ -1,4 +1,4 @@
-import { $, h, button, api, toast, refresh, state, icon, line, kindName, closeDialog } from "./ui.js";
+import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, closeDialog } from "./ui.js";
 import { library } from "./library.js";
 import { add, historyList, wantedRow } from "./books.js";
 import { assign } from "./choose.js";
@@ -10,15 +10,14 @@ const page = () => {
   return Object.hasOwn(pages, name) ? name : "library";
 };
 const wantedBooks = () => state.items.filter(i => i.status !== "have");
-const waiting = () => state.downloads.filter(d => ["attention", "unmatched"].includes(d.status));
 function decisions() {
-  const downloads = waiting();
+  const downloads = state.downloads.filter(d => ["attention", "unmatched"].includes(d.status));
   const books = wantedBooks().filter(i => i.choices || (i.status === "attention" && !downloads.some(d => d.itemId === i.id)));
   return { books, downloads };
 }
 
-const rows = (items, row) => h("ul", { class: "rows" }, items.map(row));
 const empty = (symbol, title, detail) => h("div", { class: "empty" }, icon(symbol), h("h2", {}, title), detail);
+const section = (title, items, row) => items.length ? [h("h2", {}, title), rows(items, row)] : [];
 const heading = name => h("div", { class: "bar" }, h("h1", {}, name));
 
 function wanted() {
@@ -27,18 +26,20 @@ function wanted() {
     : empty("wanted", "Your list is empty", h("a", { href: "#add" }, "Add a book"))];
 }
 
+const downloadStatus = {
+  imported: "Imported", ignored: "Ignored", unmatched: "Choose a book for this download", attention: "Check the files",
+};
 function downloadRow(d) {
   const live = d.status === "downloading";
   const imported = d.status === "imported";
-  const ignored = d.status === "ignored";
+  const undecided = d.status === "attention" || d.status === "unmatched";
   return h("li", {}, icon("download"), h("div", { class: "grow" }, h("strong", {}, d.name),
-    line(kindName(d.kind), live ? Math.floor(d.progress * 100) + "%" : imported ? "Imported" : ignored ? "Ignored"
-      : d.status === "unmatched" ? "Choose a book for this download" : "Check the files"),
+    line(kindName(d.kind), live ? Math.floor(d.progress * 100) + "%" : downloadStatus[d.status]),
     d.note && h("div", { class: "warn" }, d.note),
     live && h("progress", { value: d.progress, "aria-label": "Progress" })),
   h("div", { class: "actions" },
-    !live && button(imported ? "Import another book" : "Match files", () => assign(d), { class: imported || ignored ? "" : "main" }),
-    !imported && !ignored && button("Ignore", async () => {
+    !live && button(imported ? "Import another book" : "Match files", () => assign(d), { class: undecided ? "main" : "" }),
+    (live || undecided) && button("Ignore", async () => {
       await api("POST", "/downloads/" + d.hash + "/ignore");
       await refresh();
       toast("Ignored. The download stays in qBittorrent.");
@@ -47,24 +48,23 @@ function downloadRow(d) {
 
 function review() {
   const { books, downloads } = decisions();
-  const versions = books.filter(i => i.choices);
-  const others = books.filter(i => !i.choices);
+  if (!books.length && !downloads.length)
+    return [heading("Review"), empty("check", "Nothing needs a decision", "Books and downloads that need your help will appear here.")];
   return [heading("Review"),
-    ...(!books.length && !downloads.length ? [empty("check", "Nothing needs a decision", "Books and downloads that need your help will appear here.")] : []),
-    ...(versions.length ? [h("h2", {}, "Choose a version"), rows(versions, wantedRow)] : []),
-    ...(downloads.length ? [h("h2", {}, "Match downloads"), rows(downloads, downloadRow)] : []),
-    ...(others.length ? [h("h2", {}, "Check books"), rows(others, wantedRow)] : [])];
+    ...section("Choose a version", books.filter(i => i.choices), wantedRow),
+    ...section("Match downloads", downloads, downloadRow),
+    ...section("Check books", books.filter(i => !i.choices), wantedRow)];
 }
 
 function activity() {
-  const active = state.downloads.filter(d => ["downloading", "attention", "unmatched"].includes(d.status));
-  const imported = state.downloads.filter(d => d.status === "imported");
-  const ignored = state.downloads.filter(d => d.status === "ignored");
+  const finished = (title, status) => {
+    const items = state.downloads.filter(d => d.status === status);
+    return items.length ? [h("details", { class: "imports" }, h("summary", {}, title + " (" + items.length + ")"), rows(items, downloadRow))] : [];
+  };
+  const active = state.downloads.filter(d => !["imported", "ignored"].includes(d.status));
   return [heading("Activity"), active.length ? rows(active, downloadRow) : line("No active downloads"),
-    ...(imported.length ? [h("details", { class: "imports" }, h("summary", {}, "Imported downloads (" + imported.length + ")"),
-      rows(imported, downloadRow))] : []),
-    ...(ignored.length ? [h("details", { class: "imports" }, h("summary", {}, "Ignored downloads (" + ignored.length + ")"),
-      rows(ignored, downloadRow))] : []), h("h2", {}, "History"), historyList(state.history)];
+    ...finished("Imported downloads", "imported"), ...finished("Ignored downloads", "ignored"),
+    h("h2", {}, "History"), historyList(state.history)];
 }
 
 function settings() {
@@ -132,14 +132,15 @@ function draw() {
   document.title = names[page()] + " · Fablarr";
   $("page").replaceChildren(...pages[page()]());
 }
+const serviceNames = { prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";
   $("review-count").textContent = books.length + downloads.length || "";
   $("activity-count").textContent = state.downloads.filter(d => d.status === "downloading").length || "";
-  const problems = Object.entries(state.problems ?? {}).filter(([, p]) => p);
+  const problems = Object.entries(state.problems).filter(([, p]) => p);
   $("problems").replaceChildren(...(state.locked ? [h("p", {}, icon("lock"), "Download searches and downloads are locked.")] : []),
-    ...problems.map(([key, p]) => h("p", {}, ({ prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" }[key] ?? key) + " · " + p)));
+    ...problems.map(([key, p]) => h("p", {}, serviceNames[key] + " · " + p)));
   if (detail === true || (detail === "poll" && visibleData() !== lastDrawn
     && !$("dialog").open && !$("page").contains(document.activeElement) && !$("page").querySelector("details[open]"))) draw();
 });

@@ -41,7 +41,7 @@ export function norm(text: string): string {
 const words = (text: string) => norm(text).split(" ").filter(Boolean);
 /** The words, both as "carls" and as "carl s", since releases write apostrophes either way. */
 const spellings = (text: string) => [words(text), words(text.replace(/['’‘`]/g, " "))];
-const number = (text: string) => text.replace(/^0+(?=\d)/, "");
+export const withoutZeros = (number: string) => number.replace(/^0+(?=\d)/, "");
 
 /** Removes every occurrence of a phrase, or puts one word in its place. Returns whether it was there. */
 function cut(tokens: string[], phrase: string[], marker?: string): boolean {
@@ -66,7 +66,7 @@ export function splitTitle(title: string): { main: string; rest: string; matters
 
 const withoutArticle = (t: string[]) => (t.length > 1 && /^(the|a|an)$/.test(t[0]!) ? t.slice(1) : t);
 
-export function surname(name: string): string {
+function surname(name: string): string {
   const parts = words(name).filter((w) => !/^(jr|sr|ii|iii|iv|phd|md)$/.test(w));
   return parts.at(-1) ?? "";
 }
@@ -83,7 +83,7 @@ function narratorNamed(all: string[], tokens: string[], narrator: string, author
       const first = n[0]!;
       if (before.includes(first) || before.includes(first[0]!)) return true;
       // The surname alone will do, but not if it's also the author's, or follows someone else's first name.
-      return !shared && ( !words[at - 1] || NOISE.has(words[at - 1]!));
+      return !shared && (!words[at - 1] || NOISE.has(words[at - 1]!));
     });
   const credit = all.findIndex((w, i) => w === "by" && /^(read|narrated|performed)$/.test(all[i - 1] ?? ""));
   if (credit >= 0) {
@@ -110,19 +110,20 @@ export function judge(
   opts: { ignoreWords?: string[]; anyFormat?: boolean } = {},
 ): Judgement {
   const all = words(releaseTitle.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook"));
-  const formats = FORMATS[want.kind].filter((f) => all.includes(f));
-  const format = formats[0] ?? null;
+  const format = FORMATS[want.kind].find((f) => all.includes(f)) ?? null; // the best one it names
   const no = (reason: string): Judgement => ({ verdict: "no", format, reasons: [reason] });
 
   const rest = [...all];
   const { main: mainTitle, rest: afterColon, matters } = splitTitle(want.title);
-  const titles = [...spellings(want.title), ...spellings(mainTitle), ...spellings(mainTitle).map(withoutArticle)];
   // Leaves a marker for the series name, so a number right after it is known to be the book's number.
   const marker = want.series && norm(mainTitle) === norm(want.series) ? "series" : undefined;
-  const whole = titles.slice(0, 2).map((t) => cut(rest, t, marker)).includes(true);
-  if (!titles.slice(2).map((t) => cut(rest, t, marker)).includes(true) && !whole) return no("Different title");
-  const remove = (part: string, marker?: string) =>
-    spellings(part).map((p) => cut(rest, p, marker) || cut(rest, withoutArticle(p), marker)).includes(true);
+  // Every spelling is cut, not just the first one found, as a release may use both.
+  const cutAll = (phrases: string[][]) => phrases.map((p) => cut(rest, p, marker)).includes(true);
+  const whole = cutAll(spellings(want.title));
+  const main = cutAll([...spellings(mainTitle), ...spellings(mainTitle).map(withoutArticle)]);
+  if (!whole && !main) return no("Different title");
+  const remove = (part: string, inItsPlace?: string) =>
+    spellings(part).map((p) => cut(rest, p, inItsPlace) || cut(rest, withoutArticle(p), inItsPlace)).includes(true);
   const fullTitle = remove(afterColon) || whole || !matters;
   // "Tides, Book 3" has to stay when the series number is known, so the 3 is checked against it.
   const subtitle = want.subtitle ?? "";
@@ -149,7 +150,7 @@ export function judge(
 
   if (!fullTitle) reasons.push(`"${afterColon}" isn't named`);
 
-  const seriesNo = want.seriesNo ? number(norm(want.seriesNo)) : null;
+  const seriesNo = want.seriesNo ? withoutZeros(norm(want.seriesNo)) : null;
   const ignore = new Set([...(opts.ignoreWords ?? []), checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
   const extra: string[] = [];
   for (let i = 0; i < other.length; i++) {
@@ -157,16 +158,21 @@ export function judge(
     if (NUMBER_WITH_UNIT.test(w)) continue;
     if (/^\d+(p\d+)?$/.test(w)) {
       const before = other[i - 1] ?? "";
-      const labelled = /^(book|bk|vol|volume|no|number)$/.test(before) || new RegExp(`#\\s*0*${number(w).replace("p", "\\.")}\\b`).test(releaseTitle);
-      if (UNIT.test(other[i + 1] ?? "")) i++;
-      else if (before === "part") extra.push(w);
-      else if (number(w) === seriesNo) continue;
-      else if (!labelled && /^(19|20)\d\d$/.test(w)) continue;
-      else if (!labelled && BITRATES.has(w)) {
-        if (before === "series") extra.push(w); // "Tidewater 32" could be either
+      const number = withoutZeros(w);
+      const readable = number.replace("p", ".");
+      const labelled = /^(book|bk|vol|volume|no|number)$/.test(before) || new RegExp(`#\\s*0*${readable.replace(".", "\\.")}\\b`).test(releaseTitle);
+      if (UNIT.test(other[i + 1] ?? "")) {
+        i++;
+        continue;
       }
-      else if (seriesNo && !reasons.length) return no(`Number ${number(w).replace("p", ".")} in the series, not ${want.seriesNo}`);
-      else extra.push(w);
+      if (before !== "part") {
+        const year = !labelled && /^(19|20)\d\d$/.test(w);
+        const bitrate = !labelled && BITRATES.has(w);
+        // "Tidewater 32" could be a bitrate or a book number, so it's left to a person.
+        if (number === seriesNo || year || (bitrate && before !== "series")) continue;
+        if (seriesNo && !bitrate && !reasons.length) return no(`Number ${readable} in the series, not ${want.seriesNo}`);
+      }
+      extra.push(w);
     } else if (!NOISE.has(w) && !BOX_SET.has(w) && !ignore.has(w)) extra.push(w);
   }
   if (extra.length) reasons.push(`Extra words: ${extra.slice(0, 6).join(" ").replace(/(\d)p(\d)/g, "$1.$2")}`);
@@ -174,7 +180,7 @@ export function judge(
   if (want.wantNarrator && !narratorNamed(all, rest, want.wantNarrator, want.authors)) reasons.push("Your narrator isn't named");
   if (!opts.anyFormat) {
     if (!format) reasons.push("Format not stated");
-    else if (!formats.includes(FORMATS[want.kind][0]!)) reasons.push(`Only ${format.toUpperCase()}`);
+    else if (format !== FORMATS[want.kind][0]) reasons.push(`Only ${format.toUpperCase()}`);
   }
   return { verdict: reasons.length ? "unsure" : "match", format, reasons };
 }

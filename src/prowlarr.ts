@@ -1,5 +1,5 @@
 // Talks to Prowlarr only. Nothing here knows or contacts any particular site.
-import { Locked } from "./config.ts";
+import { Locked, type Config } from "./config.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
 const CATEGORY_ID: Record<Kind, number> = { audiobook: 3030, ebook: 7020 };
@@ -14,7 +14,7 @@ export class Prowlarr {
   #url: string;
   #key: string;
   #locked: boolean;
-  constructor(cfg: { url: string; apiKey: string }, locked: boolean) {
+  constructor(cfg: Config["prowlarr"], locked: boolean) {
     this.#locked = locked;
     this.#url = cfg.url.replace(/\/+$/, "");
     this.#key = cfg.apiKey;
@@ -62,10 +62,8 @@ export class Prowlarr {
     q.append("categories", String(CATEGORY_ID[kind]));
     for (const id of siteIds) q.append("indexerIds", String(id));
     const list: any[] = await this.#get(`/api/v1/search?${q}`, 90_000);
-    const ours = list.filter((r) => r.protocol === "torrent" && siteIds.includes(r.indexerId));
-    const usable = ours.filter((r) => this.#throughProwlarr(String(r.downloadUrl || r.magnetUrl)));
-    if (ours.length && !usable.length) throw new Error("Prowlarr's download links don't go through Prowlarr. Check its address in Fablarr's settings");
-    return usable
+    const found = list
+      .filter((r) => r.protocol === "torrent" && siteIds.includes(r.indexerId))
       .map((r) => ({
         title: String(r.title),
         site: String(r.indexer),
@@ -74,6 +72,9 @@ export class Prowlarr {
         seeders: Number(r.seeders) || 0,
         url: String(r.downloadUrl || r.magnetUrl),
       }));
+    const usable = found.filter((r) => this.#throughProwlarr(r.url));
+    if (found.length && !usable.length) throw new Error("Prowlarr's download links don't go through Prowlarr. Check its address in Fablarr's settings");
+    return usable;
   }
 
   #throughProwlarr(url: string): boolean {

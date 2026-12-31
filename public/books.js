@@ -1,15 +1,13 @@
-import { $, h, button, api, toast, refresh, state, cover, line, seriesText, kindName,
-  size, runtime, icon, openDialog, closeDialog } from "./ui.js";
+import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, numberedTitle, count, kindName,
+  mediaIcon, size, runtime, icon, loadInto, openDialog, closeDialog } from "./ui.js";
 import { choose, editions } from "./choose.js";
 
-const same = (s) => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-export const owned = (kind, b) => state.items.find((i) => i.kind === kind && (i.key && b.key ? i.key === b.key
-  : same(i.title) === same(b.title) && same(i.authors[0]) === same(b.authors[0])));
+/** The server's key says when two results are the same book. */
+export const owned = (kind, b) => state.items.find((i) => i.kind === kind && i.key === b.key);
 const labels = { have: "In library", wanted: "Wanted", attention: "Needs review", downloading: "Downloading" };
-const mediaIcon = (kind) => icon(kind === "audiobook" ? "headphones" : "book");
 
 export function historyList(events) {
-  return events?.length ? h("ul", { class: "history" }, events.map(e => h("li", {}, h("span", {}, e.text),
+  return events.length ? h("ul", { class: "history" }, events.map(e => h("li", {}, h("span", {}, e.text),
     h("time", { class: "soft" }, new Date(e.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })))))
     : line("No history yet");
 }
@@ -28,17 +26,19 @@ export function addButton(kind, b, onAdded) {
   return add;
 }
 
-export async function wholeSeries(b) {
-  const list = h("div", { class: "series-list" }, line("Finding books…"));
+export function wholeSeries(b) {
+  const list = h("div", { class: "series-list" });
   openDialog(b.series || "Whole series", list);
-  let books;
-  try { books = await api("GET", "/series?id=" + encodeURIComponent(b.seriesId)); }
-  catch (e) { return list.replaceChildren(h("p", { class: "warn" }, e.message), button("Try again", () => wholeSeries(b))); }
+  return loadInto(list, line("Finding books…"), () => api("GET", "/series?id=" + encodeURIComponent(b.seriesId)),
+    books => pickBooks(list, books, b.kind), () => wholeSeries(b));
+}
+
+function pickBooks(list, books, firstKind = "audiobook") {
   if (!books.length) return list.replaceChildren(line("No books found in this series"));
   const kind = h("select", { "aria-label": "Book type", onchange: fill },
     h("option", { value: "audiobook" }, "Audiobooks"), h("option", { value: "ebook" }, "Ebooks"));
-  kind.value = b.kind || "audiobook";
-  const rows = h("div");
+  kind.value = firstKind;
+  const choices = h("div");
   let boxes;
   const selected = () => boxes.filter(({ input }) => input.checked);
   const update = () => {
@@ -50,22 +50,22 @@ export async function wholeSeries(b) {
       const item = owned(kind.value, book);
       const input = h("input", { type: "checkbox", checked: !item, disabled: !!item, onchange: update });
       return { book, input, row: h("label", { class: "check" }, input,
-        h("span", {}, book.seriesNo && "#" + book.seriesNo + " · ", book.title, item && line(labels[item.status]))) };
+        h("span", {}, numberedTitle(book), item && line(labels[item.status]))) };
     });
-    rows.replaceChildren(...boxes.map(x => x.row));
+    choices.replaceChildren(...boxes.map(x => x.row));
     update();
   }
   const save = button("", async () => {
     const format = kind.value;
     kind.disabled = true;
-    let count = 0;
+    let added = 0;
     try {
       for (const { book } of selected()) {
         await api("POST", "/items", { kind: format, book });
-        count++;
+        added++;
       }
       if (list.isConnected) closeDialog();
-      toast("Added " + count + (count === 1 ? " book" : " books"));
+      toast("Added " + count(added));
     } finally {
       kind.disabled = false;
       await refresh();
@@ -73,7 +73,7 @@ export async function wholeSeries(b) {
     }
   }, { class: "main" });
   fill();
-  list.replaceChildren(kind, rows, h("div", { class: "actions" }, save));
+  list.replaceChildren(kind, choices, h("div", { class: "actions" }, save));
 }
 
 let query = "", found, searching = false, error = "";
@@ -88,12 +88,12 @@ export function add() {
     if (!found?.length) return results.replaceChildren(h("div", { class: "empty" }, icon("book"),
       h("h2", {}, found ? "No books found" : "Find your next book"),
       found ? "Try a different title or author." : "Add an audiobook, an ebook or a whole series to Wanted."));
-    results.replaceChildren(h("ul", { class: "rows" }, found.map(b => h("li", {}, cover(b),
+    results.replaceChildren(rows(found, b => h("li", {}, cover(b),
       h("div", { class: "grow" }, h("strong", {}, b.title), line(b.authors.join(", "), b.year),
-        line(seriesText(b), b.narrators?.length && "Read by " + b.narrators.slice(0, 2).join(", ")),
+        line(seriesText(b), b.narrators.length > 0 && "Read by " + b.narrators.slice(0, 2).join(", ")),
         b.description && h("details", {}, h("summary", {}, "Description"), h("p", {}, b.description))),
       h("div", { class: "actions" }, addButton("audiobook", b), addButton("ebook", b),
-        b.seriesId && button("Whole series", () => wholeSeries(b)))))));
+        b.seriesId && button("Whole series", () => wholeSeries(b))))));
   }
   fill();
   return [h("h1", {}, "Add a book"), h("form", { class: "find", onsubmit: async e => {
@@ -171,27 +171,28 @@ export function wantedRow(item) {
 }
 
 function libraryLinks(key, names) {
-  if (!names?.length) return null;
   return names.flatMap((name, i) => [i ? ", " : "", h("a", {
     href: "#library?" + new URLSearchParams({ [key]: name }), onclick: closeDialog,
   }, name)]);
 }
 
-export async function bookDetails(item) {
-  const content = h("div", {}, line("Loading book details…"));
+export function bookDetails(item) {
+  const content = h("div");
   openDialog("Book details", content);
-  let b;
-  try { b = await api("GET", "/items/" + item.id); }
-  catch (e) { return content.replaceChildren(h("p", { class: "warn" }, e.message), button("Try again", () => bookDetails(item))); }
+  return loadInto(content, line("Loading book details…"), () => api("GET", "/items/" + item.id),
+    b => content.replaceChildren(...details(b)), () => bookDetails(item));
+}
+
+function details(b) {
   const info = [
     ["Series", b.series && [...libraryLinks("series", [b.series]), b.seriesNo ? " #" + b.seriesNo : ""]],
-    ["Narrated by", libraryLinks("narrator", b.narrators)],
+    ["Narrated by", b.narrators.length > 0 && libraryLinks("narrator", b.narrators)],
     ["Required narrator", b.wantNarrator && libraryLinks("narrator", [b.wantNarrator])],
-    ["Length", runtime(b.runtimeMin)], ["Publisher", [b.publisher, b.year].filter(Boolean).join(" · ")],
-    ["Language", b.language], ["Genres", libraryLinks("genre", b.genres)],
-    ["File", [b.format?.toUpperCase(), b.size && size(b.size)].filter(Boolean).join(" · ")],
+    ["Length", runtime(b.runtimeMin)], ["Publisher", joined(b.publisher, b.year)],
+    ["Language", b.language], ["Genres", b.genres.length > 0 && libraryLinks("genre", b.genres)],
+    ["File", joined(b.format?.toUpperCase(), b.size && size(b.size))],
   ];
-  content.replaceChildren(
+  return [
     h("div", { class: "profile" }, cover(b), h("div", { class: "grow" },
       h("div", { class: "eyebrow" }, mediaIcon(b.kind), kindName(b.kind), " · ", labels[b.status]),
       h("h3", {}, b.title), b.subtitle && line(b.subtitle), libraryLinks("author", b.authors),
@@ -204,5 +205,5 @@ export async function bookDetails(item) {
       editable(b) && b.kind === "audiobook" && [button("Editions", () => editions(b)), button("Narrator", () => edit(b, true))],
       editable(b) && button("Edit details", () => edit(b)),
       b.status !== "have" && button("Remove", () => remove(b), { class: "plain" })),
-    h("h3", {}, "History"), historyList(b.history));
+    h("h3", {}, "History"), historyList(b.history)];
 }

@@ -1,0 +1,77 @@
+// The web API.
+import assert from "node:assert/strict";
+import { get } from "node:http";
+import { test } from "node:test";
+import { App } from "../src/app.ts";
+import { finish, testConfig } from "./fakes.ts";
+import { addByHand, book, harbor, serve, serveApp, setup } from "./setup.ts";
+
+test("the web API is guarded and never shows links or secrets", async () => {
+  const { app } = await setup();
+  const url = await serveApp(app);
+  const post = (p: string, data: unknown, headers = {}) => fetch(url + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(data) });
+  const item = (await (await post("/api/items", { kind: "audiobook", book: harbor })).json()) as any;
+  const releases = await (await post(`/api/items/${item.id}/search`, {})).text();
+  assert.match(releases, /Glass Harbor/);
+  assert.doesNotMatch(releases, /download\?|"url"/);
+  assert.equal(await (await fetch(`${url}/api/sites`)).text(), '[{"id":1,"name":"Example Books","enabled":true},{"id":2,"name":"Another Library","enabled":true}]');
+  assert.doesNotMatch(await (await fetch(`${url}/api/state`)).text(), /SECRET|test-key|"pw"/);
+  assert.equal((await post("/api/scan", {}, { origin: "http://evil.example" })).status, 403);
+  assert.equal((await fetch(`${url}/api/scan`, { method: "POST", body: "{}" })).status, 415);
+  assert.equal((await post("/api/items", { kind: "audiobook", book: { ...harbor, authors: [] } })).status, 400);
+  const covers = ["data:image/svg+xml," + "x".repeat(900), "http://plain.invalid/x.jpg", "https://img.invalid/x.jpg"];
+  const kept = [];
+  for (const [i, cover] of covers.entries()) kept.push(((await (await post("/api/items", { kind: "ebook", book: { ...harbor, title: `Cover ${i}`, cover } })).json()) as any).cover);
+  assert.deepEqual(kept, [null, null, "https://img.invalid/x.jpg"]);
+  app.cfg.allowedHosts = ["books.home"];
+  const status = (host: string) => new Promise((r) => get(`${url}/api/state`, { headers: { host } }, (res) => r(res.resume().statusCode)));
+  for (const h of ["192.168.1.50:8787", "[fe80::1]:8787", "mini.local:8787", "localhost", "books.home"]) assert.equal(await status(h), 200, h);
+  for (const h of ["evil.example", "192.168.1.50.evil.example", "local"]) assert.equal(await status(h), 403, h);
+  app.cfg.password = "letmein";
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal((await fetch(url, { headers: { authorization: `Basic ${btoa("x:letmein")}` } })).status, 200);
+});
+
+test("the page API gives details, choices and only its own files", async () => {
+  const { app } = await setup();
+  const item = app.add("audiobook", { ...harbor, description: "A long story" });
+  app.store.setReleases(item.id, [{ title: "The Glass Harbor by Mira Holloway MP3", verdict: "unsure", seeders: 5, format: "mp3", reasons: [], site: "x", siteId: 1, size: 1, url: "http://hidden.invalid/" }]);
+  const url = await serveApp(app);
+  const get = async (p: string) => (await fetch(url + p)).json() as any;
+  const [listed] = (await get("/api/state")).items;
+  assert.deepEqual([listed.choices, "description" in listed], [1, false]);
+  const full = await get(`/api/items/${item.id}`);
+  assert.deepEqual([full.description, full.history.length], ["A long story", 1]);
+  assert.doesNotMatch(JSON.stringify(await get(`/api/items/${item.id}/releases`)), /hidden|"url"/);
+  assert.equal((await fetch(`${url}/app.js`)).headers.get("content-type"), "text/javascript; charset=utf-8");
+  for (const p of ["/package.json", "/..%2fsrc/main.ts", "/index.html", "/nothing.js"]) assert.equal((await fetch(url + p)).status, 404, p);
+});
+
+test("a broken answer from Prowlarr isn't shown", async () => {
+  const prowlarr = await serve((_q, r) => r.end("MARKER {"));
+  const url = await serveApp(new App(testConfig({ prowlarr: { url: prowlarr, apiKey: "k" } })));
+  assert.doesNotMatch(await (await fetch(`${url}/api/sites`)).text(), /MARKER/);
+});
+
+test("editing details keeps the other authors", async () => {
+  const { app } = await setup();
+  const item = app.add("ebook", book("Low Tide", { authors: ["Mira West", "Jo Reed"] }));
+  const url = await serveApp(app);
+  const save = (author: string) => fetch(`${url}/api/items/${item.id}/details`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Low Tide", author, series: "", seriesNo: "" }) });
+  assert.equal((await save("Mira Weste")).status, 200);
+  assert.deepEqual(app.store.item(item.id).authors, ["Mira Weste", "Jo Reed"]);
+});
+
+test("file names are used exactly as they are", async () => {
+  const { app, cfg, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const t = addByHand(qbit, "a", "Mystery");
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, [" Set/One.m4b", " Set/Two.m4b"]);
+  await app.checkDownloads();
+  const url = await serveApp(app);
+  const res = await fetch(`${url}/api/downloads/${t.hash}/assign`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ itemId: item.id, files: [" Set/One.m4b"] }),
+  });
+  assert.equal(await res.text(), "null");
+  assert.equal(app.store.item(item.id).status, "have");
+});

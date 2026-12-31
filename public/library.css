@@ -61,7 +61,6 @@
   color: var(--accent);
   border-radius: 20px;
   text-decoration: none;
-  overflow-wrap: anywhere;
 }
 .lib-chips a:hover { text-decoration: underline; }
 .lib-chips svg, .lib-kind svg { width: 15px; height: 15px; flex: none; }
@@ -88,15 +87,13 @@
   padding: 0;
   border: none;
   border-radius: 0;
-  box-shadow: none;
   background: transparent;
   text-align: left;
   color: var(--text);
   text-decoration: none;
   font-weight: 400;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
+.lib-grid .lib-tile > .cover { place-items: end start; }
 .lib-grid .lib-copy { margin-top: 13px; }
 .lib-title, .lib-author {
   display: -webkit-box;
@@ -124,7 +121,6 @@
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
 }
-.lib-list .cover { font-size: 9px; padding: 0; }
 .lib-list .lib-stack + .lib-copy { grid-column: 2 / -1; }
 .lib-list .lib-kind { justify-self: end; }
 @container (max-width: 660px) {
@@ -149,5 +145,3 @@
   .lib-author { font-size: 13px; }
   .lib-fields { gap: 14px 10px; }
 }
-
-.lib-grid .lib-tile > .cover { place-items: end start; }

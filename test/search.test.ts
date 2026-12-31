@@ -1,0 +1,251 @@
+// Searching Prowlarr, picking a release and handing it to qBittorrent, and the lock that stops all of it.
+import assert from "node:assert/strict";
+import { statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { App } from "../src/app.ts";
+import { loadConfig } from "../src/config.ts";
+import { Prowlarr } from "../src/prowlarr.ts";
+import { QBit } from "../src/qbit.ts";
+import { finish, tempDir, type FakeRelease } from "./fakes.ts";
+import { book, harbor, serve, setup } from "./setup.ts";
+
+const RESULTS: FakeRelease[] = [
+  { title: "The Glass Harbor by Mira J. Holloway [ENG / M4B]", seeders: 40, file: "few.m4b" },
+  { title: "Tidewater 02 - The Glass Harbor by Mira J. Holloway (Tom Reyes) [M4B]", seeders: 80, file: "many.m4b" },
+  { title: "The Glass Harbor by Mira J. Holloway [MP3]", seeders: 900, file: "mp3.mp3" },
+];
+
+test("searches, downloads the best match and imports it", async () => {
+  const { app, cfg, qbit } = await setup(() => RESULTS);
+  const item = app.add("audiobook", harbor);
+  assert.equal(await app.searchAndGrab(item.id), true);
+  const t = qbit.torrents[0]!;
+  assert.equal(t.name, "many.m4b");
+  assert.deepEqual([t.category, t.save_path, t.form!.ratioLimit, t.form!.seedingTimeLimit], ["Audiobooks", "/host/media/Downloads/Audiobooks", "-1", "-1"]);
+  await app.checkDownloads();
+  assert.equal(app.store.item(item.id).status, "downloading");
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["Harbor/many.m4b"]);
+  await app.checkDownloads();
+  const done = app.store.item(item.id);
+  assert.equal(done.status, "have", done.note ?? "");
+  assert.equal(statSync(path.join(done.path!, "many.m4b")).nlink, 2);
+  // Only these calls exist: nothing can pause, move or delete a torrent.
+  assert.deepEqual([...new Set(qbit.paths)].sort(), ["/api/v2/auth/login", "/api/v2/torrents/add", "/api/v2/torrents/files", "/api/v2/torrents/info"]);
+});
+
+test("searches nothing until a site is switched on", async () => {
+  const { cfg, prowlarr } = await setup();
+  const app = new App({ ...cfg, dataDir: tempDir() }); // with the settings it starts with
+  const item = app.add("audiobook", harbor);
+  await assert.rejects(app.searchAndGrab(item.id), /No sites/);
+  app.store.saveSettings({ ...app.store.settings(), autoSearch: true });
+  await app.autoSearch();
+  assert.equal(prowlarr.searches.length, 0);
+});
+
+test("asks Prowlarr only for the chosen sites and drops results from others", async () => {
+  const { app, prowlarr, settings } = await setup(() => [...RESULTS, { title: "The Glass Harbor by Mira Holloway M4B", seeders: 9999, file: "x", indexerId: 2 }]);
+  const list = await app.search(app.add("audiobook", harbor).id);
+  assert.deepEqual(prowlarr.searches.map((s) => [s.getAll("indexerIds"), s.getAll("categories")]), [[["1"], ["3030"]]]);
+  assert.ok(list.every((r) => r.siteId === 1));
+  settings({ siteIds: [] });
+  await assert.rejects(app.grab(list[0]!.id), /switched off/);
+});
+
+test("automatic search is off by default and runs once a day for each book", async () => {
+  const { app, cfg, prowlarr, settings } = await setup(() => []);
+  assert.equal(new App({ ...cfg, dataDir: tempDir() }).store.settings().autoSearch, false);
+  app.add("audiobook", harbor);
+  await app.autoSearch();
+  assert.equal(prowlarr.searches.length, 0);
+  settings({ autoSearch: true });
+  await app.autoSearch();
+  await app.autoSearch();
+  assert.equal(prowlarr.searches.length, 2); // title and author, then title alone
+  await app.autoSearch(Date.now() + 25 * 60 * 60 * 1000);
+  assert.equal(prowlarr.searches.length, 4);
+});
+
+test("an unclear result waits for a person", async () => {
+  const { app, qbit } = await setup(() => [RESULTS[2]!]);
+  const item = app.add("audiobook", harbor);
+  assert.equal(await app.searchAndGrab(item.id), false);
+  assert.equal(qbit.torrents.length, 0);
+  assert.match(app.store.item(item.id).note!, /your choice/);
+});
+
+test("while locked, nothing can search, fetch or add a torrent", async () => {
+  const { app, cfg, prowlarr, qbit, settings } = await setup(() => RESULTS);
+  settings({ autoSearch: true });
+  const item = app.add("audiobook", harbor);
+  const [release] = await app.search(item.id); // a result saved before it was locked
+  const before = [prowlarr.requests.length, qbit.torrents.length];
+
+  const locked = new App({ ...cfg, locked: true });
+  assert.equal(locked.store.settings().autoSearch, true);
+  await assert.rejects(locked.search(item.id), /locked/);
+  await assert.rejects(locked.searchAndGrab(item.id), /locked/);
+  await assert.rejects(locked.grab(release!.id), /locked/);
+  await locked.autoSearch(Date.now() + 48 * 60 * 60 * 1000);
+  // Each part refuses by itself too.
+  await assert.rejects(locked.prowlarr.search(item, () => [1]), /locked/);
+  await assert.rejects(locked.prowlarr.fetchTorrent(`${prowlarr.url}/1/download?file=x`), /locked/);
+  await assert.rejects(locked.qbit.add({ magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }, "Audiobooks", "/x"), /locked/);
+  await locked.checkDownloads();
+  assert.deepEqual([prowlarr.requests.length, qbit.torrents.length], before);
+  assert.ok(!qbit.paths.includes("/api/v2/torrents/add"));
+  assert.equal((await locked.prowlarr.sites()).length, 2); // the list of sites still works
+});
+
+test("only the server's own setting opens the lock", () => {
+  const lockedWith = (value?: string) => {
+    delete process.env.TRACKER_ACCESS;
+    if (value !== undefined) process.env.TRACKER_ACCESS = value;
+    return loadConfig().locked;
+  };
+  for (const value of [undefined, "", "true", "off", " on"]) assert.equal(lockedWith(value), true, value);
+  assert.equal(lockedWith("on"), false);
+  // Unlike other settings, it can't come from a file.
+  const f = path.join(tempDir(), "x");
+  writeFileSync(f, " on\n");
+  process.env.TRACKER_ACCESS_FILE = f;
+  for (const value of [undefined, "off", " on"]) assert.equal(lockedWith(value), true, value);
+  delete process.env.TRACKER_ACCESS_FILE;
+  delete process.env.TRACKER_ACCESS;
+});
+
+test("won't follow a link that leaves Prowlarr", async () => {
+  const { prowlarr } = await setup();
+  const p = new Prowlarr({ url: prowlarr.url, apiKey: "test-key" }, false);
+  await assert.rejects(p.fetchTorrent("http://site.invalid/x"), /doesn't go through/);
+  await assert.rejects(p.fetchTorrent(`${prowlarr.url}/1/redirect`), /Redirect/);
+});
+
+test("redirects are never followed, so keys stay put", async () => {
+  let reached = 0;
+  const elsewhere = await serve((_q, r) => { reached++; r.end("[]"); });
+  const url = await serve((_q, r) => { r.writeHead(302, { location: elsewhere }); r.end(); });
+  const p = new Prowlarr({ url, apiKey: "k" }, false);
+  await assert.rejects(p.sites());
+  await assert.rejects(p.search({ kind: "ebook", title: "x", authors: ["y"] }, () => [1]));
+  await assert.rejects(new QBit({ url, apiKey: "k", username: "", password: "" }, false).list("Ebooks"));
+  assert.equal(reached, 0);
+});
+
+test("results that link straight to a site aren't kept", async () => {
+  const { app } = await setup(() => [{ title: "Low Tide Mira West M4B", seeders: 5, file: "x", downloadUrl: "http://site.invalid/MARKER" }]);
+  const item = app.add("audiobook", book("Low Tide"));
+  await assert.rejects(app.search(item.id), /don't go through Prowlarr/);
+  assert.equal(app.store.releases(item.id).length, 0);
+});
+
+test("switching a site off stops the second try of a search", async () => {
+  let asked = 0;
+  const { app, settings } = await setup(() => { asked++; settings({ siteIds: [] }); return []; });
+  await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id), /No sites/);
+  assert.equal(asked, 1);
+});
+
+test("switching automatic search off also stops one that's waiting", async () => {
+  const { app, qbit, settings } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  settings({ autoSearch: true });
+  const check = app.checkDownloads();
+  const search = app.autoSearch();
+  settings({ autoSearch: false });
+  await Promise.all([check, search]);
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).lastSearch], [0, null]);
+
+  settings({ autoSearch: true });
+  const fetchTorrent = app.prowlarr.fetchTorrent.bind(app.prowlarr);
+  app.prowlarr.fetchTorrent = async (u) => { settings({ autoSearch: false }); return fetchTorrent(u); };
+  await app.autoSearch();
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status], [0, "wanted"]);
+});
+
+test("one search at a time for a book, and a removed book isn't Prowlarr's fault", async () => {
+  let asked = 0;
+  const { app, settings } = await setup((q) => { asked++; return [{ title: `${q} M4B`, seeders: 5, file: "x.m4b" }]; });
+  const item = app.add("audiobook", book("Low Tide"));
+  settings({ autoSearch: true });
+  await Promise.all([app.searchAndGrab(item.id), app.autoSearch()]);
+  assert.equal(asked, 1);
+  assert.ok(!app.store.history().some((h) => h.text.includes("paused")));
+  const other = app.add("audiobook", book("High Tide"));
+  const search = app.prowlarr.search.bind(app.prowlarr);
+  app.prowlarr.search = async (...a) => { const r = await search(...a); app.store.removeItem(other.id); return r; };
+  await assert.rejects(app.searchAndGrab(other.id));
+  assert.equal(app.problems.prowlarr, null);
+});
+
+test("a search for a removed book can't land on a new one", async () => {
+  const { app, qbit } = await setup();
+  const low = app.add("audiobook", book("Low Tide"));
+  const search = app.prowlarr.search.bind(app.prowlarr);
+  app.prowlarr.search = async (...a) => {
+    const found = await search(...a);
+    app.store.removeItem(low.id);
+    app.add("audiobook", book("High Tide"));
+    return found;
+  };
+  await assert.rejects(app.searchAndGrab(low.id), /isn't on the list/);
+  const [high] = app.store.items();
+  assert.notEqual(high!.id, low.id);
+  assert.deepEqual([high!.status, qbit.torrents.length, app.store.history(high!.id).length], ["wanted", 0, 1]);
+});
+
+test("two books can't use one download, even once it's finished", async () => {
+  const { app, cfg, qbit } = await setup((q) => [{ title: `${q} M4B`, seeders: 5, file: "same.m4b" }]);
+  const [one, two] = ["Low Tide", "High Tide"].map((t) => app.add("audiobook", book(t)));
+  await app.searchAndGrab(one!.id);
+  assert.equal(await app.searchAndGrab(two!.id), false);
+  await assert.rejects(app.grab(app.store.releases(two!.id)[0]!.id), /already used for Low Tide/);
+  assert.deepEqual([one, two].map((i) => app.store.item(i!.id).status), ["downloading", "wanted"]);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["S/same.m4b"]);
+  await app.checkDownloads();
+  assert.equal(await app.searchAndGrab(two!.id), false);
+  assert.deepEqual([one, two].map((i) => app.store.item(i!.id).status), ["have", "wanted"]);
+});
+
+test("a torrent imported before this app can't become another book", async () => {
+  const { app, cfg, qbit } = await setup((q) => [{ title: `${q} M4B`, seeders: 5, file: "same.m4b" }]);
+  const low = app.add("audiobook", book("Low Tide"));
+  await app.searchAndGrab(low.id);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["S/same.m4b"]);
+  await app.checkDownloads();
+  // A new record, as if the app had only just been installed.
+  const later = new App({ ...cfg, dataDir: tempDir() });
+  later.store.saveSettings({ autoSearch: false, siteIds: [1], ignoreWords: [] });
+  await later.checkDownloads();
+  const high = later.add("audiobook", book("High Tide"));
+  assert.equal(await later.searchAndGrab(high.id), false);
+  await assert.rejects(later.grab(later.store.releases(high.id)[0]!.id), /already used for another book/);
+  assert.equal(later.store.item(high.id).status, "wanted");
+});
+
+test("the app never picks a download you ignored, and tries the next one", async () => {
+  const { app, cfg, qbit } = await setup((q) => [{ title: `${q} (Unabridged) M4B`, seeders: 90, file: "wrong.m4b" }, { title: `${q} M4B`, seeders: 5, file: "right.m4b" }]);
+  const item = app.add("audiobook", book("Low Tide"));
+  await app.searchAndGrab(item.id);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["W/wrong.m4b"]);
+  app.ignore(qbit.torrents[0]!.hash);
+  await app.searchAndGrab(item.id);
+  assert.deepEqual([qbit.torrents.map((t) => t.name), app.store.item(item.id).status], [["wrong.m4b", "right.m4b"], "downloading"]);
+  app.ignore(qbit.torrents[1]!.hash);
+  assert.equal(await app.searchAndGrab(item.id), false);
+  assert.match(app.store.item(item.id).note!, /ignored or used before/);
+  // A person can still choose it.
+  await app.grab(app.store.releases(item.id)[0]!.id);
+  await app.checkDownloads();
+  assert.equal(app.store.item(item.id).status, "have");
+});
+
+test("a copy found during a grab stops it", async () => {
+  const { app, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const list = app.qbit.list.bind(app.qbit);
+  app.qbit.list = async (c) => { app.store.updateItem(item.id, { status: "have", path: "/x" }); return list(c); };
+  await assert.rejects(app.searchAndGrab(item.id), /changed while/);
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status, app.store.downloads().length], [0, "have", 0]);
+});

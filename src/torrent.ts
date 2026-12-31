@@ -5,21 +5,20 @@ import { createHash } from "node:crypto";
 function skip(b: Buffer, i: number, depth = 0): number {
   if (depth > 50) throw new Error("Torrent file is nested too deeply");
   const c = b[i];
-  if (c === 0x69) return end(b, i) + 1; // i...e
+  if (c === 0x69) {
+    const e = b.indexOf(0x65, i); // i...e
+    if (e < 0) throw new Error("Not a torrent file");
+    return e + 1;
+  }
   if (c === 0x6c || c === 0x64) {
     i++; // l...e or d...e
     while (b[i] !== 0x65) i = skip(b, i, depth + 1);
     return i + 1;
   }
-  const [from, to] = text(b, i);
-  void from;
-  return to;
+  return text(b, i)[1];
 }
-function end(b: Buffer, i: number): number {
-  const e = b.indexOf(0x65, i);
-  if (e < 0) throw new Error("Not a torrent file");
-  return e;
-}
+
+/** Where the text that starts at `i` begins and ends, after its length. */
 function text(b: Buffer, i: number): [number, number] {
   const colon = b.indexOf(0x3a, i);
   const digits = colon < 0 || colon - i > 10 ? "" : b.toString("latin1", i, colon);

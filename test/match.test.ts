@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clearMatches, judge, type Wanted } from "../src/match.ts";
+import { book } from "./setup.ts";
 
 const want = (o: Partial<Wanted> = {}): Wanted => ({
   kind: "audiobook", title: "The Glass Harbor", subtitle: null, authors: ["Mira J. Holloway"], narrators: ["Tom Reyes"],
@@ -41,7 +42,6 @@ test("asks a person when the title doesn't settle it", () => {
   check("The Glass Harbor by Mira Holloway [MP3]", "unsure", /Only MP3/);
   check("The Glass Harbor by Mira Holloway Part 1 M4B", "unsure", /Extra/);
   check("The Glass Harbor by Mira Holloway read by Someone Else M4B", "unsure", /someone else/);
-  check("The Glass Harbor by Mira Holloway M4B", "unsure", /narrator/, { wantNarrator: "Tom Reyes" });
 });
 
 test("reads apostrophes either way", () => {
@@ -55,6 +55,61 @@ test("handles numbers in titles, decimals and ignored words", () => {
   check("Tidewater 1.5 - Low Tide - Mira Holloway M4B", "match", undefined, { title: "Low Tide", seriesNo: "1.5" });
   check("The Glass Harbor by Mira Holloway M4B [Freeleech]", "match", undefined, {}, { ignoreWords: ["freeleech"] });
   check("Tidewater: A Novel by Mira Holloway EPUB MOBI PDF", "match", undefined, { kind: "ebook", title: "Tidewater: A Novel", series: null, seriesNo: null });
+});
+
+/** The same check for a plain book: "Low Tide" by Mira West, in no series. */
+const checkLowTide = (title: string, verdict: string, o: Partial<Wanted> = {}) => check(title, verdict, undefined, { ...book("Low Tide"), ...o });
+
+test("a different number in the series isn't a match", () => {
+  const second = { series: "Tidewater", seriesNo: "2" };
+  for (const t of ["Low Tide Book 32 Mira West M4B", "Low Tide #64 Mira West M4B", "Low Tide Vol 128 - Mira West M4B"]) checkLowTide(t, "no", second);
+  checkLowTide("Tidewater 32 - Low Tide - Mira West M4B", "unsure", second); // a number or a bitrate
+  checkLowTide("Tidewater 2 - Low Tide - Mira West 2019 [M4B 64 kbps]", "match", second);
+  checkLowTide("Low Tide - Mira West [M4B 128]", "match", second);
+  checkLowTide("Low Tide Mira West [Audio Book 2021] M4B", "match", second);
+  checkLowTide("Low Tide (2 of 2) - Mira West [M4B]", "unsure", second); // only part of it
+  // When the first book shares its name with the series.
+  const tidewater = { title: "Tidewater", series: "Tidewater" };
+  checkLowTide("Tidewater 32 - Mira West M4B", "unsure", { ...tidewater, seriesNo: "2" });
+  checkLowTide("Tidewater 01 - Tidewater - Mira West M4B", "match", { ...tidewater, seriesNo: "1" });
+  checkLowTide("Tidewater - Mira West [M4B 64kbps]", "match", { ...tidewater, seriesNo: "1" });
+});
+
+test("the second half of a title counts, unless it's only a label", () => {
+  checkLowTide("Tidewater by Mira West M4B", "unsure", { title: "Tidewater: First Light" });
+  checkLowTide("Tidewater - First Light by Mira West M4B", "match", { title: "Tidewater: First Light" });
+  checkLowTide("Low Tide - Mira West - M4B", "unsure", { title: "Low Tide - Book 2" });
+  checkLowTide("Low Tide - Mira West - M4B", "unsure", { title: "Low Tide - A Ghost Story" });
+  checkLowTide("Low Tide - Mira West - M4B", "match", { title: "Low Tide: A LitRPG/Gamelit Adventure" });
+  checkLowTide("Low Tide - Mira West - M4B", "match", { title: "Low Tide: A Harbor Novel" });
+});
+
+test("a chosen narrator has to be named", () => {
+  check("The Glass Harbor by Mira Holloway M4B", "unsure", /narrator/, { wantNarrator: "Tom Reyes" });
+  const jo = { wantNarrator: "Jo Reed" };
+  checkLowTide("Low Tide Mira West read by Jo Reed M4B", "match", jo);
+  checkLowTide("Low Tide - Mira West (Reed) M4B", "match", jo);
+  checkLowTide("Low Tide - Mira West - Jo Reed M4B", "match", { ...jo, narrators: ["Jo Reed"] });
+  checkLowTide("Low Tide Mira West read by Sam Reed M4B", "unsure", { ...jo, narrators: ["Sam Reed"] });
+});
+
+test("an author's name isn't taken for a narrator who shares it", () => {
+  const alex = { wantNarrator: "Alex West" };
+  checkLowTide("Low Tide Mira West M4B", "unsure", alex);
+  checkLowTide("Low Tide Mira West read by Alex West M4B", "match", alex);
+  const jo = { wantNarrator: "Jo West" };
+  checkLowTide("Low Tide - West M4B", "unsure", jo);
+  checkLowTide("Low Tide - Mira West read by West M4B", "unsure", jo);
+  checkLowTide("Low Tide - Mira West (Jo West) M4B", "match", jo);
+  checkLowTide("Low Tide - Mira West read by J. West M4B", "match", jo);
+  checkLowTide("Low Tide - J. West [M4B]", "unsure", { authors: ["Jane West"], wantNarrator: "John West" });
+  // The author reading their own book has to be credited for it.
+  const own = { wantNarrator: "Mira West" };
+  checkLowTide("Low Tide Mira West read by Mira West M4B", "match", own);
+  checkLowTide("Low Tide Mira West M4B", "unsure", own);
+  const king = { title: "On Writing", authors: ["Stephen King"], wantNarrator: "Stephen King" };
+  checkLowTide("On Writing - S. King [M4B]", "unsure", king);
+  checkLowTide("On Writing - S. King read by S. King [M4B]", "match", king);
 });
 
 test("most seeders wins, but only among clear matches in the right format", () => {

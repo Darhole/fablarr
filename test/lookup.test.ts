@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { test } from "node:test";
-import { listen } from "./fakes.ts";
-import { fromAudible, Lookup, plainText } from "../src/lookup.ts";
+import { bookKey, fromAudible, Lookup, plainText } from "../src/lookup.ts";
+import { book, serve } from "./setup.ts";
 
 const product = (o: object) => ({ asin: "B000000001", title: "Low Tide", authors: [{ name: "Mira Holloway" }], language: "english", format_type: "unabridged", content_type: "Product", ...o });
 
@@ -30,11 +29,10 @@ test("Apple Books only fills in blanks, and only for the same book", async () =>
   const item = (o: object) => ({ trackName: "Low Tide", artistName: "Mira Holloway & Bo Lee", releaseDate: "2020-01-01", genres: ["Fantasy", "Books"], trackId: 5,
     artworkUrl100: "https://img.invalid/x.jpg/100x100bb.jpg", description: "The sea and the shore, with a bit of <b>salt</b>.", ...o });
   const asked: string[] = [];
-  const server = createServer((req, res) => {
+  const appleUrl = await serve((req, res) => {
     asked.push(new URL(req.url!, "http://x").searchParams.get("term")!);
     res.end(JSON.stringify({ results: [item({ description: "Das Meer und der Strand" }), item({}), item({ trackName: "Only Here" })] }));
   });
-  const appleUrl = await listen(server);
   const none = "http://127.0.0.1:1";
   const lookup = new Lookup({ audibleUrl: none, openLibraryUrl: none, appleUrl, hardcover: { url: none, apiKey: "" } });
   const [bare] = fromAudible([product({ release_date: "2019-05-05" })]);
@@ -43,7 +41,6 @@ test("Apple Books only fills in blanks, and only for the same book", async () =>
   assert.deepEqual(await lookup.fillBlanks({ ...bare!, title: "High Tide" }), { ...bare!, title: "High Tide" });
   assert.deepEqual((await lookup.find("low tide")).map((b) => b.title), ["Low Tide", "Only Here"]);
   assert.deepEqual(asked, ["Low Tide Mira Holloway", "High Tide Mira Holloway", "low tide"]);
-  server.close();
 });
 
 test("leaves introduction writers out of the authors", () => {
@@ -53,4 +50,10 @@ test("leaves introduction writers out of the authors", () => {
 
 test("leaves out abridged, dramatized and split editions", () => {
   assert.equal(fromAudible([product({ format_type: "abridged" }), product({ title: "Low Tide (Dramatized Adaptation)" }), product({ title: "Low Tide (1 of 3) [Dramatized Adaptation]" }), product({ language: "german" })]).length, 0);
+});
+
+test("tells books that share the start of a title apart", () => {
+  assert.equal(bookKey(book("Tidewater: A Novel")), bookKey(book("Tidewater")));
+  assert.equal(bookKey(book("Tidewater - First Light")), bookKey(book("Tidewater: First Light")));
+  assert.notEqual(bookKey(book("Tidewater: First Light")), bookKey(book("Tidewater: Last Light")));
 });
