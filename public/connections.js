@@ -180,7 +180,7 @@ function media(layout, bin, formats, reload) {
     upgradeHint.hidden = !Object.values(inputs).some(fields => fields.upgrade.checked);
   }
   const upgradeHint = line("Needs a recycle bin, where the previous version goes. Upgrades need a clear English match with the same year and, for audiobooks, the same narrators. Automatic search checks weekly, after wanted books.");
-  const binHints = h("div", {}, line("Create each bin on its library disk, outside libraries and Downloads. Deleting a book frees no space while a hard-linked download still has its files."),
+  const binHints = h("div", {}, line("Create each bin on its library disk, outside libraries and Downloads. If a book's download is hard linked, deleting the book frees no space until the download is gone too."),
     line("Expired books are permanently removed. A changed book or a folder Fablarr cannot verify stays in place."));
   const result = notice("");
   for (const [kind, title] of [["audiobook", "Audiobooks"], ["ebook", "Ebooks"]]) {
@@ -232,7 +232,7 @@ function media(layout, bin, formats, reload) {
       h("label", { class: "check" }, deletion, "Let Fablarr delete book files"), upgrades, upgradeHint, bins, binHints, entries),
     h("section", { class: "editor" }, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
     mappings),
-    h("section", { class: "editor" }, line("Use full paths inside Fablarr. Saving scans the folders. New names are for books you add from now on."), result, h("div", { class: "actions" },
+    h("section", { class: "editor" }, line("Use full paths inside Fablarr. Saving scans the folders. New names are for books imported from now on."), result, h("div", { class: "actions" },
       button("Rename existing books", chooseBooks), button("Save Media Management", async () => {
       const data = { deleteBooks: deletion.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))
@@ -316,8 +316,7 @@ function seeding(saved, client, reload) {
   const section = h("section", { class: "editor" }, h("h2", {}, "Seeding and cleanup"),
     selection, limits,
     line("Set all rTorrent limits in the client. Only qBittorrent and Transmission support torrent cleanup. Set the client to stop torrents at their limit, not remove them."),
-    line("Older Transmission installs keep their client limits until you save here."),
-    line("Only downloads that Fablarr sent and imported completely are removed. If you block failed Usenet jobs, SABnzbd's failed ones go from its history too. Deleting files is permanent."),
+    line("Only downloads that Fablarr sent and imported completely are removed, including earlier ones. If you block failed Usenet jobs, SABnzbd's failed ones go from its history too. Deleting files is permanent."),
     torrents, removal("usenet", "usenetFiles", "Usenet jobs"),
     h("div", { class: "actions" }, button("Save seeding and cleanup", async () => {
       const data = { mode: selection.hidden ? "client" : mode.value, ratio: Number(ratio.value), days: time.hidden ? 0 : Number(days.value) };

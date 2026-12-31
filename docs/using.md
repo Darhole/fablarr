@@ -12,7 +12,9 @@ When Fablarr recognizes a series, **Show missing books** lists the audiobooks an
 
 [Set up a recycle bin](setup.md#recycle-bins-and-format-upgrades) and enable deletion first. Open a library book and press **Delete files**. Check the title, folder, file count and size. Choose **Recycle and return to Wanted** to pause automatic search for this book until you search by hand, or **Recycle and leave the list**. A hard-linked download keeps seeding and using space.
 
-In **Settings > Media Management > Recycle bin**, press **Restore** to return a book to its original folder. That isn't possible if something else is in the folder now, or the book is on your list again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to a version from before an upgrade, recycle the replacement first. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
+Fablarr can delete a book it found in a scan only if the folder is named after the book and holds one book file. Delete others yourself, then press **Check folders**.
+
+Deleted books are listed in **Settings > Media Management > Deleting and upgrades**. Press **Restore** to return one to its original folder. That isn't possible if something else is in the folder now, or the book is on your list again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to the version from before an upgrade, tick **Let Fablarr delete book files** and save. Use **Delete files** on the new version, then **Restore** the old one. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
 
 ## Format upgrades
 
@@ -22,7 +24,7 @@ With automatic search on, Fablarr looks for upgrades about once a week per book,
 
 Fablarr only upgrades when it's sure it's the same edition. The new release has to name a better format, English, the same year and, for audiobooks, the same narrators. So does the download your book came from. Books it found in a scan have no record of that, so they stay as they are.
 
-Your book stays where it is until the new one has been checked. Then the old folder goes to the recycle bin and the new version takes its place. The old download stays in the client. A successful upgrade leaves requests and ready notifications unchanged.
+Your book stays where it is until the new one has been checked. Then the old folder goes to the recycle bin and the new version takes its place. The old download stays in the client.
 
 ## Rename existing books
 
@@ -55,7 +57,7 @@ A result without a matching client tells you which client to set up. Usenet post
 
 - **Requests:** a book someone asked for, if requests wait for you. Approve it, or decline it with a reason they'll see.
 - **Choose a version:** books with search results to pick from.
-- **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. For the other books in a box set, use **Import another book** under Imported downloads in Activity.
+- **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. The book has to be on your wanted list first, including each book in a box set. For the other books in a box set, use **Import another book** under Imported downloads in Activity.
 - **Check books:** something else needs a look, such as a library folder that's gone.
 
 **Ignore** stops Fablarr following a download. It stays in the client with its seeding rules, and Fablarr won't pick it by itself again. Ignored downloads are listed in Activity if you change your mind.
@@ -71,7 +73,7 @@ By default, a failed download waits for you in Review. Under **Settings > Search
 What happens next depends on [automatic search](#settings). When it's on, Fablarr picks the next clear match, from the results it has or a new search. When it's off, it blocks the release and waits for you. **Block and try another**, on a download Fablarr sent, does it right away. It needs the matching option above to be on.
 
 - A book gets three downloads in 24 hours. After that it waits in Review.
-- If several torrents show errors at once, or the download folder is gone, nothing is blocked. Check the disk first.
+- If several torrents show errors at once, or the download folder is gone, no torrents are blocked. Check the disk first.
 - The failed download and its files stay in the client. The one exception is SABnzbd: if you also remove finished Usenet jobs, its failed entry goes from the history, but not the files.
 
 Blocked results remain visible under results that don't match. Use **Settings > Searching > Blocked downloads > Unblock** to allow one again.

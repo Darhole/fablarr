@@ -113,7 +113,7 @@ The example addresses use Docker service names. For a client on the same compute
 
 ### Seeding and cleanup
 
-**Settings > Download Clients > Seeding and cleanup** covers torrents Fablarr sends from now on. Ones already in the client keep their limits.
+The seeding rule in **Settings > Download Clients > Seeding and cleanup** is for torrents Fablarr sends from now on. Ones already in the client keep their limits.
 
 - **Forever** is the default.
 - **The client's own rules** leaves it to the client.
@@ -122,6 +122,8 @@ The example addresses use Docker service names. For a client on the same compute
 Set the client to stop torrents at their limit, not remove them. It could remove one before Fablarr imports it.
 
 **To clean up finished downloads,** tick **Remove finished torrents from the client** or **Remove finished Usenet jobs from the client**. Both start off, and torrents need a rule other than **Forever**. The downloaded files stay unless you also tick **Also delete the imported files from Downloads**, which is permanent.
+
+**This includes earlier downloads.** Once you tick a box, Fablarr also removes finished downloads it sent and imported before, one at a time. If you tick the box for deleting files, theirs go too. Torrents sent while the rule was **Forever** stay.
 
 | Client | Seeding rules | When it's removed |
 |---|---|---|
@@ -132,15 +134,13 @@ Set the client to stop torrents at their limit, not remove them. It could remove
 | SABnzbd | None to set | Finished. Failed ones too, if you [block failed downloads](using.md#failed-downloads) |
 | NZBGet | None to set | Finished without problems. Failed ones stay, as NZBGet would delete their files |
 
-Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, downloads from before you had this version, ones that share files with another, and anything it can't check. Keep the tags and job names it adds. While Fablarr is locked, it removes nothing.
-
-If you ran Fablarr with Transmission before this setting existed, Transmission's own limits apply until you save here.
+Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, ones that share files with another, and anything it can't check. Keep the tags and job names it adds. This cleanup stops while Fablarr is locked.
 
 ## Media Management
 
 ### Folders
 
-Set a library folder and a download folder for each book type, as Fablarr sees them. They have to be inside `/mnt/media`, separate from each other, and real folders without symbolic links. Fablarr needs to write to the libraries and read the downloads. Give the two types different categories or labels. Deluge doesn't use those, so it needs a download folder of its own for each type.
+Set a library folder and a download folder for each book type, as Fablarr sees them. They have to be inside `/mnt/media`, separate from each other, and real folders without symbolic links. Fablarr needs to write to the libraries and read the downloads. On Linux, hard links usually also need its account to own the downloaded files, or be able to write to them. Give the two types different categories or labels. Deluge doesn't use those, so it needs a download folder of its own for each type.
 
 Hard links only work if a library and its downloads are on the same disk **and in the same Docker mount**. Audiobooks and ebooks can be on different disks. For example, put these two lines in `compose.yml` in place of the media one, and run `docker compose up -d`:
 
@@ -177,7 +177,7 @@ Choose what happens to a finished torrent and a finished Usenet job:
 - **Hard link** is the default. The book is in both folders but takes up space once. If it can't link, the import stops and says so.
 - **Hard link, or copy if unsupported** copies if the folders are on different disks, or on a disk that can't hard link.
 - **Copy** always makes a second copy, so it needs the space.
-- **Move** is for Usenet only. It copies the book, checks it, then deletes the originals it imported. Fablarr needs to be able to write to Downloads. If jobs share files, use **Copy**.
+- **Move** is for Usenet only. It copies the book, checks that each copy is the right size, then deletes the originals it imported. It does this even while Fablarr is locked. Fablarr needs to be able to write to Downloads. If jobs share files, use **Copy**.
 
 ### Recycle bins and format upgrades
 
@@ -210,7 +210,7 @@ Use the new setup code to choose a password. If you use `APP_PASSWORD` or `APP_P
 
 ## Settings in compose.yml
 
-You can set all of this in the page. If you'd rather use `compose.yml`, those values win, and the page shows them but can't change them. After a change, run `docker compose up -d`.
+You can set the password, service addresses, logins and `QBIT_MEDIA_DIR` in the page. The rest can only be set in `compose.yml`. Anything set there wins, and the page shows it but can't change it. After a change, run `docker compose up -d`.
 
 These are environment variables. For a secret, add `_FILE` to the name and give the path of a file that holds it, such as `APP_PASSWORD_FILE`. `TRACKER_ACCESS` can't be set from a file.
 
@@ -238,9 +238,9 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 4. In **Settings > Indexers**, [select Prowlarr indexers or enable direct connections](#indexers). None start enabled on a fresh install.
 5. Leave automatic search off until you've picked a few books yourself and like the results.
 
-If an indexer you ticked is removed, switched off or changed in Prowlarr, Fablarr clears your ticks and turns automatic search off. Reload Settings and tick the ones you trust again.
+If an indexer you ticked is removed, switched off or changed in Prowlarr, Fablarr clears your ticks and turns automatic search off. Reload Settings, tick the ones you trust, and turn automatic search back on if you use it.
 
-To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command. Downloads in your client carry on, and so do imports, emptying the bin and Discord posts. Your choices are kept for when you unlock it, including automatic search.
+To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command. Downloads in your client carry on, and so do imports (including **Move**, which deletes the originals), emptying the bin and Discord posts. Your choices are kept for when you unlock it, including automatic search.
 
 ## Let people ask for books in Silo
 
@@ -275,24 +275,19 @@ All four events start ticked. Leave the URL blank to keep a saved webhook. **Rem
 
 ## Update and back up
 
-Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include indexer keys. This backup doesn't include your books, recycle bins, `compose.yml` or secret files, so back those up separately.
+Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, as they hold your [logins and keys](../SECURITY.md#passwords-and-keys).
 
-**Settings > General** shows your version. The [changes](../CHANGELOG.md) say what's new, and whether an update needs anything from you.
-
-You need the `sqlite3` command. macOS has it. On Debian and Ubuntu, install the `sqlite3` package.
+**Settings > General** shows your version. The [changes](../CHANGELOG.md) say what's new, and whether an update needs anything from you. To back up and then update, run these in Fablarr's folder, as the account that owns `data`:
 
 ```sh
-umask 077
-mkdir -p backups
-chmod 700 data backups
-backup="backups/fablarr-$(date +%Y%m%d-%H%M%S).db"
-sqlite3 data/fablarr.db ".backup $backup"
-chmod 600 "$backup"
+mkdir -p -m 700 backups
+docker compose exec fablarr node -e "new (require('node:sqlite').DatabaseSync)('/config/fablarr.db').exec(\"VACUUM INTO '/config/backup.db'\")"
+mv data/backup.db "backups/fablarr-$(date +%Y%m%d-%H%M%S).db"
 docker compose pull
 docker compose up -d
 ```
 
-Run these in Fablarr's folder, as the account that owns `data`.
+Fablarr can stay on while it makes the backup. Copying `fablarr.db` yourself while it's running can miss recent changes. This doesn't include your books, recycle bins, `compose.yml` or secret files, so back those up separately.
 
 `latest` in `compose.yml` always gets the newest release. To choose when to move, put a version there instead, such as `ghcr.io/darhole/fablarr:1.0.0`.
 
@@ -316,7 +311,7 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Transmission has both book labels | Remove the extra label from the job. Fablarr pauses client checks until each job has at most one book label. |
 | rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
 | "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
-| Import fails with `EXDEV` | Mount the common parent of the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. |
-| Import fails with `EACCES` or `EPERM` | Check the Compose account, source file ownership and library write access. Some systems restrict hard links to files owned by another account. |
+| "Hard links need a shared disk and mount with hard link support" | Mount the folder that holds both the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. On Linux, also check who owns the downloaded files. |
+| Import fails with `EACCES` | Check the account in `compose.yml`, and that it can read the downloads and write to the library. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
 | "Prowlarr is set to redirect for this indexer" | Turn off Redirect for that indexer in Prowlarr |
