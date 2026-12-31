@@ -1,3 +1,4 @@
+import { renameBook } from "./rename.ts";
 import { Connections, type Service } from "./connections.ts";
 import { Discord } from "./discord.ts";
 import { Password } from "./password.ts";
@@ -69,6 +70,17 @@ export class App {
     this.downloader = client(cfg);
   }
 
+  rename(books: { id: number; token?: string }[]) {
+    return this.#oneAtATime(async () => {
+      if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
+      if (!Array.isArray(books) || !books.length || books.length > 100) throw new Error("Choose 1 to 100 books");
+      return books.map(({ id, token }) => {
+        try { return renameBook(this.cfg, this.store, id, token); }
+        catch (e) { return { id, error: message(e) }; }
+      });
+    });
+  }
+
   saveLayout(data: Layout) {
     return this.#oneAtATime(async () => {
       this.connections.saveLayout(this.cfg, data);
@@ -107,7 +119,7 @@ export class App {
     const known = this.store.findItem(kind, book);
     if (known) return known;
     const dir = targetDir(this.cfg, { ...book, kind });
-    const have = !this.connections.layoutProblem && holdsBook(dir, kind);
+    const have = !this.connections.layoutProblem && folders(this.cfg, kind).naming !== "custom" && holdsBook(dir, kind);
     const same = have && this.store.items().find((i) => i.path === dir);
     if (same) {
       this.store.joinWaiting(kind, book, same.id); // the same folder under a slightly different title
@@ -134,7 +146,7 @@ export class App {
       else this.store.updateItem(item.id, { status: "attention", path: null, format: null, size: null, note: "Outside the current library folder" });
     }
     for (const kind of KINDS)
-      for (const f of scanLibrary(this.cfg, kind)) {
+      for (const f of scanLibrary(this.cfg, kind, paths)) {
         if (paths.has(f.path)) continue;
         const known = this.store.findItem(kind, { title: f.title, authors: [f.author] });
         if (known) {

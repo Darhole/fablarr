@@ -203,3 +203,6 @@ dd { margin: 0; }
   input, select { font-size: 16px; }
 }
 .editor select { display: block; width: 100%; margin-top: 8px; }
+
+.editor input[type=checkbox] { width: 18px; margin: 2px 0; }
+.editor, dialog { overflow-wrap: anywhere; }

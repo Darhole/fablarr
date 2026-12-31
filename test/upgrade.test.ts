@@ -14,6 +14,7 @@ test("opens a database saved by 086e30c with a custom category and an imported t
   assert.equal(layout.ebook.category, "Reading");
   assert.equal(layout.torrent, "link");
   assert.equal(layout.usenet, "link");
+  assert.equal(layout.audiobook.rename, false);
   assert.equal(layout.audiobook.naming, "series");
   assert.equal(app.store.download("a".repeat(40))?.status, "imported");
   app.store.close();

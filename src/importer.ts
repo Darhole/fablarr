@@ -5,7 +5,7 @@ import path from "node:path";
 import { folders, realFolder, type Folders } from "./media.ts";
 import { FORMATS, norm, withoutZeros } from "./match.ts";
 import type { TorrentFile } from "./download.ts";
-import type { Item, Kind } from "./types.ts";
+import type { Kind } from "./types.ts";
 
 /** Something a person has to decide. */
 export class NeedsAttention extends Error {}
@@ -16,24 +16,13 @@ const EXTRAS: Record<Kind, RegExp> = {
 };
 const DISC = /^(disc|disk|cd|part|pt)[ ._-]*\d+$/i;
 
-/** What a book's folder is named after. */
-type Named = Pick<Item, "kind" | "title" | "authors" | "series" | "seriesNo">;
+import { fileNames, render, safeName, type Named } from "./naming.ts";
+export { safeName };
 
 const ext = (n: string) => path.posix.extname(n).slice(1).toLowerCase();
 const withoutExt = (n: string) => path.posix.basename(n).replace(/\.[^.]+$/, "");
 export const isBook = (kind: Kind, n: string) => FORMATS[kind].includes(ext(n));
 const groupBy = <T>(list: T[], key: (x: T) => string): T[][] => [...Map.groupBy(list, key).values()];
-
-export function safeName(name: string): string {
-  const clean = name
-    .replace(/\s*[:/\\]\s*/g, " - ")
-    .replace(/[\u0000-\u001f\u007f<>"|?*]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\s]+/, "");
-  if (!clean) throw new NeedsAttention("The book has no usable name for its folder");
-  return clean.slice(0, 150).trim();
-}
 
 /** Uses the folder that's already there when only the spelling differs, such as "J. K." and "J.K.", or a leading "The". */
 function existingSpelling(parent: string, name: string): string {
@@ -49,6 +38,7 @@ function existingSpelling(parent: string, name: string): string {
 
 export function targetDir(cfg: Folders, item: Named): string {
   const { library, naming } = folders(cfg, item.kind);
+  if (naming === "custom") return path.join(library, ...render(folders(cfg, item.kind).pattern, item));
   let dir = library;
   const author = existingSpelling(dir, safeName(item.authors[0] ?? "Unknown Author"));
   dir = path.join(dir, author);
@@ -158,7 +148,7 @@ export function bookFacts(dir: string, kind: Kind): { format: string | null; siz
 const visible = (dir: string) => readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith("."));
 
 /** The files of one book folder, including its disc folders but no other folders. */
-function bookFiles(dir: string): string[] {
+export function bookFiles(dir: string): string[] {
   if (lstatSync(path.join(dir, incomplete), { throwIfNoEntry: false })) return [];
   return visible(dir).flatMap((e) => {
     const full = path.join(dir, e.name);
@@ -254,7 +244,12 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
   protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => void = () => {}) {
   const sizes = new Map(files.map(f => [f.name, f.size]));
-  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!), to: l.to, size: sizes.get(l.from)! }));
+  const plan = planFiles(item.kind, files, confirmed);
+  const main = plan.filter(f => isBook(item.kind, f.to));
+  const settings = folders(cfg, item.kind);
+  item = { ...item, format: ext(main[0]!.to) };
+  if (settings.rename) fileNames(main, item, settings.filePattern);
+  const sources = plan.map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!), to: l.to, size: sizes.get(l.from)! }));
   const { library } = folders(cfg, item.kind);
   const targetStat = realFolder(cfg.mediaDir, library);
   for (const kind of ["audiobook", "ebook"] as const) {
@@ -267,6 +262,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
+  if (parent !== library && holdsBook(parent, item.kind)) throw new Error("Choose a folder outside the other book");
   mkdirSync(path.dirname(target), { recursive: true });
   realFolder(cfg.mediaDir, path.dirname(target));
   await transfer(target, sources, cfg.layout?.[protocol] ?? "link", made => commit(target, made));
@@ -283,7 +279,7 @@ interface Found {
 }
 
 /** Reads the books already in the library from its folders. */
-export function scanLibrary(cfg: Folders, kind: Kind): Found[] {
+export function scanLibrary(cfg: Folders, kind: Kind, known = new Set<string>()): Found[] {
   const foldersIn = (dir: string) => {
     try {
       return visible(dir).filter((e) => e.isDirectory() && !lstatSync(path.join(dir, e.name, incomplete), { throwIfNoEntry: false })).map((e) => ({ name: e.name, dir: path.join(dir, e.name) }));
@@ -294,13 +290,19 @@ export function scanLibrary(cfg: Folders, kind: Kind): Found[] {
   const found: Found[] = [];
   const { library, naming } = folders(cfg, kind);
   try { realFolder(cfg.mediaDir, library); } catch { return []; }
-  for (const author of foldersIn(library))
+  // A custom book can be one level deep or many. Its saved path owns its disc folders too.
+  const parents = new Set<string>();
+  for (const file of known) {
+    for (let dir = path.dirname(file); dir.startsWith(library + "/"); dir = path.dirname(dir)) parents.add(dir);
+  }
+  for (const author of foldersIn(library).filter(a => !known.has(a.dir)))
     for (const entry of foldersIn(author.dir)) {
-      if (holdsBook(entry.dir, kind)) {
+      if (known.has(entry.dir)) continue;
+      if (!parents.has(entry.dir) && holdsBook(entry.dir, kind)) {
         found.push({ author: author.name, series: null, seriesNo: null, title: naming === "author-title" && entry.name.startsWith(author.name + " - ") ? entry.name.slice(author.name.length + 3) : entry.name, path: entry.dir });
         continue;
       }
-      for (const book of foldersIn(entry.dir).filter((b) => holdsBook(b.dir, kind))) {
+      for (const book of foldersIn(entry.dir).filter(b => !known.has(b.dir) && !parents.has(b.dir) && holdsBook(b.dir, kind))) {
         const [, no, title] = /^(\d+(?:\.\d+)?) - (.+)$/.exec(book.name) ?? [];
         found.push({ author: author.name, series: entry.name, seriesNo: no ? withoutZeros(no) : null, title: title ?? book.name, path: book.dir });
       }

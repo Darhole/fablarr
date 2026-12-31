@@ -1,3 +1,4 @@
+import { examples } from "./naming.ts";
 import { rank } from "./match.ts";
 // The web page and the small API behind it.
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
@@ -224,6 +225,8 @@ export function createWebServer(app: App): Server {
       await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old, true)));
       return;
     }
+    if (route === "POST /names") return examples(data, kind(data.kind));
+    if (route === "POST /rename") return app.rename(data.books);
     if (route === "POST /media") return app.saveLayout(data);
     if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);
     if (route === "POST /connections") return app.saveConnection(data.service, data);

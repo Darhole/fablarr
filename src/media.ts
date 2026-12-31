@@ -1,11 +1,12 @@
 import { accessSync, constants, lstatSync } from "node:fs";
 import path from "node:path";
 import { CATEGORY, type Config } from "./config.ts";
+import { defaults, patterns } from "./naming.ts";
 import type { Kind } from "./types.ts";
 
 export const kinds: Kind[] = ["audiobook", "ebook"];
 export type Method = "link" | "fallback" | "copy" | "move";
-export type Layout = Record<Kind, {
+export type Layout = Record<Kind, Partial<typeof defaults> & {
   library: string; downloads: string; remote: string; category: string; naming: string;
 }> & { torrent?: Exclude<Method, "move">; usenet?: Method };
 export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
@@ -15,6 +16,7 @@ export function folders(cfg: Folders, kind: Kind) {
   const custom = cfg.layout?.[kind];
   const downloads = custom?.downloads ?? path.join(cfg.mediaDir, "Downloads", name);
   return {
+    ...defaults, ...custom,
     library: custom?.library ?? path.join(cfg.mediaDir, name),
     category: custom?.category ?? name, naming: custom?.naming ?? "series",
     downloads, remote: custom?.remote || path.join(cfg.qbitMediaDir, path.relative(cfg.mediaDir, downloads)),
@@ -42,8 +44,8 @@ export function layout(cfg: Folders, data: Layout): Layout {
     const { library, downloads, remote, category, naming } = data[kind];
     if (typeof category !== "string" || !category.trim() || category.length > 100 || /[\x00-\x1f]/.test(category))
       throw new Error("Enter a category for each book type");
-    if (!["series", "title", "author-title"].includes(naming)) throw new Error("Choose a folder naming style");
-    result[kind] = { library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
+    if (!["series", "title", "author-title", "custom"].includes(naming)) throw new Error("Choose a folder naming style");
+    result[kind] = { ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
   }
   const roots = kinds.flatMap(k => [result[k].library, result[k].downloads]);
   const root = path.resolve(cfg.mediaDir);

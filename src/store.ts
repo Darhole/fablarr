@@ -240,6 +240,10 @@ export class Store {
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
     for (const f of files) save.run(f.source, itemId, f.name, f.destination);
   }
+  renameFiles(itemId: number, changes: { identity: string; to: string }[]) {
+    const update = this.#db.prepare("UPDATE imports SET name = ? WHERE itemId = ? AND destination = ?");
+    for (const f of changes) update.run(f.to, itemId, f.identity);
+  }
   importedFile(source: string) {
     return this.#db.prepare("SELECT path, name, destination FROM imports JOIN items ON items.id = imports.itemId WHERE source = ? AND status = 'have'")
       .get(source) as { path: string; name: string; destination: string } | undefined;

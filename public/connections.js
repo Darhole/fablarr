@@ -1,4 +1,4 @@
-import { h, api, button, notice, line, refresh, toast } from "./ui.js";
+import { state, openDialog, h, api, button, notice, line, refresh, toast } from "./ui.js";
 
 const labels = {
   PROWLARR_URL: "Address", PROWLARR_API_KEY: "API key",
@@ -153,10 +153,31 @@ function media(layout, reload) {
       return h("label", {}, label, fields[name]);
     };
     fields.naming = h("select", {}, [["series", "Author / Series / 02 - Title"], ["title", "Author / Title"],
-      ["author-title", "Author / Author - Title"]].map(([value, text]) => h("option", { value, selected: values.naming === value }, text)));
-    sections.push(h("div", { class: "editor" }, h("h3", {}, title), input("library", "Library folder"),
+      ["author-title", "Author / Author - Title"], ["custom", "Custom"]].map(([value, text]) => h("option", { value, selected: values.naming === value }, text)));
+    const pattern = input("pattern", "Folder pattern");
+    const file = input("filePattern", "File pattern");
+    fields.rename = h("input", { type: "checkbox", checked: values.rename });
+    const sample = notice("");
+    let timer, revision = 0;
+    function preview() {
+      pattern.hidden = fields.naming.value !== "custom";
+      file.hidden = !fields.rename.checked;
+      const current = ++revision;
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          const names = await api("POST", "/names", { kind, ...readFields(fields) });
+          if (current === revision) sample.replaceChildren(...names.map(name => line(name)));
+        } catch (e) { if (current === revision) sample.textContent = e.message; }
+      }, 180);
+    }
+    preview();
+    sections.push(h("div", { class: "editor", oninput: preview }, h("h3", {}, title), input("library", "Library folder"),
       input("downloads", "Download folder"), input("category", "Category or label (unused by Deluge)"),
-      h("label", {}, "New book folders", fields.naming)));
+      h("label", {}, "New book folders", fields.naming), pattern,
+      h("label", { class: "check" }, fields.rename, "Rename files"), file,
+      line("Use {Author}, {Title}, {Subtitle}, {Series}, {SeriesNo}, {Year}, {Narrator}, {Publisher}, {Language}, {Format} and, in files, {Part}."),
+      sample));
     mappings.push(input("remote", title + " download folder on the client"));
   }
   return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
@@ -165,11 +186,52 @@ function media(layout, reload) {
     mappings, button("Save folders", async () => {
       const data = { torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))
-        data[kind] = Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value]));
+        data[kind] = readFields(fields);
       try {
         await api("POST", "/media", data);
         await reload();
         toast("Folders saved");
       } catch (e) { result.textContent = e.message; }
-    }, { class: "main" }), result);
+    }, { class: "main" }), result, button("Rename existing books", chooseBooks));
+}
+
+function readFields(fields) {
+  return Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.type === "checkbox" ? input.checked : input.value]));
+}
+
+function chooseBooks() {
+  const chosen = new Set();
+  const list = h("div");
+  const find = h("input", { type: "search", placeholder: "Title or author", "aria-label": "Find library books", oninput: show });
+  const preview = button("Preview", async () => {
+    const books = await api("POST", "/rename", { books: [...chosen].map(id => ({ id })) });
+    const ready = books.filter(b => b.token);
+    const apply = button("Rename " + ready.length, async () => {
+      const results = await api("POST", "/rename", { books: ready.map(({ id, token }) => ({ id, token })) });
+      await refresh(false);
+      openDialog("Rename results", ...results.map((r, i) => notice(ready[i].old + " · " + (r?.error || "Renamed"))));
+    }, { class: "main" });
+    openDialog("Preview saved names", line("Hard-linked downloads keep their own names and continue seeding."),
+      ...books.map(b => b.error ? notice(state.items.find(i => i.id === b.id)?.title + " · " + b.error, "warn")
+        : h("section", {}, h("strong", {}, b.old + " → " + b.target), b.files.filter(f => f.from !== f.to).map(f => line(f.from + " → " + f.to)))),
+      ready.length ? apply : h("p", {}, "No books ready to rename"));
+  });
+  function count() {
+    preview.disabled = !chosen.size || chosen.size > 100;
+    preview.textContent = "Preview (" + chosen.size + " of 100)";
+  }
+  function show() {
+    const matches = state.items.filter(i => i.status === "have" && [i.title, ...i.authors].join(" ").toLowerCase().includes(find.value.toLowerCase()));
+    list.replaceChildren(...matches.slice(0, 100).map(i => h("label", { class: "check" }, h("input", {
+      type: "checkbox", checked: chosen.has(i.id), onchange(e) {
+        if (e.target.checked) chosen.add(i.id);
+        else chosen.delete(i.id);
+        count();
+      },
+    }), [i.title, i.authors[0], i.kind].join(" · "))));
+    if (matches.length > 100) list.append(line("Showing the first 100. Narrow your search to see others."));
+  }
+  count();
+  show();
+  openDialog("Rename existing books", line("Uses saved Media Management settings. Hard-linked downloads are unaffected."), find, preview, list);
 }
