@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Books</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <strong class="brand">Books</strong>
+  <nav aria-label="Main">
+    <a href="#library">Library</a>
+    <a href="#add">Add</a>
+    <a href="#wanted">Wanted <span class="count" id="wanted-count"></span></a>
+    <a href="#activity">Activity <span class="count" id="activity-count"></span></a>
+    <a href="#settings">Settings</a>
+  </nav>
+</header>
+<div id="problems" role="status"></div>
+<main id="main" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

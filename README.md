@@ -1,0 +1,55 @@
+# Books
+
+Like Sonarr and Radarr, but for audiobooks and ebooks. It keeps a wanted list, searches through Prowlarr, downloads with qBittorrent and hard-links finished books into the library.
+
+It has no packages to install: it runs on Node 24 or newer as it is.
+
+## How it picks a release
+
+1. It has to be the right book: title, author, series number, English and unabridged.
+2. Then the preferred format: M4B for audiobooks, EPUB for ebooks.
+3. Then the most seeders.
+
+Anything the release title doesn't settle, such as a box set or an unexpected word, waits for you to choose.
+
+## Safety
+
+- It never moves, renames, edits or deletes a download, and torrents it adds seed without limit.
+- It never overwrites a book. If the folder exists, it stops and tells you.
+- It only searches the Prowlarr sites you tick in Settings. None are ticked at first, and automatic search starts switched off.
+- It talks to Prowlarr, qBittorrent, Audible and Open Library (for book details), and nothing else. Covers load in your browser from those last two.
+
+## Try it
+
+`npm run demo` starts it at http://127.0.0.1:8799 with a pretend Prowlarr and qBittorrent in a temporary folder. `npm test` runs the tests.
+
+## Settings
+
+Set these as environment variables. For a secret, use `NAME_FILE` to give the path of a file that holds it.
+
+| Name | Default | Meaning |
+|---|---|---|
+| `PROWLARR_URL` | `http://prowlarr:9696` | |
+| `PROWLARR_API_KEY` | | |
+| `QBIT_URL` | `http://host.docker.internal:8080` | |
+| `QBIT_API_KEY` | | qBittorrent 5.2 or newer. Otherwise use the next two |
+| `QBIT_USERNAME`, `QBIT_PASSWORD` | | |
+| `MEDIA_DIR` | `/mnt/media` | Holds `Downloads`, `Audiobooks` and `Ebooks`, all on one disk |
+| `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The same folder as qBittorrent sees it |
+| `DATA_DIR` | `/config` | Where it keeps its records |
+| `BIND`, `PORT` | `127.0.0.1`, `8787` | |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Names and addresses you open it with |
+| `APP_PASSWORD` | | Asks for this password, with any username |
+
+qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by hand are picked up too.
+
+## The code
+
+| File | What it does |
+|---|---|
+| `src/match.ts` | Decides whether a release is the right book, and picks one |
+| `src/importer.ts` | Hard-links books into the library |
+| `src/prowlarr.ts`, `src/qbit.ts`, `src/lookup.ts` | Talk to the other services |
+| `src/app.ts` | Ties it together |
+| `src/store.ts`, `src/server.ts` | Records, and the web page's API |
+| `public/` | The web page |

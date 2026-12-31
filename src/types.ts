@@ -1,0 +1,58 @@
+export type Kind = "audiobook" | "ebook";
+
+/** What a book lookup returns. */
+export interface Book {
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  series: string | null;
+  seriesNo: string | null;
+  seriesId: string | null;
+  year: number | null;
+  cover: string | null;
+  sourceId: string;
+}
+
+export type ItemStatus = "wanted" | "downloading" | "attention" | "have";
+
+/** One edition (audiobook or ebook) of a book the app keeps track of. */
+export interface Item extends Book {
+  id: number;
+  kind: Kind;
+  wantNarrator: string | null;
+  status: ItemStatus;
+  path: string | null;
+  note: string | null;
+  addedAt: number;
+  lastSearch: number | null;
+}
+
+export type DownloadStatus = "downloading" | "imported" | "attention" | "unmatched" | "ignored";
+
+export interface Download {
+  hash: string;
+  kind: Kind;
+  itemId: number | null;
+  name: string;
+  status: DownloadStatus;
+  progress: number;
+  note: string | null;
+}
+
+/** A search result, in Prowlarr's standard format. `url` never leaves the server. */
+export interface Release {
+  title: string;
+  site: string;
+  siteId: number;
+  size: number;
+  seeders: number;
+  url: string;
+}
+
+export type Verdict = "match" | "unsure" | "no";
+export interface Judgement {
+  verdict: Verdict;
+  format: string | null;
+  reasons: string[];
+}

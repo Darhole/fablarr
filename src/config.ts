@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+
+/** Reads NAME, or the file named by NAME_FILE, so secrets can stay out of the environment. */
+function read(name: string, fallback = ""): string {
+  const file = process.env[`${name}_FILE`];
+  return file ? readFileSync(file, "utf8").trim() : (process.env[name] ?? fallback);
+}
+
+export interface Config {
+  port: number;
+  bind: string;
+  dataDir: string;
+  /** Media folder as this app sees it, and as qBittorrent sees it. */
+  mediaDir: string;
+  qbitMediaDir: string;
+  allowedHosts: string[];
+  password: string;
+  prowlarr: { url: string; apiKey: string };
+  qbit: { url: string; apiKey: string; username: string; password: string };
+  audibleUrl: string;
+  openLibraryUrl: string;
+}
+
+export function loadConfig(): Config {
+  const mediaDir = read("MEDIA_DIR", "/mnt/media");
+  return {
+    port: Number(read("PORT", "8787")),
+    bind: read("BIND", "127.0.0.1"),
+    dataDir: read("DATA_DIR", "/config"),
+    mediaDir,
+    qbitMediaDir: read("QBIT_MEDIA_DIR", mediaDir),
+    allowedHosts: read("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",").map((h) => h.trim().toLowerCase()),
+    password: read("APP_PASSWORD"),
+    prowlarr: { url: read("PROWLARR_URL", "http://prowlarr:9696"), apiKey: read("PROWLARR_API_KEY") },
+    qbit: {
+      url: read("QBIT_URL", "http://host.docker.internal:8080"),
+      apiKey: read("QBIT_API_KEY"),
+      username: read("QBIT_USERNAME"),
+      password: read("QBIT_PASSWORD"),
+    },
+    audibleUrl: read("AUDIBLE_URL", "https://api.audible.com"),
+    openLibraryUrl: read("OPENLIBRARY_URL", "https://openlibrary.org"),
+  };
+}
+
+export const CATEGORY = { audiobook: "Audiobooks", ebook: "Ebooks" } as const;
+export const LIBRARY = { audiobook: "Audiobooks", ebook: "Ebooks" } as const;

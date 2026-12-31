@@ -1,0 +1,119 @@
+// Pretend Prowlarr and qBittorrent with made-up data. Nothing here goes online.
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Config } from "../src/config.ts";
+import { infoHash } from "../src/torrent.ts";
+
+export const tempDir = () => mkdtempSync(path.join(tmpdir(), "books-"));
+
+export function listen(server: Server): Promise<string> {
+  return new Promise((r) => server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
+}
+async function raw(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
+}
+
+/** A tiny valid torrent for one file. */
+export function makeTorrent(name: string): Buffer {
+  const n = Buffer.from(name);
+  return Buffer.concat([
+    Buffer.from("d8:announce23:http://tracker.invalid/4:infod6:lengthi20e4:name" + n.length + ":"), n,
+    Buffer.from("12:piece lengthi16384e6:pieces20:"), createHash("sha1").update(name).digest(), Buffer.from("ee"),
+  ]);
+}
+
+export interface FakeRelease { title: string; seeders: number; file: string; indexerId?: number; size?: number; downloadUrl?: string }
+
+export async function fakeProwlarr(results: (query: string, category: string) => FakeRelease[]) {
+  const searches: URLSearchParams[] = [];
+  let base = "";
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, "http://x");
+    const json = (v: unknown) => res.end(JSON.stringify(v));
+    if (req.headers["x-api-key"] !== "test-key") return void res.writeHead(401).end();
+    if (url.pathname === "/api/v1/indexer")
+      return json([{ id: 1, name: "Example Books", protocol: "torrent", enable: true, fields: [{ name: "secret", value: "SECRET" }] },
+        { id: 2, name: "Another Library", protocol: "torrent", enable: true }]);
+    if (url.pathname === "/api/v1/search") {
+      searches.push(url.searchParams);
+      return json(results(url.searchParams.get("query")!, url.searchParams.get("categories")!).map((r) => ({
+        protocol: "torrent", indexer: "Example Books", indexerId: 1, size: 400e6,
+        downloadUrl: `${base}/1/download?file=${encodeURIComponent(r.file)}`, ...r,
+      })));
+    }
+    if (url.pathname === "/1/download") return void res.end(makeTorrent(url.searchParams.get("file")!));
+    if (url.pathname === "/1/redirect") return void res.writeHead(302, { location: "http://site.invalid/file" }).end();
+    res.writeHead(404).end();
+  });
+  base = await listen(server);
+  return { url: base, searches, close: () => server.close() };
+}
+
+export interface FakeTorrent { hash: string; name: string; category: string; save_path: string; progress: number; state: string; files: { name: string; size: number; priority: number }[]; form?: Record<string, string> }
+
+export async function fakeQbit(opts: { onAdd?: (t: FakeTorrent) => void } = {}) {
+  const torrents: FakeTorrent[] = [];
+  const paths: string[] = [];
+  const sid = randomBytes(8).toString("hex");
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, "http://x");
+    paths.push(url.pathname);
+    const body = await raw(req);
+    if (url.pathname === "/api/v2/auth/login") {
+      const f = new URLSearchParams(body.toString());
+      if (f.get("password") !== "pw") return void res.end("Fails.");
+      return void res.writeHead(204, { "set-cookie": `QBT_SID_8080=${sid}; HttpOnly` }).end();
+    }
+    if (req.headers.cookie !== `QBT_SID_8080=${sid}`) return void res.writeHead(403).end();
+    if (url.pathname === "/api/v2/torrents/info")
+      return void res.end(JSON.stringify(torrents.filter((t) => t.category === url.searchParams.get("category")).map(({ files, form, ...t }) => ({ ...t, infohash_v1: t.hash, tracker: "http://tracker.invalid/SECRET" }))));
+    if (url.pathname === "/api/v2/torrents/files")
+      return void res.end(JSON.stringify(torrents.find((t) => t.hash === url.searchParams.get("hash"))?.files ?? []));
+    if (url.pathname === "/api/v2/torrents/add") {
+      const form = await new Response(new Uint8Array(body), { headers: { "content-type": req.headers["content-type"]! } }).formData();
+      const file = Buffer.from(await (form.get("torrents") as Blob).arrayBuffer());
+      const name = /4:name(\d+):/.exec(file.toString("latin1"))!;
+      const start = name.index + name[0].length;
+      const text: Record<string, string> = {};
+      form.forEach((v, k) => typeof v === "string" && (text[k] = v));
+      const t: FakeTorrent = {
+        hash: infoHash(file), name: file.toString("utf8", start, start + Number(name[1])), category: text.category!,
+        save_path: text.savepath!, progress: 0, state: "downloading", files: [], form: text,
+      };
+      torrents.push(t);
+      opts.onAdd?.(t);
+      return void res.end("Ok.");
+    }
+    res.writeHead(404).end();
+  });
+  const url = await listen(server);
+  return { url, torrents, paths, close: () => server.close() };
+}
+
+/** Writes made-up files and marks the torrent finished. */
+export function finish(t: FakeTorrent, mediaDir: string, qbitMediaDir: string, names: string[]) {
+  const dir = path.join(mediaDir, path.relative(qbitMediaDir, t.save_path));
+  for (const n of names) {
+    mkdirSync(path.dirname(path.join(dir, n)), { recursive: true });
+    writeFileSync(path.join(dir, n), `made up: ${n}`, { flag: "wx" });
+  }
+  t.files = names.map((name) => ({ name, size: 1, priority: 1 }));
+  t.progress = 1;
+  t.state = "stalledUP";
+}
+
+export function testConfig(over: Partial<Config> = {}): Config {
+  const mediaDir = tempDir();
+  for (const d of ["Downloads/Audiobooks", "Downloads/Ebooks", "Audiobooks", "Ebooks"]) mkdirSync(path.join(mediaDir, d), { recursive: true });
+  return {
+    port: 0, bind: "127.0.0.1", dataDir: tempDir(), mediaDir, qbitMediaDir: "/host/media", allowedHosts: ["127.0.0.1", "localhost"], password: "",
+    prowlarr: { url: "http://127.0.0.1:1", apiKey: "test-key" }, qbit: { url: "http://127.0.0.1:1", apiKey: "", username: "u", password: "pw" },
+    audibleUrl: "http://127.0.0.1:1", openLibraryUrl: "http://127.0.0.1:1", ...over,
+  };
+}
