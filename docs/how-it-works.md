@@ -5,9 +5,9 @@
 1. A book goes on the wanted list.
 2. Fablarr searches enabled Prowlarr and direct indexers in parallel, first for title and author, then for the title alone if nothing came back.
 3. Each result is judged as a match, unsure or no.
-4. The best clear match goes to the matching client as a torrent, magnet or NZB file. Fablarr requests unlimited seeding in qBittorrent. Check the seeding rules in other clients.
+4. The best clear match goes to the matching client as a torrent, magnet or NZB file. New torrents use the saved [seeding rules](setup.md#seeding-and-cleanup) where supported.
 5. Every 20 seconds Fablarr checks the configured categories, labels or save folders. It also [matches downloads you added yourself](using.md#torrents-you-add-yourself).
-6. For a finished download, Fablarr translates the client’s path to the local download folder for that book type and hard-links the selected files into its library.
+6. For a finished download, Fablarr translates the client’s path to the local download folder for that book type and imports the selected files into a new library folder.
 
 ## How a release is judged
 
@@ -32,7 +32,7 @@ Audiobooks/Author/Series/02 - Title/
 Audiobooks/Author/Title/              (no series)
 ```
 
-Ebooks default to the same layout in `Ebooks/`. The other naming styles skip the series folder and use either the title alone or the author and title together. An existing folder is reused when only the spelling differs, such as "J.K." and "J. K.". Discs become `Disc 1`, `Disc 2` and so on.
+Ebooks default to the same layout in `Ebooks/`. The other presets skip the series folder. Custom folders follow your pattern and scans remember the book by its saved path. A scan without that database may misread or miss custom folders. An existing folder is reused when only the spelling differs, such as "J.K." and "J. K.". Discs become `Disc 1`, `Disc 2` and so on.
 
 If a download could be more than one book, Fablarr asks rather than guesses.
 
@@ -40,9 +40,11 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't test a direct indexer, search indexers, fetch a torrent or NZB or add a job to a client. This is checked separately in the app, in the Prowlarr code and in each client adapter, and the page can't change it. While locked it still reads the client's list and imports finished books.
 
-**Downloads.** It can only list and add downloads. There is no code to pause, move, rename or delete one. A hard link is the same file under a second name, so if you edit a book in the library yourself, the download changes too.
+**Downloads.** By default it leaves downloads alone. For copies it records the source and library file identities, including size and modification time. Usenet Move checks every copy before removing any imported originals. A hard link is the same file under a second name, so if you edit a book in the library yourself, the download changes too.
 
-**The library.** It never overwrites a book. If the folder exists, it stops and tells you. If an import fails, it removes only the links it just made.
+**The library.** It never overwrites a book. If the folder exists, it stops and tells you. Copies run asynchronously. A marker keeps unfinished folders out of scans, even after a crash. On failure Fablarr removes only files it made and can still identify. Renames save a recovery plan before the first change. A failed rename rolls back that book. Restarting also checks for an interrupted rename before scanning.
+
+**Cleanup.** Only new jobs sent by Fablarr have ownership records. For eligible torrents a random tag or label must still match. Usenet uses the client, address, job ID and random name prefix. Fablarr requires a complete automatic import and checks the files again. It checks other jobs, including torrents outside the book categories. The client removal call keeps data. If you chose file deletion, Fablarr checks again before removing individual originals. It never deletes whole download folders.
 
 **Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If finished files are shared by several jobs or may be older than the job, you choose the files in Review.
 
@@ -78,7 +80,9 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/password.ts`, `src/connections.ts` | First setup, sign-in and service settings |
 | `src/app.ts` | Ties it together: adding, searching, downloading, following and importing |
 | `src/match.ts` | Judges releases and puts them in order |
-| `src/importer.ts` | Works out which files are the book, and links them |
+| `src/importer.ts` | Chooses the book files and scans the library |
+| `src/transfer.ts`, `src/naming.ts`, `src/rename.ts` | Imports, naming patterns and library renames |
+| `src/seeding.ts`, `src/cleanup.ts` | Seeding limits and checks before removing finished downloads |
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |
 | `src/indexers.ts`, `src/xml.ts`, `src/usenet.ts` | Direct connections, XML limits and Usenet clients |
 | `src/prowlarr.ts`, `src/torrent.ts` | Prowlarr and torrent files |

@@ -26,7 +26,8 @@
 
 - Choose one torrent client from qBittorrent, Transmission 4, Deluge 2 and rTorrent. The three new integrations have been tested with simulated responses only.
 - Configure separate library and download folders, naming styles and remote paths per book type. Deluge uses dedicated folders. Other clients use categories or labels.
-- [Review the mount examples](docs/setup.md#media-management) before changing disks. Imports still require hard links.
+- Upgrading keeps hard links, original filenames and current client behavior. [Media Management](docs/setup.md#media-management) adds copying, Usenet Move, custom naming and a preview for renaming selected books.
+- [Seeding and cleanup](docs/setup.md#seeding-and-cleanup) adds client rules and supported ratio or time limits. Both cleanup switches and both file deletion switches start off. Earlier downloads never qualify. These changes have been tested with pretend clients only.
 
 ### Security
 

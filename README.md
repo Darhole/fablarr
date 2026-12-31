@@ -1,6 +1,6 @@
 # Fablarr
 
-Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr or direct Torznab and Newznab indexers, sends them to your torrent or Usenet client and hard-links finished books into your library.
+Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr or direct Torznab and Newznab indexers, sends them to your torrent or Usenet client and imports finished books into your library.
 
 ![The library](docs/images/library.png)
 
@@ -9,7 +9,8 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 - **Library:** browse by author, series, narrator or genre, with search and filters. See which books you're missing in series Fablarr recognizes.
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
 - **Choosing a version:** the right book first, then M4B or EPUB, then your torrent or Usenet preference. Anything unclear waits for you on one Review page, with the reasons.
-- **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
+- **Importing:** hard links by default. Copy across disks or move completed Usenet files. Split box sets into books.
+- **Naming and seeding** — Keep the original names or preview custom folder and file names. Set seeding goals for new torrents and choose whether to clean up finished jobs. Cleanup starts off.
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person. Requests can be posted to a Discord channel.
 - **Manual downloads** — Fablarr checks [torrents you add yourself](docs/using.md#torrents-you-add-yourself) against your wanted list. If the match is unclear, you can choose the book in Review.
 
@@ -19,7 +20,7 @@ It works on phones and computers, in light and dark. It has no packages to insta
 
 Copy the example Compose file, set your account, folders and network, then start the container. Use the code in its log to set a password and connect your services in Settings. The [setup guide](docs/setup.md) walks through each step.
 
-Choose [one torrent client, one Usenet client or both](docs/setup.md#download-client) and [configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks. The two formats can live on different disks. Each library and its downloads must share a filesystem and a common Docker mount.
+Choose [one torrent client, one Usenet client or both](docs/setup.md#download-client) and [configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks. The two formats can live on different disks. Hard links need a shared filesystem and Docker mount. For separate disks, choose **Copy** or **Hard link, or copy if unsupported**. See [seeding and cleanup](docs/setup.md#seeding-and-cleanup) for client limits.
 
 | Download client | How Fablarr recognizes book downloads |
 |---|---|

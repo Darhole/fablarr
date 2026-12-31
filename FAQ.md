@@ -26,11 +26,19 @@ Yes. Set one library and one download folder for each book type. Choose a naming
 
 ## Can audiobooks and ebooks live on different disks?
 
-Yes. Each library needs to share a filesystem and Docker mount with its own downloads. Fablarr only makes hard links. If the client and Fablarr see the same files under different paths, set [Remote Path Mappings](docs/setup.md#remote-path-mappings).
+Yes. Only hard links need a shared filesystem and Docker mount. **Copy** works across disks. You can also let Fablarr try linking first. If the client and Fablarr see the same files under different paths, set [Remote Path Mappings](docs/setup.md#remote-path-mappings).
 
 ## Will editing a library book affect seeding?
 
-An in-place edit changes the same file the client is seeding. Make a separate copy for edits and keep [independent backups](SECURITY.md#run-it-safely).
+Renaming a hard link inside the library leaves the download alone. An in-place edit to a hard link changes the same file the client is seeding. Make a separate copy for edits and keep [independent backups](SECURITY.md#run-it-safely).
+
+## Why is my finished torrent still in the client?
+
+Cleanup starts off. Forever always keeps the torrent. With a goal, the client must report both a stop and evidence the goal was met. Pausing early won't do it. Jobs added by hand, older downloads, partial imports and shared files stay. See [client limits](docs/setup.md#seeding-and-cleanup).
+
+## What do I do with an unfinished copy?
+
+Stop Fablarr before inspecting it. A folder containing `.fablarr-incomplete` is skipped by scans. Check that the full download is safe, then move the unfinished folder out of the library and choose **Match files** in Review. Keep the marker with the unfinished copy.
 
 ## Why can I see books while downloads are locked?
 

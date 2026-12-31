@@ -83,7 +83,7 @@ Repeat for the other book type in your chosen client.
 | Encrypted or failed job | Check the client’s history and password prompt. Fablarr waits for you. After it finishes, use **Review > Match files**. |
 | Missing history or changed job name | Restore the original history entry and job name if possible, then choose **Match files**. Otherwise check the finished files yourself before ignoring the job. |
 | Several jobs share a folder, or the folder existed already | In **Review > Match files**, select only this book’s files. Change sorting so future jobs finish in separate new folders. |
-| Different disks or mounts | Put each completed folder and its library on one filesystem under one Docker mount. See [Media Management](#media-management). Fablarr cannot copy across disks. |
+| Different disks or mounts | Choose **Copy**, **Hard link, or copy if unsupported** or **Move** in [Media Management](#media-management). |
 
 ### Torrent clients
 
@@ -100,11 +100,36 @@ Enter the media folder as the client sees it, for example `/data` if the client 
 
 Finish active downloads before switching clients. Changing the client or address requires re-entering the login. Switching leaves existing jobs in the old client. If Compose supplies a qBittorrent address or login, remove those settings and recreate the container before switching.
 
+### Seeding and cleanup
+
+In **Settings > Download Clients**, set seeding for new torrents. **Forever** is the default. **The client’s own rules** leaves limits to the client. With **Ratio or days**, enter a ratio such as 1.5, whole days spent seeding, or both. Zero skips that limit. The first goal reached counts. Choose a stop action in your client. Automatic removal there can happen before import.
+
+| Client | Seeding | Remove from client |
+|---|---|---|
+| qBittorrent | Unlimited, client rules, ratio or days | After stopping with a reported ratio or time goal met. An unknown inherited limit keeps the job. |
+| Transmission 4 | Unlimited, client rules or ratio. Older installs keep previous client limits until you save here. | After stopping with the ratio met or the client reporting its goal finished |
+| Deluge 2 | Unlimited, client rules or ratio | Leave in client. Fablarr cannot confirm a unique job tag. |
+| rTorrent | Set all limits, including unlimited, in rTorrent | Leave in client. Fablarr cannot confirm why seeding stopped. |
+| SABnzbd and NZBGet | No seeding | Completed history entries only |
+
+Removal is off separately for torrents and Usenet. Turning it on keeps downloaded files unless you also tick **Also delete** for that type. This permanently removes the imported originals. Give Fablarr write access to Downloads only if needed. **Forever** prevents torrent cleanup. The Compose lock pauses client cleanup.
+
+Cleanup can include earlier qualifying jobs sent since this feature was installed. It skips hand additions, pre-upgrade jobs, manual file choices, partial imports and jobs that may share files. Keep the generated tags, labels and job names intact. Both clients must see the same paths. If another client is unreachable or its inventory is incomplete, files stay put.
+
 ## Media Management
 
 In **Settings > Media Management**, set each library and download folder as Fablarr sees it. Use absolute paths under `/mnt/media` (or `MEDIA_DIR`). Keep all four folders separate. Use real directories without symbolic links. Give Fablarr read access to downloads and write access to libraries. Use different category or label names for the two book types. For Deluge, leave the names at their defaults and give each type a dedicated download folder.
 
-Choose how to name **new book folders** for each type. The default uses `Author/Series/02 - Title` for numbered series and `Author/Title` for standalone books. The other choices always use `Author/Title` or `Author/Author - Title`. Original filenames stay intact. Saving scans the libraries without reorganizing existing files.
+Choose an import method separately for torrents and Usenet.
+
+- **Hard link** uses one copy of the data and leaves the original name in Downloads. It stops if linking fails.
+- **Hard link, or copy if unsupported** copies across mounts or when the filesystem reports no hard link support. Permission errors still stop the import.
+- **Copy** creates independent files. Leave enough free space for the whole book.
+- **Move** is for Usenet only. It copies and checks the book before removing only the imported originals, even on one disk. It needs write access to Downloads and space for the copy. Other files stay. This is an import choice and works even with cleanup off.
+
+Choose how to name **new book folders** for each type. The default uses `Author/Series/02 - Title` for numbered series and `Author/Title` for standalone books. Other presets use `Author/Title` or `Author/Author - Title`. **Custom** needs `{Author}` in the path and `{Title}` in the last folder. Try `{Author}/{Series}/{SeriesNo} - {Title} ({Year})`. A standalone book without a year becomes `Author/Title`. The page previews both cases. You can also use `{Subtitle}`, `{Narrator}`, `{Publisher}`, `{Language}` and `{Format}`.
+
+Original filenames stay intact unless you tick **Rename files**. Include `{Title}` and optionally `{Part}` in the file pattern. For multiple tracks Fablarr adds padded numbers even if you leave out the part token. Extensions, covers and disc folders stay. Saving scans the libraries without reorganizing existing files. See [renaming existing books](using.md#rename-existing-books).
 
 Each library and its downloads need to be on the same filesystem **and mounted together** for hard links. Audiobooks and ebooks can live on different disks. For example, replace the media volume in Compose with these two lines, keeping the data volume.
 
@@ -124,7 +149,7 @@ If you changed the mounts, run `docker compose up -d`. Here is one way to fill i
 
 Leave each field empty when replacing the media root with the client's media root gives the correct path. Otherwise enter the **full download folder as the client sees it**, as in the last column above. Use absolute Unix paths. Both sides must see the same files. Mapping a name does not transfer files or mount a remote disk.
 
-Press **Save folders** for both sections. Check warnings before unlocking. A different filesystem or a mount that blocks hard links will stop imports. Fablarr never falls back to copying or moving files.
+Press **Save folders** for both sections. Check warnings before unlocking. If linking fails, check the mounts or choose a copy option.
 
 ## Change or reset the password
 

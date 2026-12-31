@@ -8,6 +8,12 @@ When Fablarr recognizes a series, **Show missing books** lists the audiobooks an
 
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
+## Rename existing books
+
+Save your patterns in **Settings > Media Management**. Press **Rename existing books**, find books by title or author and tick up to 100. **Preview** shows each old and new folder and any changed filenames. Check the list, then press **Rename**. A book with a conflict stays where it is. Other books can go ahead.
+
+This changes names inside the library only. A hard-linked download keeps seeding under its original name. Back up the database with your library. Scans use the saved paths to recognize custom names even after a pattern changes.
+
 ## Add a book
 
 Search by title, author or series, then choose **Add audiobook**, **Add ebook** or both.
@@ -50,7 +56,7 @@ Each tab saves by itself. What you've typed on one stays while you look at anoth
 
 - **[Media Management](setup.md#media-management):** folders, naming styles, categories or labels, and client paths for each book type.
 - **[Indexers](setup.md#indexers):** Prowlarr's address, which of its indexers to search, and Torznab or Newznab indexers you add directly. If one fails, check its name here for the problem and any pause.
-- **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client.
+- **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
 - **Searching:**
   - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
   - **Release preferences** starts on Prefer torrents. Choose Prefer Usenet or No preference if you like. With no preference, Usenet comes after torrents with at least 10 seeders and before those with fewer. Retention is the oldest post in days and minimum age is the youngest in minutes. Zero disables each limit. An unknown date cannot pass an active limit. Fablarr uses the original Usenet post date when available.

@@ -12,6 +12,6 @@ Use [test/fakes.ts](test/fakes.ts) for client responses. Keep tests offline and 
 
 - Keep runtime code dependency-free. The [code map](docs/how-it-works.md#the-code) shows where each part lives.
 - Add a regression test for a fix. For client work, check locked behaviour, credential handling and failure messages. Keep searches limited to selected indexers.
-- Preserve hard-link-only imports. Never overwrite library files or move, edit or delete downloads.
+- Keep hard links and original names as defaults. Never overwrite a book. Only remove original files under explicit Usenet Move or verified cleanup settings. Test failure and recovery with fakes.
 - For page changes, use the `h()` helper, check keyboard navigation, narrow screens and both colour schemes, and keep unchanged polls small.
 - Describe what changed and which checks you ran. Update the relevant guide and the unreleased changes for user-facing work.
