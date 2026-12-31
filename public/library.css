@@ -31,6 +31,7 @@
 .lib-tools, .lib-chips { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .lib-tools { margin: 22px 0 28px; }
 .lib-tools :is(button, input, select) { height: 40px; font-size: 14px; }
+.lib-tools .kinds button { height: 32px; }
 .lib-search, .lib-sort { position: relative; min-width: 0; }
 .lib-search { flex: 1 1 150px; max-width: 390px; margin-right: auto; }
 .lib-search > svg, .lib-sort > svg {

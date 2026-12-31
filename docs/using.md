@@ -2,7 +2,7 @@
 
 ## Library
 
-Everything you own. A label on the cover shows a book's place in its series, such as "1 of 7". Browse all books, or by author, series, narrator or genre. Filters and searches are kept in the page address, so Back and bookmarks work.
+Everything you own. A label on the cover shows a book's place in its series, such as "1 of 7". Browse all books, or by author, series, narrator or genre. **All**, **Audiobooks** and **Ebooks** switch between the two kinds, here and in Wanted and Add a book. Filters and searches are kept in the page address, so Back and bookmarks work.
 
 When Fablarr recognizes a series, **Show missing books** lists the audiobooks and ebooks you can add.
 

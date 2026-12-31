@@ -1,4 +1,4 @@
-import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, cover, openDialog, closeDialog } from "./ui.js";
+import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, kindSwitch, cover, openDialog, closeDialog } from "./ui.js";
 import { library } from "./library.js";
 import { add, historyList, wantedRow } from "./books.js";
 import { assign } from "./choose.js";
@@ -20,10 +20,17 @@ const empty = (symbol, title, detail) => h("div", { class: "empty" }, icon(symbo
 const section = (title, items, row) => items.length ? [h("h2", {}, title), rows(items, row)] : [];
 const heading = name => h("div", { class: "bar" }, h("h1", {}, name));
 
+let wantedKind = "";
 function wanted() {
   const items = wantedBooks();
-  return [heading("Wanted"), items.length ? rows(items, wantedRow)
-    : empty("wanted", "Your list is empty", h("a", { href: "#add" }, "Add a book"))];
+  if (!items.length) return [heading("Wanted"), empty("wanted", "Your list is empty", h("a", { href: "#add" }, "Add a book"))];
+  const list = h("div", {});
+  const fill = () => {
+    const shown = items.filter(i => !wantedKind || i.kind === wantedKind);
+    list.replaceChildren(shown.length ? rows(shown, wantedRow) : line("No " + kindName(wantedKind).toLowerCase() + "s on your list."));
+  };
+  fill();
+  return [heading("Wanted"), kindSwitch(wantedKind, value => { wantedKind = value; fill(); }), list];
 }
 
 const downloadStatus = {

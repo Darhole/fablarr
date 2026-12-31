@@ -242,6 +242,16 @@ test("the owner makes, changes and turns off the key on the page", async () => {
   assert.deepEqual([await check(second), app.store.requestKey()], [401, null]);
 });
 
+test("checking in again saves nothing, and a new name is kept", async () => {
+  const { app, call } = await asking();
+  await call(zoe, "GET", "/requests");
+  const before = app.store.revision();
+  await call(zoe, "GET", "/requests");
+  assert.equal(app.store.revision(), before);
+  app.store.seePerson(zoe, "Zoë B", false);
+  assert.deepEqual(app.store.people().map((p) => p.name), ["Zoë B"]);
+});
+
 test("says which kinds each result suits", async () => {
   const { find, ask } = await asking([
     { ...book("Low Tide"), recorded: true }, { ...book("Salt Year"), recorded: false },

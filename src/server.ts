@@ -6,7 +6,7 @@ import { isIP } from "node:net";
 import { gzipSync } from "node:zlib";
 import { publicMessage } from "./errors.ts";
 import type { App } from "./app.ts";
-import { bookKey } from "./lookup.ts";
+import { bookKey, kindsOf } from "./lookup.ts";
 import { Refused, Requests } from "./requests.ts";
 import type { StoredRelease } from "./store.ts";
 import type { Book, Kind } from "./types.ts";
@@ -177,7 +177,7 @@ export function createWebServer(app: App): Server {
       if (url.searchParams.get("have") === version) return null;
       return { version, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
     }
-    if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
+    if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200))).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };

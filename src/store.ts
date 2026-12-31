@@ -263,6 +263,9 @@ export class Store {
   }
   /** Notes who is asking, with their latest name and role. */
   seePerson(id: string, name: string, admin: boolean): Person {
+    // Their page checks in every minute. Saving nothing new would make the owner's page fetch the whole list again.
+    const known = this.#db.prepare("SELECT * FROM people WHERE id = ? AND name = ? AND admin = ?").get(id, name, Number(admin));
+    if (known) return this.#person(known);
     const row = this.#db
       .prepare(`INSERT INTO people (id, name, admin, allowed) VALUES (?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, admin = excluded.admin RETURNING *`)

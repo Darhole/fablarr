@@ -5,7 +5,7 @@ import type { Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { readJson } from "./http.ts";
 import { norm, splitTitle } from "./match.ts";
-import type { Book } from "./types.ts";
+import type { Book, Kind } from "./types.ts";
 
 /** Asks Audible for everything a book page shows. */
 const DETAILS = { response_groups: "series,contributors,product_desc,product_attrs,product_extended_attrs,category_ladders,media", image_sizes: "500" };
@@ -207,6 +207,16 @@ export const bookKey = (b: { title: string; authors: string[] }) => {
   const { main, rest, matters } = splitTitle(b.title);
   return `${norm(b.authors[0] ?? "")}|${norm(matters ? `${main} ${rest}` : main)}`;
 };
+
+/** Editions that only exist as recordings. The book itself is a separate result. */
+const ONLY_HEARD = /\bfull[- ]cast\b|\bdramati[sz]ed\b/i;
+/** Which kinds a search result suits, for the switch between them. */
+export function kindsOf(b: Book): Kind[] {
+  const kinds: Kind[] = [];
+  if (b.recorded) kinds.push("audiobook");
+  if (!ONLY_HEARD.test(b.title)) kinds.push("ebook");
+  return kinds;
+}
 
 /** Fills in series Audible doesn't know, then adds the books only Hardcover has. */
 export function merge(audible: Book[], hardcover: Book[]): Book[] {

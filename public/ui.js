@@ -112,6 +112,18 @@ export const joined = (...parts) => parts.filter(Boolean).join(" · ");
 export const line = (...parts) => h("div", { class: "soft" }, joined(...parts));
 export const count = (n, word = "book") => `${n} ${n === 1 ? word : word + "s"}`;
 export const numberedTitle = (b) => (b.seriesNo ? `#${b.seriesNo} · ` : "") + b.title;
+/** All, Audiobooks or Ebooks. `choose` gets "", "audiobook" or "ebook". */
+export function kindSwitch(chosen, choose) {
+  const box = h("div", { class: "kinds", role: "group", "aria-label": "Show" },
+    [["", "All"], ["audiobook", "Audiobooks"], ["ebook", "Ebooks"]].map(([value, name]) => h("button", {
+      type: "button", value, "aria-pressed": String(value === chosen),
+      onclick() {
+        for (const b of box.children) b.setAttribute("aria-pressed", String(b.value === value));
+        choose(value);
+      },
+    }, name)));
+  return box;
+}
 export const mediaIcon = (kind) => icon(kind === "audiobook" ? "headphones" : "book");
 export const rows = (items, row, className = "rows") => h("ul", { class: className }, items.map(row));
 export const notice = (text, className = "soft") => h("p", { class: className, role: "status" }, text);

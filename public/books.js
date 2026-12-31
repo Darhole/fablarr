@@ -1,4 +1,4 @@
-import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, numberedTitle, count, kindName,
+import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, numberedTitle, count, kindName, kindSwitch,
   mediaIcon, size, runtime, icon, loadInto, openDialog, closeDialog } from "./ui.js";
 import { choose, editions } from "./choose.js";
 
@@ -77,6 +77,7 @@ function pickBooks(list, books, firstKind = "audiobook") {
 }
 
 let query = "", found, searching = false, error = "";
+let addKind = "";
 export function add() {
   const input = h("input", { type: "search", value: query, required: true, maxLength: 200,
     "aria-label": "Find a book", placeholder: "Title, author or series", oninput: () => { query = input.value; } });
@@ -88,11 +89,13 @@ export function add() {
     if (!found?.length) return results.replaceChildren(h("div", { class: "empty" }, icon("book"),
       h("h2", {}, found ? "No books found" : "Find your next book"),
       found ? "Try a different title or author." : "Add an audiobook, an ebook or a whole series to Wanted."));
-    results.replaceChildren(rows(found, b => h("li", {}, cover(b),
+    const shown = found.filter(b => !addKind || b.kinds.includes(addKind) || owned(addKind, b));
+    if (!shown.length) return results.replaceChildren(line("No " + kindName(addKind).toLowerCase() + "s in these results. All has " + found.length + "."));
+    results.replaceChildren(rows(shown, b => h("li", {}, cover(b),
       h("div", { class: "grow" }, h("strong", {}, b.title), line(b.authors.join(", "), b.year),
-        line(seriesText(b), b.narrators.length > 0 && "Read by " + b.narrators.slice(0, 2).join(", ")),
+        line(seriesText(b), addKind !== "ebook" && b.narrators.length > 0 && "Read by " + b.narrators.slice(0, 2).join(", ")),
         b.description && h("details", {}, h("summary", {}, "Description"), h("p", {}, b.description))),
-      h("div", { class: "actions" }, addButton("audiobook", b), addButton("ebook", b),
+      h("div", { class: "actions" }, addKind !== "ebook" && addButton("audiobook", b), addKind !== "audiobook" && addButton("ebook", b),
         b.seriesId && button("Whole series", () => wholeSeries(b))))));
   }
   fill();
@@ -107,7 +110,7 @@ export function add() {
     searching = search.disabled = false;
     if (results.isConnected) fill();
     else if ($("results")) $("page").replaceChildren(...add());
-  } }, input, search), results];
+  } }, input, search), kindSwitch(addKind, value => { addKind = value; fill(); }), results];
 }
 
 function edit(item, narrator = false) {

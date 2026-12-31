@@ -1,4 +1,4 @@
-import { h, button, api, toast, refresh, state, cover, place, seriesText, numberedTitle, joined, count, kindName, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
+import { h, button, api, toast, refresh, state, cover, place, seriesText, numberedTitle, joined, count, kindName, kindSwitch, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
 import { bookDetails, wholeSeries, addButton, owned } from "./books.js";
 
 const tabs = { books: "All books", author: "Authors", series: "Series", narrator: "Narrators", genre: "Genres" };
@@ -7,6 +7,7 @@ const fields = {
   kind: "Kind", format: "Format", language: "Language", year: "Year",
 };
 const keys = Object.keys(fields);
+const filterKeys = keys.filter(key => key !== "kind"); // that one has its own switch
 const compare = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
 const sortName = name => name.replace(/^(an?|the)\s+/i, "");
 const fold = (value) => String(value).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -55,7 +56,7 @@ function filters(books, params, searchMatches) {
   const update = () => {
     apply.textContent = "Show " + count(books.filter(book => matches(book, draft) && searchMatches(book)).length);
   };
-  const controls = keys.map(key => {
+  const controls = filterKeys.map(key => {
     const choices = groups(books, key);
     if (key === "year") choices.reverse();
     const current = draft.get(key);
@@ -79,7 +80,7 @@ function filters(books, params, searchMatches) {
   } }, h("div", { class: "lib-fields" }, controls),
   h("div", { class: "actions" }, button("Reset", () => {
     for (const label of controls) label.querySelector("select").value = "";
-    for (const key of keys) draft.delete(key);
+    for (const key of filterKeys) draft.delete(key);
     update();
   }), apply)));
 }
@@ -171,7 +172,8 @@ export function library() {
   const grouped = tab !== "books";
   const list = params.get("view") === "list";
   const series = !grouped && params.get("series");
-  const active = keys.filter(key => params.get(key));
+  const kind = params.get("kind") || "";
+  const active = filterKeys.filter(key => params.get(key));
   const header = h("div", { class: "bar lib-header" },
     h("h1", {}, "Library", h("span", {}, count(books.length))),
     button([icon("refresh"), "Check folders"], async () => {
@@ -198,9 +200,10 @@ export function library() {
   const input = h("input", { type: "search", value: params.get("q") || "",
     "aria-label": "Search library", placeholder: grouped ? "Search " + tabs[tab].toLowerCase() : "Search library" });
   const toolbar = h("div", { class: "lib-tools" },
+    kindSwitch(kind, value => { location.hash = route(params, { kind: value }); }),
     h("label", { class: "lib-search" }, icon("search"), input),
     button([icon("filter"), "Filters", active.length ? " (" + active.length + ")" : ""],
-      () => filters(books, params, searchMatches), { "aria-haspopup": "dialog" }),
+      () => filters(books.filter(book => !kind || book.kind === kind), params, searchMatches), { "aria-haspopup": "dialog" }),
     h("label", { class: "lib-sort" }, icon("sort"), select),
     h("div", { class: "lib-view" }, ["grid", "list"].map(view => {
       const name = view === "grid" ? "Grid view" : "List view";
@@ -215,6 +218,8 @@ export function library() {
   const members = series ? books.filter(book => book.series === series) : [];
   const example = members.find(book => book.seriesId && book.kind === params.get("kind"))
     || members.find(book => book.seriesId);
+  const kinds = kind ? kindName(kind).toLowerCase() + "s" : "books";
+  const none = grouped ? "No " + tabs[tab].toLowerCase() + " for your " + kinds : "No " + kinds + " yet";
   const reset = route(params, { ...Object.fromEntries(keys.map(key => [key, ""])), q: "", sort: "" });
 
   const tilesByBook = new Map();
@@ -250,7 +255,7 @@ export function library() {
     status.textContent = grouped ? found.length + " " + (found.length === 1 ? fields[tab] : tabs[tab]).toLowerCase()
       : count(found.length);
     chips.replaceChildren();
-    if (restricted || grouped) chips.append(status);
+    if (restricted || grouped || kind) chips.append(status);
     for (const key of active) {
       const value = display(key, params.get(key));
       chips.append(h("a", { href: route(params, { [key]: "" }), "aria-label": "Remove " + fields[key] + " filter " + value },
@@ -259,7 +264,7 @@ export function library() {
     if (restricted) chips.append(h("a", { class: "lib-clear", href: reset }, "Clear all"));
     if (example) chips.append(button("Show missing books", () => missingBooks(example, members, params.get("kind"))));
     results.replaceChildren(found.length ? asYouScroll(found, tile, h("div", { class: list ? "lib-list" : "lib-grid" }))
-      : h("div", { class: "empty" }, restricted ? "No matches. " : "No " + tabs[tab].toLowerCase() + " yet. ",
+      : h("div", { class: "empty" }, restricted ? "No matches. " : none + ". ",
         h("a", { href: restricted ? reset : "#library" }, restricted ? "Clear all" : "View all books")));
   }
 
