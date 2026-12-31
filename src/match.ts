@@ -1,5 +1,5 @@
 // Decides whether a release is the book we want, then picks the best one.
-// Rule: right book first, then preferred format, then most seeders.
+// Rank by verdict, preferred format, protocol and seeders, then indexer priority.
 // Anything the title doesn't clearly settle is "unsure" and left to a person.
 import type { Item, Judgement, Kind, Release } from "./types.ts";
 

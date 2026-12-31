@@ -28,10 +28,11 @@ const PROGRESS = { wanted: "looking", attention: "downloading", downloading: "do
 
 export class Requests {
   #app: App;
-  /** Recent search results by ID, so an app sends back an ID and can't make up a book. */
+  /** Concurrent lookups by profile. */
   #active = new Map<string, number>();
   #recent: { person: string; at: number }[] = [];
   #changes: { person: string; at: number }[] = [];
+  /** Recent catalogue results. Apps send an ID to request one. */
   #found = new Map<string, Book>();
 
   constructor(app: App) {

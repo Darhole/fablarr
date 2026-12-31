@@ -50,7 +50,7 @@ export interface Download {
   note: string | null;
 }
 
-/** A search result, in Prowlarr's standard format. `url` never leaves the server. */
+/** A result from Prowlarr or a direct indexer. The page never receives the download URL. */
 export interface Release {
   infoHash?: string;
   title: string;

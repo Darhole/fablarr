@@ -622,7 +622,7 @@ export class App {
     });
   }
 
-  /** At most one automatic search per call, and one a day for each book. */
+  /** Check one due book per call. Daily wanted searches take priority over weekly upgrades. */
   async autoSearch(now = Date.now()): Promise<void> {
     const { autoSearch, siteIds } = this.store.settings();
     if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || (!siteIds.length && !this.store.direct().some(d => d.enabled)) || now < this.#searchAfter) return;

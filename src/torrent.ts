@@ -1,4 +1,4 @@
-// Reads just enough of a .torrent file to know its ID in qBittorrent.
+// Reads the torrent info hash used to identify a job across clients.
 import { createHash } from "node:crypto";
 
 /** Returns the index just past the bencoded value that starts at `i`. */

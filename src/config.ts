@@ -23,7 +23,7 @@ export interface Config {
   port: number;
   bind: string;
   dataDir: string;
-  /** Media folder as this app sees it, and as qBittorrent sees it. */
+  /** Media folder as this app sees it, and as clients see it before any per-type path overrides. */
   mediaDir: string;
   qbitMediaDir: string;
   /** Extra names it may be opened with. Addresses, localhost and .local names always work. */

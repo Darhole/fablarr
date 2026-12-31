@@ -63,7 +63,7 @@ export class Connections {
       try {
         cfg.layout = layout(cfg, JSON.parse(saved.layout));
       } catch {
-        this.layoutProblem = "Media paths changed. Imports and automatic searches are paused. Check Media Management and save folders";
+        this.layoutProblem = "Media paths changed. Imports and automatic searches are paused. Check the paths and press Save Media Management";
       }
     }
   }
