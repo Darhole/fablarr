@@ -80,7 +80,7 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
-    const paths = new Set(this.store.items().filter((i) => i.status === "have").map((i) => i.path));
+    const paths = new Set(this.store.items("have").map((i) => i.path));
     for (const kind of KINDS)
       for (const f of scanLibrary(this.cfg.mediaDir, kind)) {
         if (paths.has(f.path)) continue;
@@ -95,10 +95,10 @@ export class App {
         };
         this.store.addItem(kind, book, "have", f.path);
       }
-    for (const item of this.store.items())
-      if (item.status === "have" && item.path && !existsSync(item.path) && existsSync(path.join(this.cfg.mediaDir, "Downloads")))
+    for (const item of this.store.items("have"))
+      if (item.path && !existsSync(item.path) && existsSync(path.join(this.cfg.mediaDir, "Downloads")))
         this.store.updateItem(item.id, { status: "attention", note: "Its library folder is gone" });
-      else if (item.status === "have" && item.path && !item.format) this.store.updateItem(item.id, bookFacts(item.path, item.kind));
+      else if (item.path && !item.format) this.store.updateItem(item.id, bookFacts(item.path, item.kind));
   }
 
   /** Looks up one book that has no details yet, or that's still missing its cover or description. */
@@ -110,7 +110,7 @@ export class App {
     this.#detailsAfter.set(item.id, now + (bare ? HOUR : DAY));
     const book = bare ? await this.#findDetails(item) : await this.lookup.fillBlanks(bookOf(item));
     // It may have been changed or removed meanwhile.
-    const current = this.store.items().find((i) => i.id === item.id);
+    const current = this.store.itemIfThere(item.id);
     if (!current || JSON.stringify(bookOf(current)) !== JSON.stringify(bookOf(item))) return;
     this.store.updateBook(item.id, book);
     if (bare) this.#detailsAfter.delete(item.id); // so its blanks can be filled next
@@ -240,7 +240,7 @@ export class App {
       if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
       this.#stillClaimed(item.id);
     } catch (e) {
-      if (this.store.items().some((i) => i.id === item.id && i.status === "downloading")) this.store.updateItem(item.id, { status: item.status, note: item.note });
+      if (this.store.itemIfThere(item.id)?.status === "downloading") this.store.updateItem(item.id, { status: item.status, note: item.note });
       throw e;
     }
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
@@ -289,8 +289,8 @@ export class App {
     const { autoSearch, siteIds } = this.store.settings();
     if (this.cfg.locked || !autoSearch || !siteIds.length || now < this.#searchAfter) return;
     const next = this.store
-      .items()
-      .filter((i) => i.status === "wanted" && (i.lastSearch ?? 0) < now - DAY)
+      .items("wanted")
+      .filter((i) => (i.lastSearch ?? 0) < now - DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
     if (!next) return;
     try {
@@ -336,8 +336,8 @@ export class App {
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg);
       const { ignoreWords } = this.store.settings();
       const fits = this.store
-        .items()
-        .filter((i) => i.kind === kind && i.status === "wanted" && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
+        .items("wanted")
+        .filter((i) => i.kind === kind && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
       const item = !old && fits.length === 1 ? fits[0]! : null;
       d = {
         hash: t.hashV1, kind, itemId: item?.id ?? null, name: t.name, progress: t.progress, note: null,

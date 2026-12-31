@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { bookKey, NOTHING_KNOWN } from "./lookup.ts";
-import type { Book, Download, Item, Judgement, Kind, Release } from "./types.ts";
+import type { Book, Download, Item, ItemStatus, Judgement, Kind, Release } from "./types.ts";
 
 export interface Settings {
   /** Search for wanted books and download clear matches without asking. */
@@ -132,8 +132,8 @@ export class Store {
     const { book, key: _key, ...rest } = row;
     return { ...NOTHING_KNOWN, ...JSON.parse(book), ...rest };
   }
-  items(): Item[] {
-    return this.#db.prepare("SELECT * FROM items ORDER BY id").all().map((r) => this.#item(r));
+  items(status: ItemStatus | null = null): Item[] {
+    return this.#db.prepare("SELECT * FROM items WHERE ?1 IS NULL OR status = ?1 ORDER BY id").all(status).map((r) => this.#item(r));
   }
   itemIfThere(id: number): Item | null {
     const row = this.#db.prepare("SELECT * FROM items WHERE id = ?").get(id);
