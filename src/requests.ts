@@ -154,7 +154,8 @@ export class Requests {
   }
 
   #mine(asks: StoredAsk[], kind: Kind, book: Book, known: Item | null): StoredAsk | undefined {
-    return asks.find((a) => a.kind === kind && (a.key === bookKey(book) || (known && a.itemId === known.id)));
+    const key = bookKey(book);
+    return asks.find((a) => a.kind === kind && (a.key === key || (known && a.itemId === known.id)));
   }
 
   #where(asks: StoredAsk[], kind: Kind, book: Book) {
