@@ -24,6 +24,7 @@ import type { Book, Download, Item, Kind, Release } from "./types.ts";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
+const INTERRUPTED = "An interrupted rename needs the original library and files. Restore them and restart";
 const GONE = "It's no longer in the download client";
 const missing = (d: Download) => d.status === "attention" && (d.note === GONE || d.note === "It's no longer in qBittorrent");
 
@@ -68,7 +69,7 @@ export class App {
     this.connections = new Connections(cfg, this.store);
     if (!this.connections.layoutProblem) {
       try { recoverRename(cfg, this.store); }
-      catch { this.connections.layoutProblem = "An interrupted rename needs the original library and files. Restore them and restart"; }
+      catch { this.connections.layoutProblem = INTERRUPTED; }
     }
     this.password = new Password(cfg, this.store);
     this.discord = new Discord(cfg.discordUrl, this.store);
@@ -83,7 +84,10 @@ export class App {
       if (!Array.isArray(books) || !books.length || books.length > 100) throw new Error("Choose 1 to 100 books");
       return books.map(({ id, token }) => {
         try { return renameBook(this.cfg, this.store, id, token); }
-        catch (e) { return { id, error: message(e) }; }
+        catch (e) {
+          if (this.store.pendingRename()) this.folders = this.connections.layoutProblem = INTERRUPTED;
+          return { id, error: message(e) };
+        }
       });
     });
   }

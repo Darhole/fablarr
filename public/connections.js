@@ -155,10 +155,10 @@ function media(layout, reload) {
     };
     fields.naming = h("select", {}, [["series", "Author / Series / 02 - Title"], ["title", "Author / Title"],
       ["author-title", "Author / Author - Title"], ["custom", "Custom"]].map(([value, text]) => h("option", { value, selected: values.naming === value }, text)));
-    const pattern = input("pattern", "Folder pattern");
-    const file = input("filePattern", "File pattern");
+    const pattern = input("pattern", "Folder pattern · include {Author} and end with a folder containing {Title}");
+    const file = input("filePattern", "File pattern · include {Title}");
     fields.rename = h("input", { type: "checkbox", checked: values.rename });
-    const sample = notice("");
+    const sample = h("div", { role: "status" });
     let timer, revision = 0;
     function preview() {
       pattern.hidden = fields.naming.value !== "custom";
@@ -262,6 +262,7 @@ function seeding(saved, reload) {
   return h("section", { class: "editor" }, h("h2", {}, "Seeding and cleanup"),
     h("label", {}, "Seeding for new torrents", mode), limits,
     line("qBittorrent supports ratio and days. Transmission and Deluge support ratio. Set rules in rTorrent itself, even for unlimited seeding."),
+    line("Older Transmission installs keep their client limits until you save here."),
     line("Only qBittorrent and Transmission support torrent cleanup. Use a stop action in the client. Forever disables torrent cleanup."),
     line("Only jobs sent by Fablarr with a verified full import qualify. Shared files, uncertain goals and manual selections stay. Deleting files is permanent."),
     torrents, removal("usenet", "Usenet jobs"),

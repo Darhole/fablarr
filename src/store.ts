@@ -75,6 +75,7 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 }); // saved links can hold the Prowlarr key
     this.#db = new DatabaseSync(path.join(dataDir, "fablarr.db"));
+    const fresh = !this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'items'").get();
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS items (
@@ -103,6 +104,8 @@ export class Store {
         UNIQUE (person, kind, key));
       CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, body TEXT NOT NULL);
     `);
+    // Old Transmission installs inherited their client's limits until the owner saves this setting.
+    if (fresh) this.saveRules(forever);
     this.#addColumn("items", "format", "TEXT");
     this.#addColumn("items", "size", "INTEGER");
     this.#addColumn("history", "itemId", "INTEGER");
