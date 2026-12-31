@@ -50,7 +50,7 @@ You need Docker with Compose. Use Fablarr on a home network you trust. The conne
    - **Download Clients:** [your torrent client, Usenet client or both](#download-client).
    - **General > Hardcover:** its key, if you have one.
 
-Books already in your library appear after a scan. Their covers and details fill in gradually. When you're ready to search, [unlock it](#unlock-it).
+Books already in your library appear after a scan. Their covers and details fill in gradually. When you're ready to search, [unlock it](#unlock-it). Fablarr starts by picking only M4B audiobooks and EPUB ebooks by itself, which you can change under [Quality](using.md#quality).
 
 A saved login is never shown again. Leave it blank to keep it. If you change a service's address, enter the login again. Changing Prowlarr's address also clears its search results and your choice of indexers, and turns automatic search off.
 

@@ -80,6 +80,10 @@ test("preferred words go first and stop being a doubt, and avoided ones wait for
   assert.equal(order([{ title: "Low Tide Mira West Second M4B", seeders: 1 }], { preferWords: ["second edition"] }).clear, "");
   assert.equal(judge("Low Tide Mira West Book 3 M4B", want("audiobook", { series: "Tidewater", seriesNo: "2" }), { preferWords: ["book 3"] }).verdict, "no");
   assert.equal(judge("Low Tide Part 2 M4B Mira West", want("audiobook", { series: "Tidewater", seriesNo: "2" }), { preferWords: ["part"] }).verdict, "unsure");
+  for (const word of ["book", "vol", "number"]) for (const no of ["32", "3"])
+    assert.notEqual(judge(`Low Tide Mira West ${word} ${no} M4B`, want("audiobook", { seriesNo: "2" }), { preferWords: [word] }).verdict, "match", word + no);
+  for (const [said, avoid] of [["Audio Book", "audio book"], ["Un-Abridged", "un-abridged"], ["Unabridged", "un abridged"]])
+    assert.equal(judge(`Low Tide Mira West ${said} M4B`, want(), { avoidWords: [avoid!] }).verdict, "unsure", avoid);
   const avoided = order([{ title: "Low Tide Mira West read by Tom Reyes M4B", seeders: 90 }, { seeders: 1 }], { avoidWords: ["tom reyes", "Low Tide", "..."] });
   assert.deepEqual([avoided.clear, avoided.reasons[0]], ["1", "Has words you avoid: tom reyes"]);
 });
@@ -90,6 +94,8 @@ test("the poster's name at the end of a Usenet title isn't a doubt", () => {
     assert.equal(verdict("Mira.West.Low.Tide." + end, "usenet"), "match");
     assert.equal(verdict("Mira.West.Low.Tide." + end, "torrent"), "unsure");
   }
+  assert.equal(verdict("Low.Tide.Mira.West.Sample.EPUB-SAMPLE_GRP", "usenet"), "unsure");
+  assert.equal(verdict("Low.Tide.Mira.West.GRPNAME.EPUB-GRPNAME", "usenet"), "unsure");
   for (const name of ["NZBGeek", "PARTiSAN", "DiSCO", "BooKWoRM"]) assert.equal(verdict("Mira.West.Low.Tide.2019.EPUB-" + name, "usenet"), "match", name);
   assert.equal(verdict("Mira.West-Low.Tide-M4B-WEB-2019-GRPNAME", "usenet", "audiobook"), "match");
   for (const title of ["Mira.West.EPUB.Low.Tide-Returns", "Mira West Low Tide EPUB-Returns", "Mira.West.Low.Tide.Returns.EPUB-GRPNAME", "Mira.West.Low.Tide.EPUB-2"])
@@ -128,6 +134,11 @@ test("imports and upgrades follow the chosen format order", async () => {
   cfg.layout.audiobook = { ...cfg.layout.audiobook, upgrade: true, bin: "/bin" };
   app.store.edition = () => title.replace("M4B", "MP3");
   assert.ok(upgradable(cfg, item, app.store));
+  const ready = (o: Parameters<typeof quality>[0], runtimeMin: number | null = null) => { settings(quality(o)); return upgradable(cfg, { ...item, runtimeMin }, app.store); };
+  assert.ok(!ready({ formats: ["unknown"] }));
+  assert.ok(!ready({ formats: ["flac"], smallest: 20 }));
+  assert.ok(ready({ smallest: 20 }, 600));
+  assert.ok(!improvement(item, title, quality({ formats: ["flac"] }))); // unticked before the import
   settings(quality({ formats: ["mp3"] }));
   assert.ok(!upgradable(cfg, item, app.store));
 });
@@ -149,4 +160,25 @@ test("quality settings are checked, saved, and used on results already found", a
   assert.deepEqual([app.store.settings().preferWords, app.store.settings().quality!.audiobook.formats], [["Atmos"], ["m4b", "mp3"]]);
   assert.equal(await app.searchAndGrab(item.id), true);
   assert.match(qbit.torrents[0]!.name, /b|Atmos/);
+});
+
+test("a release is judged again before it's sent, in case the settings changed", async () => {
+  const { app, qbit, settings } = await setup((q) => [{ title: `${q} M4B`, seeders: 9, file: "a.m4b" }, { title: `${q} MP3`, seeders: 5, file: "b.mp3" }]);
+  settings(quality({ formats: ["m4b", "mp3"] }));
+  const item = app.add("audiobook", book("Low Tide"));
+  const fetchTorrent = app.prowlarr.fetchTorrent.bind(app.prowlarr);
+  app.prowlarr.fetchTorrent = async (...args) => {
+    const data = await fetchTorrent(...args);
+    settings(quality({ formats: ["mp3"] }));
+    return data;
+  };
+  assert.equal(await app.searchAndGrab(item.id), true);
+  assert.deepEqual(app.store.downloads().map((d) => /MP3/.test(d.name)), [true]);
+  assert.equal(qbit.torrents.length, 1);
+  // Someone's own choice is never second-guessed.
+  const other = app.add("audiobook", book("High Tide", { sourceId: "test:2" }));
+  settings(quality({ formats: ["flac"] }));
+  await app.searchAndGrab(other.id);
+  await app.grab(app.results(other.id)[0]!.id);
+  assert.equal(app.store.item(other.id).status, "downloading");
 });

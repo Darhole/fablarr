@@ -5,8 +5,12 @@ import type { Choosing, Item, Release } from "./types.ts";
 
 export function upgradable(cfg: Folders, item: Item, store: Store) {
   const { upgrade, cutoff, bin } = folders(cfg, item.kind);
-  const order = formatOrder(item.kind, store.settings());
+  const settings = store.settings();
+  const order = formatOrder(item.kind, settings);
+  const { formats, smallest, largest } = (settings.quality ?? DEFAULT_QUALITY)[item.kind];
+  if (item.kind === "audiobook" && (smallest || largest) && !item.runtimeMin) return false; // its size could never be checked
   return !!(upgrade && bin && item.status === "have" && item.path && item.format && order.indexOf(item.format) > order.indexOf(cutoff) &&
+    formats.some((f) => order.includes(f) && order.indexOf(f) < order.indexOf(item.format!)) &&
     edition(item, store.edition(item.id) ?? "")?.format === item.format);
 }
 
@@ -25,11 +29,11 @@ function edition(item: Item, title: string, opts: Choosing & Partial<Release> = 
   return result;
 }
 
-/** `release` is given while choosing, when the ticked formats, its size and any words to avoid count too. */
+/** `release` is given while choosing, when its size and any words to avoid count too. */
 export function improvement(item: Item, title: string, settings: Choosing, release?: Release) {
   const { quality = DEFAULT_QUALITY, avoidWords } = settings;
   const result = edition(item, title, release && { quality, avoidWords, size: release.size, published: release.published });
   const order = formatOrder(item.kind, settings);
-  if (!result?.format || release && !quality[item.kind].formats.includes(result.format) || order.indexOf(result.format) >= order.indexOf(item.format ?? "")) return;
+  if (!result?.format || !quality[item.kind].formats.includes(result.format) || order.indexOf(result.format) >= order.indexOf(item.format ?? "")) return;
   return result;
 }

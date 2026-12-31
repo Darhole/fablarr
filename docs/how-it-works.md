@@ -14,7 +14,7 @@
 `src/match.ts` reads the release title and takes away everything it can explain: the title, author, series and number, narrator, format, year and quality.
 
 - **No:** a different title or series number, abridged, in another language, or the wrong kind of book.
-- **Unsure:** words left over, a box set, part of a book, no author or format named, a format you haven't ticked, a size outside your limits, a word you avoid, or your chosen narrator isn't named.
+- **Unsure:** words left over, a box set, part of a book, no author named, no format named (unless you allow that), a format you haven't ticked, a size outside your limits, a word you avoid, or your chosen narrator isn't named.
 - **Match:** nothing left to question.
 
 Usenet titles often look like `Mira.West.Low.Tide.2019.EPUB-NAME`, where the last word is whoever posted it. Fablarr ignores that word for Usenet only, unless it looks like an ordinary word, a language or a part number.

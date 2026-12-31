@@ -299,9 +299,12 @@ function quality() {
     h("section", { class: "editor" }, h("h2", {}, "Words in titles"),
       wordList("preferWords", "Prefer releases with"), wordList("avoidWords", "Avoid releases with"),
       line("Separate words or phrases with commas, such as “dolby atmos”. Avoided releases stay in the list but never download by themselves.")),
-    button("Save changes", () => saveSettings({ preferWords: commas(words.preferWords), avoidWords: commas(words.avoidWords),
+    button("Save changes", () => {
+      for (const input of Object.values(sizes).flatMap(Object.values)) if (input.value === "") input.value = 0;
+      return saveSettings({ preferWords: commas(words.preferWords), avoidWords: commas(words.avoidWords),
       quality: Object.fromEntries(kinds.map(([kind]) => [kind, { formats: chosen[kind],
-        ...Object.fromEntries(Object.entries(sizes[kind]).map(([key, input]) => [key, input.valueAsNumber])) }])) }), { class: "main" })];
+        ...Object.fromEntries(Object.entries(sizes[kind]).map(([key, input]) => [key, input.valueAsNumber])) }])) });
+    }, { class: "main" })];
 }
 
 function requests() {

@@ -69,13 +69,15 @@ export function norm(text: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
+/** Writes "Un-Abridged" and "Audio Book" the usual way. */
+const usual = (text: string) => text.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook");
 const words = (text: string) => norm(text).split(" ").filter(Boolean);
 /** The words, both as "carls" and as "carl s", since releases write apostrophes either way. */
 const spellings = (text: string) => [words(text), words(text.replace(/['’‘`]/g, " "))];
 export const withoutZeros = (number: string) => number.replace(/^0+(?=\d)/, "");
 
 /** Whether a title's words include a word or phrase. */
-const has = (tokens: string[], phrase: string) => norm(phrase) !== "" && ` ${tokens.join(" ")} `.includes(` ${norm(phrase)} `);
+const has = (tokens: string[], phrase: string) => norm(phrase) !== "" && ` ${tokens.join(" ")} `.includes(` ${norm(usual(phrase))} `);
 
 /** Removes every occurrence of a phrase, or puts one word in its place. Returns whether it was there. */
 function cut(tokens: string[], phrase: string[], marker?: string): boolean {
@@ -170,7 +172,7 @@ export function judge(releaseTitle: string, want: Wanted, opts: Options = {}): J
 }
 
 function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Options): Judgement {
-  const all = words(releaseTitle.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook"));
+  const all = words(usual(releaseTitle));
   const format = formatOrder(want.kind, opts).find((f) => all.includes(f)) ?? null; // the best one it names
   const no = (reason: string): Judgement => ({ verdict: "no", format, reasons: [reason] });
 
@@ -227,10 +229,13 @@ function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Opti
   // "Mira.West.Low.Tide.2019.EPUB-GROUP" ends with who posted it. Torrents seldom use this form, so there it stays a doubt.
   // So does an ordinary word, as in "EPUB-Returns".
   const [, before = "", group = ""] = (opts.protocol === "usenet" && /^\S*?([a-z0-9]+)-([a-z]\w*)$/i.exec(releaseTitle.trim())) || [];
-  const posted = !NOT_A_POSTER.test(group) && !/^[A-Z]?[a-z]+$/.test(group) && (/^(e?book|audiobook|retail|web|(19|20)\d\d)$/i.test(before) || NUMBER_WITH_UNIT.test(norm(before)) || FORMATS[want.kind].includes(norm(before)));
-  const ignore = new Set([...(opts.ignoreWords ?? []), posted ? `web ${group}` : "", checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
-  // Whole phrases only. Numbers and their labels stay, as they may be the book's.
-  for (const w of opts.preferWords ?? []) if (!/\d|\b(part|series)\b/i.test(w)) cut(other, words(w));
+  const posted = !group.split("_").some((part) => NOT_A_POSTER.test(part)) && !/^[A-Z]?[a-z]+$/.test(group) && (/^(e?book|audiobook|retail|web|(19|20)\d\d)$/i.test(before) || NUMBER_WITH_UNIT.test(norm(before)) || FORMATS[want.kind].includes(norm(before)));
+  const poster = posted ? words(group) : [];
+  if (poster.length && other.slice(-poster.length).join() === poster.join()) other.splice(-poster.length);
+  const ignore = new Set([...(opts.ignoreWords ?? []), posted ? "web" : "", checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
+  // Whole phrases only, leaving a word that means nothing so a number keeps its neighbors.
+  // Numbers and their labels stay, as they may be the book's.
+  for (const w of opts.preferWords ?? []) if (!/\d|\b(books?|bk|vol|volumes?|no|number|part|series)\b/i.test(w)) cut(other, words(usual(w)), "audiobook");
   const extra: string[] = [];
   for (let i = 0; i < other.length; i++) {
     const w = other[i]!;
@@ -292,7 +297,7 @@ export function rank<T extends Release & Judgement>(releases: T[], item: Sized, 
   const place = (r: T): number[] => {
     const news = r.protocol === "usenet";
     const format = formats.indexOf(r.format ?? UNKNOWN);
-    const title = words(r.title);
+    const title = words(usual(r.title));
     const size = ideal ? sizeOf(r.size, item) : null;
     return [
       ORDER[r.verdict],

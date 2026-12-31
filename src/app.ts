@@ -493,6 +493,7 @@ export class App {
     if (tracking && this.store.tries(item.id) >= 3) throw new Error(retryLimit);
     const direct = this.store.direct().find(d => d.id === release.siteId);
     if (allowed && !allowed()) throw new Error("Searching was switched off");
+    if (allowed && !this.#stillClear(release, !!upgrade)) throw new UsedBefore("It no longer matches your settings");
     // Claimed first, so the book can't be changed while the torrent is on its way.
     const settings = this.store.rules();
     if (release.protocol !== "usenet") rules(settings, this.cfg.client);
@@ -508,6 +509,7 @@ export class App {
         if (direct) this.checkDirect(direct);
         this.store.release(release.id);
         if ((allowed && !allowed()) || (!direct && !this.store.settings().siteIds.includes(release.siteId))) throw new Error("Searching was switched off");
+        if (allowed && !this.#stillClear(release, !!upgrade)) throw new UsedBefore("It no longer matches your settings");
       };
       const recheck = async () => {
         check();
@@ -562,6 +564,14 @@ export class App {
     this.store.saveSent(hash, sent);
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
     this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
+  }
+
+  /** Settings can change while a release is on its way, so one the app chose is judged again before it's sent. */
+  #stillClear(release: StoredRelease, upgrade: boolean): boolean {
+    const item = this.store.item(release.itemId);
+    const settings = this.store.settings();
+    const match = upgrade ? improvement(item, release.title, settings, release) : judge(release.title, item, { ...settings, ...release });
+    return !!match && clearMatches([{ ...release, ...match }], item, settings).length > 0;
   }
 
   /** Stops if the book was removed or turned up in the library while waiting. */
