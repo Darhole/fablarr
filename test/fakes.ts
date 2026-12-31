@@ -122,3 +122,19 @@ export function testConfig(over: Partial<Config> = {}): Config {
     audibleUrl: "http://127.0.0.1:1", openLibraryUrl: "http://127.0.0.1:1", appleUrl: "http://127.0.0.1:1", hardcover: { url: "http://127.0.0.1:1", apiKey: "" }, ...over,
   };
 }
+
+export function fakeIndexer(title = "Low Tide Mira West M4B") {
+  const calls: URL[] = [];
+  const times: number[] = [];
+  const handler: import("node:http").RequestListener = (req, res) => {
+    const url = new URL(req.url!, "http://" + req.headers.host);
+    calls.push(url);
+    times.push(Date.now());
+    if (url.pathname === "/file") return void res.end(makeTorrent("sample.m4b"));
+    if (url.searchParams.get("t") === "caps") return void res.end("<caps/>");
+    res.end(`<?xml version="1.0"?><rss><channel><item><title><![CDATA[${title}]]></title>
+      <pubDate>2024-11-05T00:00:00Z</pubDate><enclosure length="400000000" url="${url.origin}/file?a=1&amp;b=2"/>
+      <torznab:attr name="seeders" value="6"/></item></channel></rss>`);
+  };
+  return { calls, times, handler };
+}

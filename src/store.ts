@@ -1,3 +1,4 @@
+import type { Direct } from "./indexers.ts";
 // The app's own records, in one SQLite file.
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -81,6 +82,7 @@ export class Store {
       -- Counting each book's results, and finding one book's, without reading every saved result.
       CREATE INDEX IF NOT EXISTS releasesByItem ON releases (itemId, json_extract(data, '$.verdict'));
       CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, total INTEGER NOT NULL, checkedAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS indexers (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, itemId INTEGER);
       CREATE TABLE IF NOT EXISTS people (
@@ -320,6 +322,21 @@ export class Store {
   }
   saveSeries(id: string, total: number, now = Date.now()): void {
     this.#db.prepare("INSERT OR REPLACE INTO series VALUES (?, ?, ?)").run(id, total, now);
+  }
+
+  // Direct indexers have negative IDs so they can never be confused with Prowlarr's.
+  direct(): Direct[] {
+    return this.#db.prepare("SELECT * FROM indexers ORDER BY id").all().map(row => ({ ...JSON.parse(String(row.data)), id: -Number(row.id) }));
+  }
+  saveDirect(d: Direct, remove = false) {
+    this.together(() => {
+      if (!d.id) this.#db.prepare("INSERT INTO indexers (data) VALUES (?)").run(JSON.stringify(d));
+      else {
+        if (remove) this.#db.prepare("DELETE FROM indexers WHERE id = ?").run(-d.id);
+        else this.#db.prepare("UPDATE indexers SET data = ? WHERE id = ?").run(JSON.stringify(d), -d.id);
+        this.#db.prepare("DELETE FROM releases WHERE json_extract(data, '$.siteId') = ?").run(d.id);
+      }
+    });
   }
 
   connections(): Record<string, string> {

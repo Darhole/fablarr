@@ -55,6 +55,9 @@ export interface Release {
   title: string;
   site: string;
   siteId: number;
+  protocol?: "torrent" | "usenet";
+  priority?: number;
+  minimum?: number;
   size: number;
   /** Null when the site doesn't say. */
   seeders: number | null;

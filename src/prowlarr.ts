@@ -1,3 +1,4 @@
+import { RateLimit } from "./indexers.ts";
 // Talks to Prowlarr only. Nothing here knows or contacts any particular site.
 import { createHash } from "node:crypto";
 import { Locked, type Config } from "./config.ts";
@@ -12,6 +13,8 @@ export interface Site {
   name: string;
   enabled: boolean;
   identity: string;
+  protocol?: Release["protocol"];
+  priority?: number;
 }
 
 /** A number can be reused after an indexer is replaced, but not the time it was added. Never expose its connection fields. */
@@ -38,6 +41,7 @@ export class Prowlarr {
     } catch {
       throw new Error("Couldn't reach Prowlarr");
     }
+    if (!res.ok && (res.status === 429 || res.headers.has("retry-after"))) throw new RateLimit(res);
     if (res.status === 401) throw new Error("Prowlarr refused the API key");
     if (!res.ok) throw new Error(`Prowlarr answered with error ${res.status}`);
     try {
@@ -57,7 +61,7 @@ export class Prowlarr {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
     return list
       .filter((i) => i.protocol === "torrent")
-      .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable), identity: siteIdentity(i) }));
+      .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable), identity: siteIdentity(i), protocol: i.protocol, priority: Number(i.priority) || 25 }));
   }
 
   /**
@@ -66,22 +70,12 @@ export class Prowlarr {
    */
   async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[] | Promise<number[]>, allowed = () => true): Promise<Release[]> {
     if (this.#locked) throw new Locked();
-    const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
-    // Without an edition, which releases rarely name, and under both names if the book has two.
-    const titles = namesOf(splitEdition(item.title).title.split(":")[0]!).map(plain);
-    const each = async (author: string) => {
-      const found = new Map<string, Release>();
-      for (const title of titles) if (!found.size || allowed())
-        for (const r of await this.#query(`${title} ${author}`.trim(), item.kind, sites)) found.set(r.url, r);
-      return [...found.values()];
-    };
-    const found = await each(plain(item.authors[0] ?? ""));
-    return found.length || !allowed() ? found : each("");
+    return searchTerms(item, q => this.#query(q, item.kind, sites), allowed);
   }
 
   async #query(query: string, kind: Kind, sites: () => number[] | Promise<number[]>): Promise<Release[]> {
     const siteIds = await sites(); // read each time, as one may just have been switched off
-    if (!siteIds.length) throw new Error("No sites are switched on in Settings");
+    if (!siteIds.length) throw new Error("No indexers are switched on in Settings");
     const q = new URLSearchParams({ query, type: "search", limit: "100" });
     q.append("categories", String(CATEGORY_ID[kind]));
     for (const id of siteIds) q.append("indexerIds", String(id));
@@ -121,8 +115,22 @@ export class Prowlarr {
     }
     const to = res.headers.get("location");
     if (to?.startsWith("magnet:") && this.#throughProwlarr(to)) return { magnet: to };
-    if (to) throw new Error("Prowlarr is set to redirect for this site. Turn off Redirect for it in Prowlarr");
+    if (to) throw new Error("Prowlarr is set to redirect for this indexer. Turn off Redirect for it in Prowlarr");
     if (!res.ok) throw new Error(`Prowlarr couldn't get the torrent (error ${res.status})`);
     return { file: await readBody(res) };
   }
+}
+
+export async function searchTerms(item: Pick<Item, "title" | "authors">, query: (q: string) => Promise<Release[]>, allowed = () => true) {
+  const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
+  // Without an edition, which releases rarely name, and under both names if the book has two.
+  const titles = namesOf(splitEdition(item.title).title.split(":")[0]!).map(plain);
+  const each = async (author: string) => {
+    const found = new Map<string, Release>();
+    for (const title of titles) if (!found.size || allowed())
+      for (const r of await query(`${title} ${author}`.trim())) found.set(r.url, r);
+    return [...found.values()];
+  };
+  const found = await each(plain(item.authors[0] ?? ""));
+  return found.length || !allowed() ? found : each("");
 }

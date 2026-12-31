@@ -95,7 +95,7 @@ export function connections() {
   const panel = h("section", {}, line("Loading connections…"));
   api("GET", "/connections").then(({ fields, layout, passwordFixed }) => {
     panel.replaceChildren(h("h2", {}, "Connections"),
-      line("Leave a saved login blank to keep it. Enter it again if you change the address. Changing Prowlarr’s address clears search results and turns off sites and automatic search."),
+      line("Leave a saved login blank to keep it. Enter it again if you change the address. Changing Prowlarr’s address clears search results and turns off its indexers and automatic search."),
       connection("prowlarr", "Prowlarr", fields), connection("qbit", "Download client", fields),
       connection("hardcover", "Hardcover", fields), media(layout), h("h2", {}, "Fablarr password"),
       passwordFixed ? line("Password set in compose.yml") : passwordForm());

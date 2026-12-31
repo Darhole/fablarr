@@ -67,7 +67,7 @@ export function choose(item) {
     // Preferred format first, then most seeders. An unknown count is better than none.
     const other = (r) => Number(r.format !== "m4b" && r.format !== "epub");
     const sorted = [...releases].sort((a, b) => other(a) - other(b) || (b.seeders ?? 0.5) - (a.seeders ?? 0.5));
-    const seeded = sorted.filter((release) => release.seeders !== 0);
+    const seeded = sorted.filter((release) => !release.unavailable && release.seeders !== 0);
     // A release in another format is only recommended if none that might be right has the preferred one.
     const preferred = seeded.some((release) => release.verdict === "unsure" && !other(release));
     // Most releases leave the edition out, so that alone doesn't count against one.
@@ -84,7 +84,7 @@ export function choose(item) {
           release.published && "Uploaded " + new Date(release.published).toLocaleDateString([], { month: "short", year: "numeric" })),
         h("p", { class: release.verdict === "match" ? "soft" : "warn" },
           release.reasons.length ? release.reasons.join(" · ") : "The title and author match this book.")),
-      button("Download", () => grab(release), {
+      release.unavailable ? notice(release.unavailable, "warn") : button("Download", () => grab(release), {
         class: release === recommended ? "main" : "",
         disabled: state.locked,
         "aria-label": `Download ${release.title}`,

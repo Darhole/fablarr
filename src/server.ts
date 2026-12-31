@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP } from "node:net";
 import { gzipSync } from "node:zlib";
 import { publicMessage } from "./errors.ts";
+import { indexer } from "./indexers.ts";
 import type { App } from "./app.ts";
 import { bookKey, kindsOf } from "./lookup.ts";
 import { Refused, Requests } from "./requests.ts";
@@ -149,7 +150,7 @@ export function createWebServer(app: App): Server {
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
-  const withoutLinks = (releases: StoredRelease[]) => releases.map(({ url: _url, ...r }) => r);
+  const withoutLinks = (releases: StoredRelease[]) => releases.map(({ url: _url, ...r }) => ({ ...r, unavailable: app.unavailable(r) }));
 
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
     const path = url.pathname.slice(REQUEST_API.length - 1);
@@ -178,13 +179,14 @@ export function createWebServer(app: App): Server {
       const locked = app.cfg.locked;
       const problems = { ...app.problems, folders: app.folders, categories: app.categories, hardcover: app.lookup.hardcover.problem };
       // The page asks every few seconds and says what it already has, so a long list is only put together again once something changes.
-      const version = digest(JSON.stringify([started, store.revision(), locked, problems])).toString("hex");
+      const version = digest(JSON.stringify([started, store.revision(), locked, problems, app.indexers.problems])).toString("hex");
       if (url.searchParams.get("have") === version) return null;
-      return { version, sitesVersion: app.connections.sitesVersion, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
+      return { version, indexerProblems: app.indexers.problems, sitesVersion: app.connections.sitesVersion, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /connections") return { fields: app.connections.page(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
+    if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
     if (route === "GET /sites") return app.prowlarr.sites();
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
@@ -198,6 +200,16 @@ export function createWebServer(app: App): Server {
     const revision = app.password.revision;
     const data = await body(req);
     if (revision !== app.password.revision) throw new Refused(401, "Password changed");
+    if (route === "POST /indexers" || route === "DELETE /indexers" || route === "POST /indexers/test") {
+      const old = store.direct().find(d => d.id === data.id);
+      if (data.id !== undefined && (!old || old.version !== data.version)) throw new Error("Indexer changed. Reload Settings");
+      if (route === "POST /indexers") return store.saveDirect(indexer(data, old));
+      if (!old) throw new Error("Save the indexer first");
+      if (route === "DELETE /indexers") return store.saveDirect(old, true);
+      app.checkDirect(old);
+      await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old)));
+      return;
+    }
     if (route === "POST /media") return app.saveLayout(data);
     if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);
     if (route === "POST /connections") return app.saveConnection(data.service, data);
@@ -214,7 +226,7 @@ export function createWebServer(app: App): Server {
     if (route === "POST /people")
       return store.savePerson(str(data.id, 200), data.allowed === true, data.max === null ? null : whole(data.max, 0, 1000));
     if (route === "POST /settings" && data.sitesVersion !== app.connections.sitesVersion)
-      throw new Error("Prowlarr may have changed. Reload Settings and check the sites");
+      throw new Error("Prowlarr may have changed. Reload Settings and check the indexers");
     if (route === "POST /settings") {
       const ids: number[] = Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isSafeInteger(id) && (id as number) > 0) : [];
       const identities: Record<number, string> = {};

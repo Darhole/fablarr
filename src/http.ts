@@ -11,3 +11,9 @@ export async function readBody(res: Response, max = 20_000_000): Promise<Buffer>
 }
 
 export const readJson = async (res: Response): Promise<any> => JSON.parse((await readBody(res)).toString("utf8"));
+
+export function address(value: string) {
+  if (!/^https?:\/\//i.test(value) || !URL.canParse(value) || /[?#@\\\s]/.test(value))
+    throw new Error("Use an http:// or https:// address without a login, query or fragment");
+  return new URL(value).href.replace(/\/+$/, "");
+}

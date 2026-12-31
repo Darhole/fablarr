@@ -40,7 +40,7 @@ test("searches nothing until a site is switched on", async () => {
   const { cfg, prowlarr } = await setup();
   const app = new App({ ...cfg, dataDir: tempDir() }); // with the settings it starts with
   const item = app.add("audiobook", harbor);
-  await assert.rejects(app.searchAndGrab(item.id), /No sites/);
+  await assert.rejects(app.searchAndGrab(item.id), /No indexers/);
   app.store.saveSettings({ ...app.store.settings(), autoSearch: true });
   await app.autoSearch();
   assert.equal(prowlarr.searches.length, 0);
@@ -158,7 +158,7 @@ test("search results are kept for 30 days", async () => {
 test("switching a site off stops the second try of a search", async () => {
   let asked = 0;
   const { app, settings } = await setup(() => { asked++; settings({ siteIds: [] }); return []; });
-  await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id), /No sites/);
+  await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id), /No indexers/);
   assert.equal(asked, 1);
 });
 

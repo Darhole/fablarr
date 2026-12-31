@@ -8,7 +8,8 @@ import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, linkBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
-import { Prowlarr } from "./prowlarr.ts";
+import { Indexers, type Direct } from "./indexers.ts";
+import { Prowlarr, searchTerms } from "./prowlarr.ts";
 import { client, type Client } from "./clients.ts";
 import type { Torrent } from "./download.ts";
 import { Store, type StoredRelease } from "./store.ts";
@@ -41,6 +42,7 @@ export class App {
   readonly connections: Connections;
   lookup: Lookup;
   prowlarr: Prowlarr;
+  indexers = new Indexers();
   downloader: Client;
   folders: string | null = null;
   categories: string | null = null;
@@ -206,34 +208,67 @@ export class App {
     const { siteIds, identities } = this.store.settings();
     if (siteIds.some(id => !current.some(site => site.id === id && site.enabled && site.identity === identities?.[id]))) {
       this.store.saveSettings({ ...this.store.settings(), siteIds: [], identities: {}, autoSearch: false });
-      this.problems.prowlarr = "An indexer changed. Reload Settings and select sites again";
+      this.problems.prowlarr = "An indexer changed. Reload Settings and select indexers again";
       throw new Error(this.problems.prowlarr);
     }
-    return siteIds;
+    return current.filter(s => siteIds.includes(s.id));
   }
 
   search(itemId: number): Promise<StoredRelease[]> {
     return this.#oneAtATime(() => this.#search(this.store.item(itemId)));
   }
 
-  async #search(item: Item, allowed?: () => boolean): Promise<StoredRelease[]> {
+  checkDirect(d: Direct) {
     if (this.cfg.locked) throw new Locked();
-    const sites = () => this.store.settings().siteIds;
-    const approved = this.store.settings().identities;
-    const found = await this.prowlarr.search(item, async () => {
-      const ids = await this.#approvedSites();
-      if (allowed && !allowed()) throw new Error("Searching was switched off");
-      return ids;
-    }, allowed).catch((e) => {
-      if (sites().length) this.problems.prowlarr = message(e);
-      throw e;
-    });
-    this.problems.prowlarr = null;
+    if (!this.store.direct().some(x => x.id === d.id && x.version === d.version && x.enabled))
+      throw new Error("This indexer changed or was switched off");
+  }
+
+  async #search(item: Item, allowed = () => true): Promise<StoredRelease[]> {
+    if (this.cfg.locked) throw new Locked();
+    const { siteIds, identities } = this.store.settings();
+    const direct = this.store.direct().filter(d => d.enabled);
+    const check = () => {
+      if (!allowed()) throw new Error("Searching was switched off");
+    };
+    const jobs = direct.map(d => this.indexers.run(d.id, async () => {
+      const ready = () => { check(); this.checkDirect(d); };
+      const results = await searchTerms(item, query => this.indexers.query(d, this.cfg.locked, ready, { kind: item.kind, query }), allowed);
+      ready();
+      return results;
+    }));
+    for (const id of siteIds) jobs.push(this.indexers.run(id, async () => {
+      let priority = 25;
+      const results = await this.prowlarr.search(item, async () => {
+        check();
+        const sites = await this.#approvedSites();
+        check();
+        const site = sites.find(x => x.id === id && x.identity === identities?.[id]);
+        if (!site) throw new Error("No indexers are switched on in Settings");
+        priority = site.priority ?? 25;
+        return [id];
+      }, allowed);
+      return results.map(r => ({ ...r, priority }));
+    }));
+    if (!jobs.length) throw new Error("No indexers are switched on in Settings");
+    const answers = await Promise.allSettled(jobs);
+    const found = answers.flatMap(a => a.status === "fulfilled" ? a.value : []);
+    const failure = answers.find(a => a.status === "rejected");
+    if (failure && answers.every(a => a.status === "rejected")) throw failure.reason;
     item = this.store.item(item.id); // it may have been changed or removed meanwhile
     this.store.updateItem(item.id, { lastSearch: Date.now() });
     const current = this.store.settings();
-    const wanted = found.filter(r => current.siteIds.includes(r.siteId) && approved?.[r.siteId] === current.identities?.[r.siteId]);
-    return this.#saveJudged(item, wanted);
+    const enabled = this.store.direct().filter(d => d.enabled && direct.some(old => old.version === d.version));
+    const unique = new Map<string, Release>();
+    for (const r of found) {
+      if (r.siteId < 0 ? !enabled.some(d => d.id === r.siteId) :
+          !current.siteIds.includes(r.siteId) || identities?.[r.siteId] !== current.identities?.[r.siteId]) continue;
+      const key = JSON.stringify([r.protocol ?? "torrent", r.title.toLowerCase(), r.size]);
+      const old = unique.get(key);
+      if (!old || (r.priority ?? 25) < (old.priority ?? 25) ||
+          (r.priority === old.priority && (r.seeders ?? 0) > (old.seeders ?? 0))) unique.set(key, r);
+    }
+    return this.#saveJudged(item, [...unique.values()]);
   }
 
   #saveJudged(item: Item, releases: Release[]): StoredRelease[] {
@@ -294,13 +329,23 @@ export class App {
     return this.#oneAtATime(() => this.#grab(this.store.release(releaseId)));
   }
 
+  unavailable(r: Omit<Release, "url">) {
+    if (r.protocol === "usenet") return "Set up a Usenet client in Settings";
+    const { apiKey, username, password } = this.cfg.qbit;
+    return apiKey || (password && (username || this.cfg.client === "Deluge")) ? null : "Set up a torrent client in Settings";
+  }
+
   /** `allowed` is only given when the app chose the release itself. */
   async #grab(release: StoredRelease, allowed?: () => boolean): Promise<void> {
     if (this.cfg.locked) throw new Locked();
+    const problem = this.unavailable(release);
+    if (problem) throw new Error(problem);
     const item = this.store.item(release.itemId);
     checkStillNeeded(item);
     if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
-    if (!(await this.#approvedSites()).includes(release.siteId)) throw new Error("That site is switched off in Settings");
+    const direct = this.store.direct().find(d => d.id === release.siteId);
+    if (direct) this.checkDirect(direct);
+    else if (!(await this.#approvedSites()).some(s => s.id === release.siteId)) throw new Error("That indexer is switched off in Settings");
 
     this.store.release(release.id); // A settings change may have invalidated the result while checking Prowlarr.
     checkStillNeeded(this.store.item(item.id));
@@ -309,7 +354,16 @@ export class App {
     this.store.updateItem(item.id, { status: "downloading", note: null });
     let hash: string;
     try {
-      const torrent = await this.prowlarr.fetchTorrent(release.url);
+      const check = () => {
+        this.#stillClaimed(item.id);
+        if (direct) this.checkDirect(direct);
+        this.store.release(release.id);
+        if ((allowed && !allowed()) || (!direct && !this.store.settings().siteIds.includes(release.siteId))) throw new Error("Searching was switched off");
+      };
+      const torrent = await this.indexers.run(release.siteId, () => {
+        check();
+        return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url);
+      });
       hash = "file" in torrent ? infoHash(torrent.file) : magnetHash(torrent.magnet);
       const { category, remote } = folders(this.cfg, item.kind);
       const there = await this.#torrent(item.kind, hash);
@@ -320,11 +374,6 @@ export class App {
       }
       this.#stillClaimed(item.id);
       if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
-      const check = () => {
-        this.#stillClaimed(item.id);
-        this.store.release(release.id);
-        if ((allowed && !allowed()) || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
-      };
       check();
       if (!there) await this.downloader.add(torrent, category, remote, check);
       this.#stillClaimed(item.id);
@@ -356,7 +405,7 @@ export class App {
 
       const releases = await this.#search(item, allowed);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored").map((d) => d.name));
-      const matches = clearMatches(releases);
+      const matches = clearMatches(releases).filter(r => !this.unavailable(r));
       for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {
         if (!allowed()) return false;
         try {
@@ -376,7 +425,7 @@ export class App {
   /** At most one automatic search per call, and one a day for each book. */
   async autoSearch(now = Date.now()): Promise<void> {
     const { autoSearch, siteIds } = this.store.settings();
-    if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || !siteIds.length || now < this.#searchAfter) return;
+    if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || (!siteIds.length && !this.store.direct().some(d => d.enabled)) || now < this.#searchAfter) return;
     const next = this.store
       .items("wanted")
       .filter((i) => (i.lastSearch ?? 0) < now - DAY)

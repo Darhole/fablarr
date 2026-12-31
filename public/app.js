@@ -1,5 +1,6 @@
 import { connections } from "./connections.js";
-import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, kindSwitch, cover, openDialog, closeDialog } from "./ui.js";
+import { directIndexers } from "./indexers.js";
+import { $, notice, h, button, api, toast, refresh, state, icon, line, rows, kindName, kindSwitch, cover, openDialog, closeDialog } from "./ui.js";
 import { library } from "./library.js";
 import { add, historyList, wantedRow } from "./books.js";
 import { assign } from "./choose.js";
@@ -162,8 +163,8 @@ function settings() {
   let boxes;
   api("GET", "/sites").then(list => {
     boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.enabled && s.siteIds.includes(x.id) && s.identities?.[x.id] === x.identity }) }));
-    sites.replaceChildren(...boxes.map(x => h("label", { class: "check" }, x.input, x.name + (x.enabled ? "" : " (off in Prowlarr)"))));
-    if (!boxes.length) sites.append(line("No sites in Prowlarr yet"));
+    sites.replaceChildren(...boxes.map(x => h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent", x.enabled ? "" : " (off in Prowlarr)", state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
+    if (!boxes.length) sites.append(line("No indexers in Prowlarr yet"));
   }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
   const requests = h("div", {}, line("Loading…"));
   let askSettings;
@@ -180,7 +181,7 @@ function settings() {
   }).catch(e => requests.replaceChildren(h("p", { class: "warn" }, e.message)));
   return [heading("Settings"), h("div", { class: "preferences" },
     connections(),
-    h("section", {}, h("h2", {}, "Sites to search"), line("Fablarr only searches the sites you select."), sites),
+    h("section", {}, h("h2", {}, "Indexers"), line("Fablarr only searches the indexers you select."), h("h3", {}, "Prowlarr"), sites, directIndexers()),
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
       line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then the most seeders.")),

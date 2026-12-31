@@ -1,3 +1,4 @@
+import { address } from "./http.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { folders, layout, type Layout } from "./media.ts";
 import path from "node:path";
@@ -17,12 +18,6 @@ type Values = Record<string, string>;
 const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR" && name !== "QBIT_CLIENT";
 
 const fingerprint = (url: string) => createHash("sha256").update(url).digest("hex");
-
-function address(value: string) {
-  if (!/^https?:\/\//i.test(value) || !URL.canParse(value) || /[?#@\\\s]/.test(value))
-    throw new Error("Use an http:// or https:// address without a login, query or fragment");
-  return new URL(value).href.replace(/\/+$/, "");
-}
 
 /** Keep credentials with the address they were supplied for, even across changes to Compose. */
 export class Connections {
