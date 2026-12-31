@@ -253,18 +253,15 @@ export class App {
       ready();
       return results;
     }));
-    // Searches that start together share one look at Prowlarr's list. Later ones look again.
-    let approved: Promise<Site[]> | undefined, looked = 0;
+    // First searches start together and share one look at Prowlarr's list. Every later one looks again.
+    let shared: Promise<Site[]> | undefined;
     const identities = new Map<number, string>();
     for (const id of siteIds) jobs.push(this.indexers.run(id, async warn => {
-      let source: Site | undefined;
+      let source: Site | undefined, first = true;
       const results = await this.prowlarr.search(item, async () => {
         check();
-        if (!approved || Date.now() - looked > 1000) {
-          approved = this.#approvedSites();
-          looked = Date.now();
-        }
-        const sites = await approved;
+        const sites = await (first ? (shared ??= this.#approvedSites()) : this.#approvedSites());
+        first = false;
         check();
         const saved = this.store.settings();
         source = sites.find(x => x.id === id && saved.siteIds.includes(id) && x.identity === saved.identities?.[id]);

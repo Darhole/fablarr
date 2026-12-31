@@ -357,12 +357,12 @@ test("a Prowlarr redirect within its own address checks permission again", async
   assert.deepEqual(await p.fetchTorrent(url + "/first"), { file: Buffer.from("file") });
 });
 
-test("legacy IDs bind once and share one Prowlarr list across the search", async () => {
+test("legacy IDs bind once, and first searches share one Prowlarr list", async () => {
   const { app, prowlarr, settings } = await setup();
   settings({ siteIds: [1, 2, 99], identities: undefined, autoSearch: true });
   const item = app.add("ebook", book("Low Tide"));
   await app.search(item.id);
-  assert.equal(prowlarr.requests.filter(p => p === "/api/v1/indexer").length, 1);
+  assert.equal(prowlarr.requests.filter(p => p === "/api/v1/indexer").length, 2); // one shared, and one for the indexer that needed a second try
   assert.deepEqual(app.store.settings().siteIds, [1, 2]);
   assert.ok(app.store.settings().autoSearch && app.store.settings().identities?.[2]);
   app.prowlarr.sites = async () => [];

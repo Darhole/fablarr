@@ -149,13 +149,11 @@ test("clearing one source leaves the other source's choices intact", async () =>
   assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [1]);
 });
 
-test("a second try looks at Prowlarr's list again", async (t) => {
+test("a second try looks at Prowlarr's list again", async () => {
   let asked = 0, on = true;
   const { app } = await setup(() => {
     asked++;
-    on = false; // switched off in Prowlarr during the first try, which took a while
-    const later = Date.now() + 5000;
-    t.mock.method(Date, "now", () => later);
+    on = false; // switched off in Prowlarr during the first try
     return [];
   });
   const sites = await app.prowlarr.sites();
