@@ -1,4 +1,5 @@
 // Talks to Prowlarr only. Nothing here knows or contacts any particular site.
+import { createHash } from "node:crypto";
 import { Locked, type Config } from "./config.ts";
 import { readBody, readJson } from "./http.ts";
 import type { Item, Kind, Release } from "./types.ts";
@@ -9,6 +10,13 @@ export interface Site {
   id: number;
   name: string;
   enabled: boolean;
+  identity: string;
+}
+
+/** A number can be reused after an indexer is replaced. Never expose its connection fields. */
+export function siteIdentity(i: any): string {
+  const urls = (i.fields ?? []).filter((f: any) => /^(baseUrl|apiPath|url)$/i.test(f.name)).map((f: any) => f.value);
+  return createHash("sha256").update(JSON.stringify([i.name, i.implementation, i.definitionName, i.configContract, urls])).digest("hex");
 }
 
 export class Prowlarr {
@@ -48,14 +56,14 @@ export class Prowlarr {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
     return list
       .filter((i) => i.protocol === "torrent")
-      .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable) }));
+      .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable), identity: siteIdentity(i) }));
   }
 
   /**
    * Searches only the sites that are switched on. With none, it refuses: Prowlarr reads an empty list as "all sites".
    * If nothing turns up it tries once more, as long as that's still `allowed`.
    */
-  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[], allowed = () => true): Promise<Release[]> {
+  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[] | Promise<number[]>, allowed = () => true): Promise<Release[]> {
     if (this.#locked) throw new Locked();
     const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
     const title = plain(item.title.split(":")[0]!);
@@ -64,8 +72,8 @@ export class Prowlarr {
     return found;
   }
 
-  async #query(query: string, kind: Kind, sites: () => number[]): Promise<Release[]> {
-    const siteIds = sites(); // read each time, as one may just have been switched off
+  async #query(query: string, kind: Kind, sites: () => number[] | Promise<number[]>): Promise<Release[]> {
+    const siteIds = await sites(); // read each time, as one may just have been switched off
     if (!siteIds.length) throw new Error("No sites are switched on in Settings");
     const q = new URLSearchParams({ query, type: "search", limit: "100" });
     q.append("categories", String(CATEGORY_ID[kind]));

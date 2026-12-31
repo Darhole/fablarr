@@ -95,3 +95,68 @@ test("changing client requires a fresh login and redirects never receive it", as
     await assert.rejects(client({ ...app.cfg, client: type }).test(), /reach/);
   assert.equal(seen, false);
 });
+
+test("client login and session retries respect a revoked permission", async () => {
+  for (const type of ["Transmission", "Deluge", "qBittorrent"]) {
+    let allowed = true, count = 0;
+    const url = await serve((_req, res) => {
+      count++;
+      allowed = false;
+      if (type === "Transmission") return void res.writeHead(409, { "X-Transmission-Session-Id": "new" }).end();
+      res.setHeader("Set-Cookie", "session=test");
+      res.end(type === "Deluge" ? '{"result":true}' : "Ok.");
+    });
+    const c = client(testConfig({ client: type, qbit: { url, username: "u", password: "p", apiKey: "" } }));
+    await assert.rejects(c.add({ file }, category, dir, () => { if (!allowed) throw new Error("revoked"); }), /revoked/);
+    assert.equal(count, 1);
+  }
+});
+
+test("Transmission refuses a job labelled as both formats", async () => {
+  const url = await serve((_req, res) => res.end(JSON.stringify({ result: "success", arguments: {
+    torrents: [{ labels: ["Audiobooks", "Ebooks"], hashString: hash }] } })));
+  const cfg = testConfig({ client: "Transmission" });
+  cfg.qbit.url = url;
+  await assert.rejects(client(cfg).list("Audiobooks"), /both book labels/);
+});
+
+test("Deluge renews an expired session and shares a single inventory", async () => {
+  let calls = 0, logins = 0;
+  const url = await serve(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (JSON.parse(body).method === "auth.login") {
+      res.setHeader("Set-Cookie", "id=" + ++logins);
+      return void res.end('{"result":true}');
+    }
+    res.end(++calls === 1 ? '{"error":{"code":1}}' : '{"result":{}}');
+  });
+  const app = new App(testConfig());
+  await app.saveConnection("qbit", { QBIT_CLIENT: "Deluge", QBIT_PASSWORD: "dummy", QBIT_URL: url });
+  await app.checkDownloads();
+  assert.equal(app.problems.qbittorrent, null);
+  assert.deepEqual([calls, logins], [2, 2]);
+  await app.checkDownloads();
+  assert.equal(calls, 3);
+});
+
+test("rTorrent accepts namespaced sizes and rejects incomplete rows", async () => {
+  let tag = "ex:i8";
+  const url = await serve(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const rows = body.includes("d.multicall2") ? [[hash, "Set", dir + "/Set", category, 42, 42, 1, 0]]
+      : [["Disc 1/A.m4b", 40, 1], ["Disc 2/B.m4b", 2, 0]];
+    const xml = rows.map(r => "<array><data>" + r.map(v => typeof v === "number"
+      ? `<${tag}>${v}</${tag}>` : `<string>${v}</string>`).join("") + "</data></array>").join("");
+    res.end("<methodResponse><array><data>" + xml + "</data></array></methodResponse>");
+  });
+  const cfg = testConfig({ client: "rTorrent" });
+  cfg.qbit.url = url;
+  const c = client(cfg);
+  assert.equal((await c.list(category))[0]?.savePath, dir + "/Set");
+  assert.deepEqual((await c.files(hash)).map(f => [f.name, f.size, f.wanted]), [["Disc 1/A.m4b", 40, true], ["Disc 2/B.m4b", 2, false]]);
+  tag = "unknown";
+  await assert.rejects(c.files(hash), /dialect/);
+  await assert.rejects(c.list(category), /dialect/);
+});

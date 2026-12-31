@@ -11,7 +11,7 @@ function parse(xml: string) {
     throw new Error("rTorrent refused the request. Check the XML-RPC address and permissions");
   const stack: any[][] = [[]];
   let values = 0;
-  for (const m of xml.matchAll(/<array>|<\/array>|<(string|int|i4|i8|boolean|double)>([^<]*)<\/\1>|<string\s*\/>/g)) {
+  for (const m of xml.matchAll(/<array>|<\/array>|<(string|int|i4|i8|ex:i8|boolean|double)>([^<]*)<\/\1>|<string\s*\/>/g)) {
     if (++values > 250_000) throw new Error("Too many rTorrent results");
     if (m[0] === "<array>") {
       if (stack.length > 3) throw new Error("Unexpected rTorrent response");
@@ -45,22 +45,33 @@ export class RTorrent implements Client {
   async missingCategories() { return []; }
 
   async list(category: string) {
+    return (await this.inventory())(category);
+  }
+
+  async inventory() {
     const rows: any[][] = await this.#call("d.multicall2", "", "main", "d.hash=", "d.name=", "d.directory=",
       "d.custom1=", "d.completed_bytes=", "d.size_bytes=", "d.complete=", "d.hashing=");
-    return rows.filter(r => r[3] === category).map(([hash, name, dir, , done, size, complete, hashing]) =>
+    if (!Array.isArray(rows) || rows.some(r => !Array.isArray(r) || r.length !== 8 ||
+      r.slice(0, 4).some(v => typeof v !== "string") || !r.slice(4).every(Number.isSafeInteger)))
+      throw new Error("Unexpected rTorrent job details. Check the XML-RPC dialect");
+    return (category: string) => rows.filter(r => r[3] === category).map(([hash, name, dir, , done, size, complete, hashing]) =>
       torrent(hash, name, dir, size ? done / size : 0, !!complete && !hashing, false));
   }
 
   async files(hash: string) {
     const rows: any[][] = await this.#call("f.multicall", hash.toUpperCase(), "", "f.path=", "f.size_bytes=", "f.priority=");
+    if (!Array.isArray(rows) || rows.some(r => !Array.isArray(r) || r.length !== 3 ||
+      typeof r[0] !== "string" || !Number.isSafeInteger(r[1]) || !Number.isSafeInteger(r[2])))
+      throw new Error("Unexpected rTorrent file details. Check the XML-RPC dialect");
     return rows.map(([name, size, priority]) => ({ name, size, wanted: priority > 0 }));
   }
 
-  async add(data: Parameters<Client["add"]>[0], category: string, dir: string) {
+  async add(data: Parameters<Client["add"]>[0], category: string, dir: string, check?: () => void) {
     if (this.#locked) throw new Locked();
     // rTorrent interprets the last arguments as commands. Only allow simple literal values.
     if (!/^\/[\w./-]+$/.test(dir) || !/^[\w.-]+$/.test(category))
       throw new Error("Use simple rTorrent paths and labels without spaces or punctuation");
+    check?.();
     const file = "file" in data;
     await this.#call(file ? "load.raw_start" : "load.start", "", file ? data.file : data.magnet,
       "d.directory.set=" + dir, "d.custom1.set=" + category);

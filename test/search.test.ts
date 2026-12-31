@@ -241,7 +241,7 @@ test("a torrent imported before this app can't become another book", async () =>
   await app.checkDownloads();
   // A new record, as if the app had only just been installed.
   const later = new App({ ...cfg, dataDir: tempDir() });
-  later.store.saveSettings({ autoSearch: false, siteIds: [1], ignoreWords: [] });
+  later.store.saveSettings(app.store.settings());
   await later.checkDownloads();
   const high = later.add("audiobook", book("High Tide"));
   assert.equal(await later.searchAndGrab(high.id), false);
@@ -291,4 +291,22 @@ test("a missing seeder count is unknown, not zero, and waits for a person", asyn
   assert.equal(await app.searchAndGrab(item.id), false);
   assert.deepEqual([app.store.releases(item.id).map((r) => r.seeders), qbit.torrents.length], [[null, 0], 0]);
   assert.match(app.store.item(item.id).note!, /your choice/);
+});
+
+test("reused indexer numbers cannot search or fetch a saved result", async () => {
+  for (const grab of [true, false]) {
+    const { app, prowlarr, settings } = await setup(() => RESULTS);
+    settings({ autoSearch: true });
+    const item = app.add("audiobook", harbor);
+    const [release] = await app.search(item.id);
+    const calls = prowlarr.searches.length;
+    app.prowlarr.sites = async () => [{ id: 1, name: "Replacement", enabled: true, identity: "different" }];
+    if (grab) await assert.rejects(app.grab(release!.id), /indexer changed/);
+    else await app.autoSearch(Date.now() + 2 * 86400000);
+    assert.equal(prowlarr.searches.length, calls);
+    assert.ok(!prowlarr.requests.includes("/1/download"));
+    assert.deepEqual(app.store.settings().siteIds, []);
+    assert.equal(app.store.settings().autoSearch, false);
+    assert.deepEqual(app.store.releases(item.id), []);
+  }
 });

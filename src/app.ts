@@ -48,6 +48,7 @@ export class App {
   readonly problems: { qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
+  #unmatched = new Map<string, { signature: string; until: number; revision: number }>();
   /** When to look up a book's details again after it failed. */
   #detailsAfter = new Map<number, number>();
   #seriesAfter = new Map<string, number>();
@@ -192,6 +193,18 @@ export class App {
 
   // Searching
 
+  async #approvedSites() {
+    if (!this.store.settings().siteIds.length) return [];
+    const current = await this.prowlarr.sites();
+    const { siteIds, identities } = this.store.settings();
+    if (siteIds.some(id => !current.some(site => site.id === id && site.enabled && site.identity === identities?.[id]))) {
+      this.store.saveSettings({ ...this.store.settings(), siteIds: [], identities: {}, autoSearch: false });
+      this.problems.prowlarr = "An indexer changed. Reload Settings and select sites again";
+      throw new Error(this.problems.prowlarr);
+    }
+    return siteIds;
+  }
+
   search(itemId: number): Promise<StoredRelease[]> {
     return this.#oneAtATime(() => this.#search(this.store.item(itemId)));
   }
@@ -199,14 +212,20 @@ export class App {
   async #search(item: Item, allowed?: () => boolean): Promise<StoredRelease[]> {
     if (this.cfg.locked) throw new Locked();
     const sites = () => this.store.settings().siteIds;
-    const found = await this.prowlarr.search(item, sites, allowed).catch((e) => {
+    const approved = this.store.settings().identities;
+    const found = await this.prowlarr.search(item, async () => {
+      const ids = await this.#approvedSites();
+      if (allowed && !allowed()) throw new Error("Searching was switched off");
+      return ids;
+    }, allowed).catch((e) => {
       if (sites().length) this.problems.prowlarr = message(e);
       throw e;
     });
     this.problems.prowlarr = null;
     item = this.store.item(item.id); // it may have been changed or removed meanwhile
     this.store.updateItem(item.id, { lastSearch: Date.now() });
-    const wanted = found.filter((r) => sites().includes(r.siteId));
+    const current = this.store.settings();
+    const wanted = found.filter(r => current.siteIds.includes(r.siteId) && approved?.[r.siteId] === current.identities?.[r.siteId]);
     return this.#saveJudged(item, wanted);
   }
 
@@ -274,8 +293,11 @@ export class App {
     const item = this.store.item(release.itemId);
     checkStillNeeded(item);
     if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
-    if (!this.store.settings().siteIds.includes(release.siteId)) throw new Error("That site is switched off in Settings");
+    if (!(await this.#approvedSites()).includes(release.siteId)) throw new Error("That site is switched off in Settings");
 
+    this.store.release(release.id); // A settings change may have invalidated the result while checking Prowlarr.
+    checkStillNeeded(this.store.item(item.id));
+    if (allowed && !allowed()) throw new Error("Searching was switched off");
     // Claimed first, so the book can't be changed while the torrent is on its way.
     this.store.updateItem(item.id, { status: "downloading", note: null });
     let hash: string;
@@ -291,8 +313,13 @@ export class App {
       }
       this.#stillClaimed(item.id);
       if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
-      if ((allowed && !allowed()) || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
-      if (!there) await this.downloader.add(torrent, category, remote);
+      const check = () => {
+        this.#stillClaimed(item.id);
+        this.store.release(release.id);
+        if ((allowed && !allowed()) || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
+      };
+      check();
+      if (!there) await this.downloader.add(torrent, category, remote, check);
       this.#stillClaimed(item.id);
     } catch (e) {
       if (this.store.itemIfThere(item.id)?.status === "downloading") this.store.updateItem(item.id, { status: item.status, note: item.note });
@@ -370,8 +397,11 @@ export class App {
     if (this.connections.layoutProblem) return;
     return this.#oneAtATime(async () => {
       try {
+        for (const [hash, entry] of this.#unmatched) if (entry.until <= Date.now()) this.#unmatched.delete(hash);
+        const inventory = await this.downloader.inventory?.();
         for (const kind of KINDS) {
-          const torrents = await this.downloader.list(folders(this.cfg, kind).category);
+          const category = folders(this.cfg, kind).category;
+          const torrents = inventory ? inventory(category) : await this.downloader.list(category);
           for (const t of torrents) await this.#follow(kind, t);
           const present = new Set(torrents.map((t) => t.hashV1));
           for (const d of this.store.downloads())
@@ -390,7 +420,11 @@ export class App {
   async #follow(kind: Kind, t: Torrent): Promise<void> {
     let d = this.store.download(t.hashV1);
     if (!d || d.status === "unmatched") {
-      // Added by hand in the client, or from before this app. Tried again each time, as the book may be added later.
+      // Added by hand in the client, or from before this app. Retry after library changes or five minutes.
+      const signature = JSON.stringify([kind, t.name, t.savePath, t.done]);
+      const previous = this.#unmatched.get(t.hashV1);
+      if (d && t.done && previous?.signature === signature && previous.until > Date.now()
+          && previous.revision === this.store.revision()) return;
       const files = t.done ? await this.downloader.files(t.hash) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg);
@@ -399,11 +433,15 @@ export class App {
         .items("wanted")
         .filter((i) => i.kind === kind && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
       const item = !old && fits.length === 1 ? fits[0]! : null;
+      const before = d;
       d = {
         hash: t.hashV1, kind, itemId: item?.id ?? null, name: t.name, progress: t.progress, note: null,
         status: old ? "imported" : item ? "downloading" : "unmatched",
       };
-      this.store.saveDownload(d);
+      if (!before || before.status !== d.status || before.kind !== kind || before.name !== t.name || before.progress !== t.progress)
+        this.store.saveDownload(d);
+      if (d.status === "unmatched" && t.done)
+        this.#unmatched.set(t.hashV1, { signature, until: Date.now() + 300_000, revision: this.store.revision() });
       if (item) this.store.updateItem(item.id, { status: "downloading", note: null });
     }
     if (missing(d) && d.itemId && this.#decides(d.itemId, d.hash)) {

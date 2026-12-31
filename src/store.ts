@@ -10,6 +10,7 @@ export interface Settings {
   autoSearch: boolean;
   /** Prowlarr sites this app may search. Starts empty. */
   siteIds: number[];
+  identities?: Record<number, string>;
   /** Words in release titles that mean nothing, such as "freeleech". */
   ignoreWords: string[];
 }
@@ -320,7 +321,7 @@ export class Store {
     const last = this.#db.prepare("SELECT value FROM settings WHERE key = 'prowlarrAddress'").get();
     if (last?.value === address) return;
     if (last) {
-      this.saveSettings({ ...this.settings(), siteIds: [], autoSearch: false });
+      this.saveSettings({ ...this.settings(), siteIds: [], identities: {}, autoSearch: false });
       this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
     }
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('prowlarrAddress', ?)").run(address);
@@ -345,6 +346,9 @@ export class Store {
     return { ...DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
   }
   saveSettings(s: Settings): void {
+    const previous = this.settings();
+    if (previous.siteIds.some(id => previous.identities?.[id] !== s.identities?.[id]))
+      this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));
   }
 

@@ -200,3 +200,16 @@ test("a box set found by searching asks which files", async () => {
   await app.assign(qbit.torrents[0]!.hash, item.id, ["T/01 - Dawn.mp3"]);
   assert.deepEqual(readdirSync(app.store.item(item.id).path!), ["01 - Dawn.mp3"]);
 });
+
+test("unchanged unmatched downloads skip repeated file reads until a book changes", async () => {
+  const { app, cfg, qbit } = await setup();
+  finish(addByHand(qbit, "c", "Low Tide by Mira West"), cfg.mediaDir, cfg.qbitMediaDir, ["Low Tide.m4b"]);
+  await app.checkDownloads();
+  const revision = app.store.revision();
+  await app.checkDownloads();
+  assert.equal(app.store.revision(), revision);
+  assert.equal(qbit.paths.filter(p => p.endsWith("/files")).length, 1);
+  const item = app.add("audiobook", book("Low Tide"));
+  await app.checkDownloads();
+  assert.equal(app.store.item(item.id).status, "have");
+});

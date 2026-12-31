@@ -2,11 +2,14 @@ import path from "node:path";
 import { Locked, type Config } from "./config.ts";
 import { readBody } from "./http.ts";
 import { folders, kinds } from "./media.ts";
-import { torrent } from "./download.ts";
+import { torrent, type Torrent } from "./download.ts";
 import { QBit } from "./qbit.ts";
 import { RTorrent } from "./rtorrent.ts";
 
-export type Client = Pick<QBit, "test" | "list" | "files" | "add" | "missingCategories">;
+export type Client = Pick<QBit, "test" | "list" | "files" | "add" | "missingCategories"> & {
+  // Clients that return all jobs can share one response across both book types.
+  inventory?: () => Promise<(category: string) => Torrent[]>;
+};
 
 export function client(cfg: Config): Client {
   const { client: type, locked } = cfg;
@@ -14,11 +17,12 @@ export function client(cfg: Config): Client {
   const { url, username, password } = cfg.qbit;
   const auth = "Basic " + Buffer.from(username + ":" + password).toString("base64");
   let cookie = "", session = "";
-  async function post(body: string, xml = false, retry = true): Promise<string> {
+  async function post(body: string, xml = false, retry = true, check?: () => void): Promise<string> {
     const headers: Record<string, string> = { "Content-Type": xml ? "text/xml" : "application/json" };
     if (type !== "Deluge") headers.Authorization = auth;
     if (session) headers["X-Transmission-Session-Id"] = session;
     if (cookie) headers.Cookie = cookie;
+    check?.();
     let res;
     try {
       res = await fetch(url, { method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(20_000) });
@@ -28,7 +32,7 @@ export function client(cfg: Config): Client {
     if (res.status === 409 && type === "Transmission" && retry) {
       session = res.headers.get("X-Transmission-Session-Id") ?? "";
       await res.body?.cancel();
-      return post(body, false, false);
+      return post(body, false, false, check);
     }
     if (!res.ok) {
       await res.body?.cancel();
@@ -44,9 +48,13 @@ export function client(cfg: Config): Client {
       if (!(await transmission("session-get", {})).version) throw new Error("Expected a Transmission version");
     },
     async missingCategories() { return []; },
-    async list(category) {
+    async list(category) { return (await this.inventory!())(category); },
+    async inventory() {
       const { torrents } = await transmission("torrent-get", { fields: ["hashString", "name", "labels", "downloadDir", "percentDone", "status", "error"] });
-      return torrents.filter((t: any) => Array.isArray(t.labels) && t.labels.includes(category))
+      const labels = kinds.map(k => folders(cfg, k).category);
+      if (torrents.some((t: any) => Array.isArray(t.labels) && labels.every(label => t.labels.includes(label))))
+        throw new Error("A Transmission job has both book labels. Remove one label before importing");
+      return category => torrents.filter((t: any) => Array.isArray(t.labels) && t.labels.includes(category))
         .map((t: any) => torrent(t.hashString, t.name, t.downloadDir, t.percentDone, ![1, 2].includes(t.status), t.error));
     },
     async files(hash) {
@@ -54,27 +62,29 @@ export function client(cfg: Config): Client {
       const t = torrents[0];
       return t.files.map((f: any, i: number) => ({ name: f.name, size: f.length, wanted: t.fileStats[i].wanted }));
     },
-    async add(data, category, dir) {
+    async add(data, category, dir, check) {
       if (locked) throw new Locked();
       const result = await transmission("torrent-add", { "download-dir": dir, labels: [category],
-        ...("file" in data ? { metainfo: data.file.toString("base64") } : { filename: data.magnet }) });
+        ...("file" in data ? { metainfo: data.file.toString("base64") } : { filename: data.magnet }) }, check);
       if (!result["torrent-added"]) throw new Error("Transmission didn't add it. Check for an existing copy");
     },
   };
 
-  async function transmission(method: string, args: object) {
-    const answer = JSON.parse(await post(JSON.stringify({ method, arguments: args })));
+  async function transmission(method: string, args: object, check?: () => void) {
+    const answer = JSON.parse(await post(JSON.stringify({ method, arguments: args }), false, true, check));
     if (answer.result !== "success") throw new Error("Transmission refused the request");
     return answer.arguments;
   }
 
   if (type !== "Deluge") throw new Error("Choose a download client");
-  async function deluge(method: string, params: unknown[] = []): Promise<any> {
+  async function deluge(method: string, params: unknown[] = [], check?: () => void, retry = true): Promise<any> {
     if (!cookie && method !== "auth.login" && !await deluge("auth.login", [password]))
       throw new Error("Deluge refused the password");
-    const answer = JSON.parse(await post(JSON.stringify({ method, params, id: 1 })));
+    const answer = JSON.parse(await post(JSON.stringify({ method, params, id: 1 }), false, false, check));
     if (answer.error) {
       cookie = "";
+      if (retry && method.startsWith("core.get_") && answer.error.code === 1)
+        return deluge(method, params, check, false);
       throw new Error("Check the Deluge password and Web UI daemon connection");
     }
     return answer.result;
@@ -84,21 +94,24 @@ export function client(cfg: Config): Client {
       if (!await deluge("web.connected")) throw new Error("Connect the Deluge Web UI to its daemon first");
     },
     async missingCategories() { return []; },
-    async list(category) {
-      const dir = kinds.map(k => folders(cfg, k)).find(f => f.category === category)!.remote;
+    async list(category) { return (await this.inventory!())(category); },
+    async inventory() {
       const rows = await deluge("core.get_torrents_status", [{}, ["name", "save_path", "progress", "state"]]);
-      return Object.entries(rows).filter(([, t]: any) => path.normalize(t.save_path).replace(/\/$/, "") === dir)
-        .map(([hash, t]: any) => torrent(hash, t.name, t.save_path, t.progress / 100, ["Seeding", "Paused", "Queued"].includes(t.state), t.state === "Error"));
+      return category => {
+        const dir = kinds.map(k => folders(cfg, k)).find(f => f.category === category)!.remote;
+        return Object.entries(rows).filter(([, t]: any) => path.normalize(t.save_path).replace(/\/$/, "") === dir)
+          .map(([hash, t]: any) => torrent(hash, t.name, t.save_path, t.progress / 100, ["Seeding", "Paused", "Queued"].includes(t.state), t.state === "Error"));
+      };
     },
     async files(hash) {
       const t = await deluge("core.get_torrent_status", [hash, ["files", "file_priorities"]]);
       return t.files.map((f: any) => ({ name: f.path, size: f.size, wanted: t.file_priorities[f.index] > 0 }));
     },
-    async add(data, _category, download_location) {
+    async add(data, _category, download_location, check) {
       if (locked) throw new Locked();
       const options = { download_location, move_completed: false, stop_at_ratio: false };
-      const id = "file" in data ? await deluge("core.add_torrent_file", ["book.torrent", data.file.toString("base64"), options])
-        : await deluge("core.add_torrent_magnet", [data.magnet, options]);
+      const id = "file" in data ? await deluge("core.add_torrent_file", ["book.torrent", data.file.toString("base64"), options], check)
+        : await deluge("core.add_torrent_magnet", [data.magnet, options], check);
       if (!id) throw new Error("Deluge didn't add the download");
     },
   };

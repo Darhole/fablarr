@@ -7,7 +7,7 @@ export const kinds: Kind[] = ["audiobook", "ebook"];
 export type Layout = Record<Kind, {
   library: string; downloads: string; remote: string; category: string; naming: string;
 }>;
-export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout" | "client">;
+export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
 
 export function folders(cfg: Folders, kind: Kind) {
   const name = CATEGORY[kind];

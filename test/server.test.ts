@@ -16,7 +16,9 @@ test("the web API is guarded and never shows links or secrets", async () => {
   const releases = await (await post(`/api/items/${item.id}/search`, {})).text();
   assert.match(releases, /Glass Harbor/);
   assert.doesNotMatch(releases, /download\?|"url"/);
-  assert.equal(await (await signedIn(`${url}/api/sites`)).text(), '[{"id":1,"name":"Example Books","enabled":true},{"id":2,"name":"Another Library","enabled":true}]');
+  const sites = await (await signedIn(`${url}/api/sites`)).json() as any[];
+  assert.deepEqual(sites.map(s => s.name), ["Example Books", "Another Library"]);
+  assert.doesNotMatch(JSON.stringify(sites), /SECRET|fields/);
   assert.doesNotMatch(await (await signedIn(`${url}/api/state`)).text(), /SECRET|test-key|"pw"/);
   assert.equal((await post("/api/scan", {}, { origin: "http://evil.example" })).status, 403);
   assert.equal((await signedIn(`${url}/api/people`, { headers: { origin: "http://evil.example" } })).status, 403);
@@ -121,8 +123,8 @@ test("site numbers have to be real, and split letters stay whole", async () => {
     const req = request({ port, method: "POST", path: "/api/settings", headers: { authorization: owner, "content-type": "application/json" } }, (res) => done(res.resume().statusCode));
     chunks.forEach((c, i) => setTimeout(() => (i === chunks.length - 1 ? req.end(c) : req.write(c)), i * 30));
   });
-  const body = Buffer.from(JSON.stringify({ sitesVersion: app.connections.sitesVersion, siteIds: [-2, 0, 3, "4", 1.5], ignoreWords: ["café"] }));
+  const body = Buffer.from(JSON.stringify({ sitesVersion: app.connections.sitesVersion, identities: app.store.settings().identities, siteIds: [-2, 0, 1, "4", 1.5], ignoreWords: ["café"] }));
   const middle = body.indexOf(0xc3) + 1; // between the two bytes of the é
   assert.equal(await save([body.subarray(0, middle), body.subarray(middle)]), 200);
-  assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[3], ["café"]]);
+  assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[1], ["café"]]);
 });

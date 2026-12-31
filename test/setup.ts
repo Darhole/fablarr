@@ -1,6 +1,7 @@
 // What most tests start from: an app with a pretend Prowlarr and qBittorrent, both closed when the tests end.
 import { createServer, type RequestListener } from "node:http";
 import { after } from "node:test";
+import { siteIdentity } from "../src/prowlarr.ts";
 import { App } from "../src/app.ts";
 import { NOTHING_KNOWN } from "../src/lookup.ts";
 import { createWebServer } from "../src/server.ts";
@@ -34,7 +35,7 @@ export async function setup(results: (q: string) => FakeRelease[] = (q) => [{ ti
   open.push(prowlarr, qbit);
   const cfg = testConfig({ prowlarr: { url: prowlarr.url, apiKey: "test-key" }, qbit: { url: qbit.url, apiKey: "", username: "u", password: "pw" } });
   const app = new App(cfg);
-  const settings = (o: Partial<Settings> = {}) => app.store.saveSettings({ autoSearch: false, siteIds: [1], ignoreWords: [], ...o });
+  const settings = (o: Partial<Settings> = {}) => app.store.saveSettings({ autoSearch: false, siteIds: [1], identities: { 1: siteIdentity({ name: "Example Books" }) }, ignoreWords: [], ...o });
   settings();
   return { app, cfg, prowlarr, qbit, settings };
 }

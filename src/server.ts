@@ -215,12 +215,23 @@ export function createWebServer(app: App): Server {
       return store.savePerson(str(data.id, 200), data.allowed === true, data.max === null ? null : whole(data.max, 0, 1000));
     if (route === "POST /settings" && data.sitesVersion !== app.connections.sitesVersion)
       throw new Error("Prowlarr may have changed. Reload Settings and check the sites");
-    if (route === "POST /settings")
+    if (route === "POST /settings") {
+      const ids: number[] = Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isSafeInteger(id) && (id as number) > 0) : [];
+      const identities: Record<number, string> = {};
+      const sites = ids.length ? await app.prowlarr.sites() : [];
+      if (data.sitesVersion !== app.connections.sitesVersion || revision !== app.password.revision) throw new Error("Reload Settings");
+      for (const id of ids) {
+        const site = sites.find(s => s.id === id && s.enabled);
+        if (!site || site.identity !== data.identities?.[id]) throw new Error("Indexers changed. Reload Settings");
+        identities[id] = site.identity;
+      }
+      app.problems.prowlarr = null;
       return store.saveSettings({
         autoSearch: data.autoSearch === true,
-        siteIds: Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isInteger(id) && (id as number) > 0) : [],
+        siteIds: ids, identities,
         ignoreWords: strings(data.ignoreWords ?? []),
       });
+    }
     if (route === "POST /ask-settings")
       return store.saveAskSettings({
         newPeople: data.newPeople === true, askFirst: data.askFirst === true,

@@ -161,7 +161,7 @@ function settings() {
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   let boxes;
   api("GET", "/sites").then(list => {
-    boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", checked: s.siteIds.includes(x.id) }) }));
+    boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.enabled && s.siteIds.includes(x.id) && s.identities?.[x.id] === x.identity }) }));
     sites.replaceChildren(...boxes.map(x => h("label", { class: "check" }, x.input, x.name + (x.enabled ? "" : " (off in Prowlarr)"))));
     if (!boxes.length) sites.append(line("No sites in Prowlarr yet"));
   }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
@@ -189,6 +189,7 @@ function settings() {
     h("section", {}, h("h2", {}, "Requests from other people"), requests),
     button("Save changes", async () => {
       await api("POST", "/settings", { sitesVersion, autoSearch: auto.checked,
+        identities: boxes ? Object.fromEntries(boxes.map(b => [b.id, b.identity])) : s.identities,
         siteIds: boxes ? boxes.filter(b => b.input.checked).map(b => b.id) : s.siteIds,
         ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
       if (askSettings) await api("POST", "/ask-settings", askSettings());

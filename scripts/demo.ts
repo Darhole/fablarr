@@ -29,7 +29,7 @@ const qbit = await fakeQbit({ onAdd: download });
 cfg.prowlarr.url = prowlarr.url;
 cfg.qbit.url = qbit.url;
 const app = new App(cfg);
-app.store.saveSettings({ ...app.store.settings(), siteIds: [1] });
+app.store.saveSettings({ ...app.store.settings(), siteIds: [1], identities: { 1: (await app.prowlarr.sites())[0]!.identity } });
 fillDemo(app);
 
 // Two finished downloads that need a person: a box set, and one that matches nothing.

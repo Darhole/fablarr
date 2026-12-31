@@ -34,11 +34,13 @@ export class QBit {
     }
   }
 
-  async #call(path: string, init: RequestInit = {}): Promise<Response> {
+  async #call(path: string, init: RequestInit = {}, check?: () => void): Promise<Response> {
     if (!this.#cfg.apiKey && !this.#cookie) await this.#login();
+    check?.();
     let res = await this.#send(path, init);
     if ((res.status === 401 || res.status === 403) && !this.#cfg.apiKey) {
       await this.#login();
+      check?.();
       res = await this.#send(path, init);
     }
     if (res.status === 401 || res.status === 403) throw new Error("qBittorrent refused the login");
@@ -88,7 +90,7 @@ export class QBit {
   }
 
   /** Adds a torrent that seeds without limit. */
-  async add(torrent: { file: Buffer } | { magnet: string }, category: string, savePath: string): Promise<void> {
+  async add(torrent: { file: Buffer } | { magnet: string }, category: string, savePath: string, check?: () => void): Promise<void> {
     if (this.#locked) throw new Locked();
     const form = new FormData();
     if ("file" in torrent) form.set("torrents", new Blob([new Uint8Array(torrent.file)]), "book.torrent");
@@ -99,7 +101,7 @@ export class QBit {
     form.set("ratioLimit", "-1");
     form.set("seedingTimeLimit", "-1");
     form.set("inactiveSeedingTimeLimit", "-1");
-    const res = await this.#call("/api/v2/torrents/add", { method: "POST", body: form });
+    const res = await this.#call("/api/v2/torrents/add", { method: "POST", body: form }, check);
     if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails.") throw new Error("qBittorrent didn't accept the torrent");
   }
 }

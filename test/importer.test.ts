@@ -228,9 +228,9 @@ test("custom media pairs map remote paths, keep hard links and scan all naming s
   }
 });
 
-test("old shared completion paths work, but a mismatched file stops the whole import", () => {
-  const { cfg, files, src } = setup(["book.m4b", "cover.jpg"], "Completed");
-  const save = "/host/media/Downloads/Completed";
+test("a mismatched file stops the whole import", () => {
+  const { cfg, files, src } = setup(["book.m4b", "cover.jpg"]);
+  const save = SAVE;
   const wrong = files.map(f => ({ ...f }));
   wrong[1]!.size++;
   assert.throws(() => linkBook(item, save, wrong, cfg), /file size/);

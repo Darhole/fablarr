@@ -221,10 +221,7 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
 
 /** Finds a download's file on this app's side, from the path the client gives. */
 function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number): string {
-  // Older qBittorrent setups allowed a shared completion folder under Downloads.
-  const { downloads: root, remote } = !cfg.layout && (!cfg.client || cfg.client === "qBittorrent")
-    ? { downloads: path.join(cfg.mediaDir, "Downloads"), remote: path.join(cfg.qbitMediaDir, "Downloads") }
-    : folders(cfg, kind);
+  const { downloads: root, remote } = folders(cfg, kind);
   const rel = path.relative(remote, path.join(savePath, name));
   if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
     throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
