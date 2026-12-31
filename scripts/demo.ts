@@ -2,6 +2,7 @@
 // Book lookups are real. Search results and downloads are made up.
 import { App } from "../src/app.ts";
 import { createWebServer } from "../src/server.ts";
+import { fillDemo } from "./demo-library.ts";
 import { fakeProwlarr, fakeQbit, finish, testConfig, type FakeTorrent } from "../test/fakes.ts";
 
 const cfg = testConfig({ audibleUrl: "https://api.audible.com", openLibraryUrl: "https://openlibrary.org" });
@@ -28,6 +29,17 @@ cfg.prowlarr.url = prowlarr.url;
 cfg.qbit.url = qbit.url;
 const app = new App(cfg);
 app.store.saveSettings({ ...app.store.settings(), siteIds: [1] });
+fillDemo(app);
+
+// Two finished downloads that need a person: a box set, and one that matches nothing.
+const finished = (hash: string, name: string, files: string[]) => {
+  const t: FakeTorrent = { hash: hash.repeat(40), name, category: "Audiobooks", save_path: `${cfg.qbitMediaDir}/Downloads/Audiobooks`, progress: 0, state: "downloading", files: [] };
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, files);
+  t.files.forEach((f, i) => (f.size = 3e8 + i * 4e7));
+  qbit.torrents.push(t);
+};
+finished("a", "The Lantern Office Books 1-4 - Idris Vane [M4B]", ["Lantern", "Ink and Alibi", "The Clerk Who Wasn't", "Nine Quiet Rooms"].map((n, i) => `Lantern Office Set/${i + 1} - ${n}.m4b`));
+finished("b", "Unlabelled Recording 2019", ["Unlabelled Recording 2019/track 01.mp3", "Unlabelled Recording 2019/track 02.mp3"]);
 const port = Number(process.env.PORT ?? 8799);
 createWebServer(app).listen(port, "127.0.0.1", () => console.log(`Demo: http://127.0.0.1:${port}  (made-up files in ${cfg.mediaDir})`));
 setInterval(() => void app.checkDownloads(), 2000);

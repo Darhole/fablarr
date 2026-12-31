@@ -12,6 +12,11 @@ export interface Book {
   year: number | null;
   cover: string | null;
   sourceId: string;
+  genres: string[];
+  description: string | null;
+  runtimeMin: number | null;
+  publisher: string | null;
+  language: string | null;
 }
 
 export type ItemStatus = "wanted" | "downloading" | "attention" | "have";
@@ -26,6 +31,9 @@ export interface Item extends Book {
   note: string | null;
   addedAt: number;
   lastSearch: number | null;
+  /** Of the files in the library. */
+  format: string | null;
+  size: number | null;
 }
 
 export type DownloadStatus = "downloading" | "imported" | "attention" | "unmatched" | "ignored";

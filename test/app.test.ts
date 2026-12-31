@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -8,14 +8,14 @@ import { loadConfig } from "../src/config.ts";
 import { Prowlarr } from "../src/prowlarr.ts";
 import { createWebServer } from "../src/server.ts";
 import type { Book } from "../src/types.ts";
-import { fakeProwlarr, fakeQbit, finish, listen, testConfig, type FakeRelease } from "./fakes.ts";
+import { fakeProwlarr, fakeQbit, finish, listen, noDetails, testConfig, type FakeRelease } from "./fakes.ts";
 
 const open: { close(): unknown }[] = [];
 after(() => open.forEach((s) => s.close()));
 
 const harbor: Book = {
   title: "The Glass Harbor", subtitle: null, authors: ["Mira J. Holloway"], narrators: ["Tom Reyes"], series: "Tidewater", seriesNo: "2",
-  seriesId: null, year: 2019, cover: null, sourceId: "test:1",
+  seriesId: null, year: 2019, cover: null, sourceId: "test:1", ...noDetails,
 };
 const RESULTS: FakeRelease[] = [
   { title: "The Glass Harbor by Mira J. Holloway [ENG / M4B]", seeders: 40, file: "few.m4b" },
@@ -192,6 +192,61 @@ test("the web API is guarded and never shows links or secrets", async () => {
   app.cfg.password = "letmein";
   assert.equal((await fetch(url)).status, 401);
   assert.equal((await fetch(url, { headers: { authorization: `Basic ${btoa("x:letmein")}` } })).status, 200);
+});
+
+const guided = (title: string, verdict: "match" | "unsure" | "no", seeders: number) => ({ title, verdict, seeders, format: "m4b", reasons: [], site: "x", siteId: 1, size: 1, url: "http://hidden.invalid/" });
+
+test("choosing an edition or fixing details judges saved results again", async () => {
+  const { app } = await setup();
+  const item = app.add("audiobook", harbor);
+  const a = "The Glass Harbor by Mira J. Holloway";
+  app.store.setReleases(item.id, [guided(`${a} (Tom Reyes) M4B`, "match", 5), guided(`${a} M4B`, "match", 90), guided("Something else", "no", 900)]);
+  assert.equal(app.store.choices().get(item.id), 2);
+  app.setEdition(item.id, { ...harbor, narrators: ["Tom Reyes"], runtimeMin: 600 });
+  assert.equal(app.store.item(item.id).wantNarrator, "Tom Reyes");
+  assert.deepEqual(app.store.releases(item.id).map((r) => [r.seeders, r.verdict]), [[5, "match"], [90, "unsure"], [900, "no"]]);
+  assert.throws(() => app.setEdition(item.id, { ...harbor, title: "Low Tide" }), /different book/);
+  app.setDetails(item.id, { title: "The Glass Harbour", authors: ["Mira J. Holloway"], series: "Tidewater", seriesNo: "3" });
+  assert.ok(app.store.releases(item.id).every((r) => r.verdict === "no"));
+  const other = app.add("audiobook", { ...harbor, title: "Low Tide" });
+  assert.throws(() => app.setDetails(other.id, { title: "The Glass Harbour", authors: ["Mira J. Holloway"], series: null, seriesNo: null }), /already on the list/);
+  app.store.updateItem(item.id, { status: "have" });
+  assert.throws(() => app.setNarrator(item.id, null), /can't be changed/);
+});
+
+test("one box set can fill several wanted books", async () => {
+  const { app, cfg, qbit } = await setup();
+  const one = app.add("audiobook", harbor);
+  const two = app.add("audiobook", { ...harbor, title: "Low Tide", seriesNo: "3" });
+  const t = { hash: "d".repeat(40), name: "Tidewater box set", category: "Audiobooks", save_path: "/host/media/Downloads/Audiobooks", progress: 0, state: "downloading", files: [] };
+  qbit.torrents.push(t);
+  await app.checkDownloads();
+  await assert.rejects(app.assign(t.hash, one.id, ["Set/2.m4b"]), /Wait until/);
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["Set/2.m4b", "Set/3.m4b", "Set/cover.jpg"]);
+  await app.checkDownloads();
+  const { groups } = await app.contents(t.hash);
+  assert.deepEqual(groups.map((g) => [g.name, g.files]), [["2.m4b", ["Set/2.m4b"]], ["3.m4b", ["Set/3.m4b"]]]);
+  await app.assign(t.hash, one.id, ["Set/2.m4b"]);
+  await app.assign(t.hash, two.id, ["Set/3.m4b"]);
+  assert.deepEqual([one, two].map((i) => [app.store.item(i.id).status, app.store.item(i.id).format, readdirSync(app.store.item(i.id).path!)]), [["have", "m4b", ["2.m4b"]], ["have", "m4b", ["3.m4b"]]]);
+  assert.deepEqual(app.store.history(one.id).map((h) => h.text), ["The Glass Harbor is in the library", "Added The Glass Harbor (audiobook) to the wanted list"]);
+});
+
+test("the page API gives details, choices and only its own files", async () => {
+  const { app } = await setup();
+  const item = app.add("audiobook", { ...harbor, description: "A long story" });
+  app.store.setReleases(item.id, [guided("The Glass Harbor by Mira Holloway MP3", "unsure", 5)]);
+  const server = createWebServer(app);
+  const url = await listen(server);
+  open.push(server);
+  const get = async (p: string) => (await fetch(url + p)).json() as any;
+  const [listed] = (await get("/api/state")).items;
+  assert.deepEqual([listed.choices, "description" in listed], [1, false]);
+  const full = await get(`/api/items/${item.id}`);
+  assert.deepEqual([full.description, full.history.length], ["A long story", 1]);
+  assert.doesNotMatch(JSON.stringify(await get(`/api/items/${item.id}/releases`)), /hidden|"url"/);
+  assert.equal((await fetch(`${url}/app.js`)).headers.get("content-type"), "text/javascript; charset=utf-8");
+  for (const p of ["/package.json", "/..%2fsrc/main.ts", "/index.html", "/nothing.js"]) assert.equal((await fetch(url + p)).status, 404, p);
 });
 
 test("scanning lists what's already in the library", async () => {

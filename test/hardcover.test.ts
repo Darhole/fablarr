@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import { Hardcover } from "../src/hardcover.ts";
 import { merge } from "../src/lookup.ts";
 import type { Book } from "../src/types.ts";
-import { listen } from "./fakes.ts";
+import { listen, noDetails } from "./fakes.ts";
 
 const by = (name: string, contribution: string | null = null) => ({ contribution, author: { name } });
 const doc = {
@@ -45,7 +45,7 @@ test("explains a refused key and does nothing without one", async () => {
 });
 
 test("fills in missing series and keeps one name for each", () => {
-  const b = (title: string, o: Partial<Book> = {}): Book => ({ title, subtitle: null, authors: ["Mira Holloway"], narrators: [], series: null, seriesNo: null, seriesId: null, year: null, cover: null, sourceId: "x", ...o });
+  const b = (title: string, o: Partial<Book> = {}): Book => ({ title, subtitle: null, authors: ["Mira Holloway"], narrators: [], series: null, seriesNo: null, seriesId: null, year: null, cover: null, sourceId: "x", ...noDetails, ...o });
   const hc = (n: string) => ({ series: "Tidewater Saga", seriesNo: n, seriesId: "hardcover:42" });
   const merged = merge(
     [b("One", { narrators: ["Tom Reyes"], series: "Tidewater", seriesNo: "1", seriesId: "B000000042" }), b("Two", { narrators: ["Tom Reyes"] })],

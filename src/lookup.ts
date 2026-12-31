@@ -4,7 +4,7 @@ import { Hardcover } from "./hardcover.ts";
 import { norm } from "./match.ts";
 import type { Book } from "./types.ts";
 
-const GROUPS = "series,contributors,product_desc,product_attrs,media";
+const GROUPS = "series,contributors,product_desc,product_attrs,product_extended_attrs,category_ladders,media";
 
 export class Lookup {
   #audible: string;
@@ -39,6 +39,27 @@ export class Lookup {
     return unique(books);
   }
 
+  /** One Audible book by its ID. */
+  async byId(sourceId: string): Promise<Book | null> {
+    const id = /^audible:([A-Z0-9]{10})$/.exec(sourceId)?.[1];
+    if (!id) return null;
+    const { product } = await this.#json(`${this.#audible}/1.0/catalog/products/${id}?response_groups=${GROUPS}&image_sizes=500`);
+    return fromAudible([product])[0] ?? null;
+  }
+
+  /** Different recordings of the same book. */
+  async editions(book: { title: string; authors: string[] }): Promise<Book[]> {
+    const q = new URLSearchParams({
+      title: book.title.split(":")[0]!, author: book.authors[0] ?? "", num_results: "50", response_groups: GROUPS, image_sizes: "500",
+    });
+    const { products } = await this.#json(`${this.#audible}/1.0/catalog/products?${q}`);
+    const seen = new Set<string>();
+    return fromAudible(products).filter((b) => {
+      const recording = `${b.narrators.map(norm).join()}|${b.year}|${b.runtimeMin}`;
+      return bookKey(b) === bookKey(book) && !seen.has(recording) && seen.add(recording);
+    });
+  }
+
   /** Every book in a series, in order. */
   async series(seriesId: string): Promise<Book[]> {
     if (seriesId.startsWith("hardcover:")) return unique(await this.hardcover.series(Number(seriesId.slice(10))));
@@ -59,6 +80,22 @@ export class Lookup {
 
 /** "Some Book (Narrated by Someone)" is just "Some Book". */
 const withoutNarrator = (name: unknown) => String(name).replace(/\s*\((narrated|read) by [^)]*\)/i, "").trim();
+
+/** The two broadest levels of each category, such as "Science Fiction & Fantasy" and "Fantasy". */
+const genres = (ladders: any[] = []): string[] =>
+  [...new Set(ladders.flatMap((l) => (l.ladder ?? []).slice(0, 2)).map((c: any) => String(c.name).replace(/ Audiobooks$/, "")))].slice(0, 5);
+
+export function plainText(html: unknown): string | null {
+  const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+  const text = String(html ?? "")
+    .replace(/<\/p>|<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
+    .replace(/&(\w+);/g, (all, name) => entities[name] ?? all)
+    .replace(/\n\s*/g, "\n")
+    .trim();
+  return text ? text.slice(0, 4000) : null;
+}
 
 export function fromAudible(products: any[] = [], seriesId?: string): Book[] {
   return products
@@ -82,6 +119,11 @@ export function fromAudible(products: any[] = [], seriesId?: string): Book[] {
         year: Number(String(p.release_date ?? "").slice(0, 4)) || null,
         cover: p.product_images?.["500"] ?? null,
         sourceId: `audible:${p.asin}`,
+        genres: genres(p.category_ladders),
+        description: plainText(p.publisher_summary ?? p.merchandising_summary),
+        runtimeMin: Number(p.runtime_length_min) || null,
+        publisher: p.publisher_name ? String(p.publisher_name) : null,
+        language: "English",
       };
     })
     .filter((b) => b.authors.length);
@@ -101,6 +143,11 @@ function fromOpenLibrary(docs: any[] = []): Book[] {
       year: d.first_publish_year ?? null,
       cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${Number(d.cover_i)}-L.jpg` : null,
       sourceId: `openlibrary:${d.key}`,
+      genres: [],
+      description: null,
+      runtimeMin: null,
+      publisher: null,
+      language: null,
     }));
 }
 
@@ -114,6 +161,7 @@ export function merge(audible: Book[], hardcover: Book[]): Book[] {
   const sameSeries = new Map<string, Book>();
   const books = audible.map((a) => {
     const h = byKey.get(bookKey(a));
+    if (h && !a.genres.length) a = { ...a, genres: h.genres };
     if (!h?.series) return a;
     if (a.series && a.seriesNo) {
       if (a.seriesNo === h.seriesNo) sameSeries.set(h.seriesId!, a);

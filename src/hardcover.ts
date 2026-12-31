@@ -1,4 +1,5 @@
 // Looks up books and series on Hardcover. Only reads its public catalogue.
+import { plainText } from "./lookup.ts";
 import type { Book } from "./types.ts";
 
 const SEARCH = `query ($q: String!) { search(query: $q, query_type: "Book", per_page: 20, page: 1) { results } }`;
@@ -17,7 +18,7 @@ const SERIES = `query ($id: Int!) {
       }
     ) {
       position
-      book { id title subtitle release_year cached_image contributions { contribution author { name } } }
+      book { id title subtitle description release_year cached_image cached_tags contributions { contribution author { name } } }
     }
   }
 }`;
@@ -95,5 +96,10 @@ function book(d: any, cover: unknown, series: any, position: unknown): Book {
     year: Number(d.release_year) || null,
     cover: typeof cover === "string" && cover.startsWith("https://") ? cover : null,
     sourceId: `hardcover:${d.id}`,
+    genres: (d.genres ?? d.cached_tags?.Genre?.map((g: any) => g.tag) ?? []).slice(0, 5).map(String),
+    description: plainText(d.description),
+    runtimeMin: d.audio_seconds ? Math.round(d.audio_seconds / 60) : null,
+    publisher: null,
+    language: null,
   };
 }

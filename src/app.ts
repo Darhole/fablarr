@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { CATEGORY, Locked, type Config } from "./config.ts";
-import { alreadyLinked, linkBook, NeedsAttention, scanLibrary, targetDir } from "./importer.ts";
+import { alreadyLinked, bookFacts, groupFiles, linkBook, NeedsAttention, onlyChosen, scanLibrary, targetDir } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { best, judge, rank } from "./match.ts";
 import { Prowlarr } from "./prowlarr.ts";
@@ -49,7 +49,8 @@ export class App {
     const dir = targetDir(this.cfg.mediaDir, { ...book, kind });
     const have = existsSync(dir);
     const item = this.store.addItem(kind, book, have ? "have" : "wanted", have ? dir : null);
-    this.store.log(have ? `${book.title} was already in the library` : `Added ${book.title} (${kind}) to the wanted list`);
+    this.store.log(have ? `${book.title} was already in the library` : `Added ${book.title} (${kind}) to the wanted list`, item.id);
+    if (have) this.store.updateItem(item.id, bookFacts(dir, kind));
     return item;
   }
 
@@ -62,27 +63,28 @@ export class App {
           if (known.status !== "have") this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
           continue;
         }
-        const book: Book = {
+        const book = {
           title: f.title, subtitle: null, authors: [f.author], narrators: [], series: f.series, seriesNo: f.seriesNo,
-          seriesId: null, year: null, cover: null, sourceId: "library",
+          seriesId: null, year: null, cover: null, sourceId: "library", description: null, runtimeMin: null, publisher: null, language: null,
         };
         this.store.addItem(kind, book, "have", f.path);
       }
     for (const item of this.store.items())
       if (item.status === "have" && item.path && !existsSync(item.path) && existsSync(path.join(this.cfg.mediaDir, "Downloads")))
         this.store.updateItem(item.id, { status: "attention", note: "Its library folder is gone" });
+      else if (item.status === "have" && item.path && !item.format) this.store.updateItem(item.id, bookFacts(item.path, item.kind));
   }
 
-  /** Finds the cover and details for one book that was already in the library. */
+  /** Looks up the cover and details for one book that doesn't have them. */
   async fillDetails(): Promise<void> {
-    const item = this.store.items().find((i) => i.sourceId === "library");
+    const item = this.store.nextWithoutDetails();
     if (!item) return;
-    const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, ...book } = item;
-    const match = (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
+    const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = item;
+    const match = (await this.lookup.byId(item.sourceId)) ?? (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
     // Folder names stay in charge of the title, author and series.
     this.store.updateBook(id, match
       ? { ...match, title: book.title, authors: book.authors, series: book.series ?? match.series, seriesNo: book.seriesNo ?? match.seriesNo }
-      : { ...book, sourceId: "library:no-details" });
+      : book);
   }
 
   // Searching
@@ -105,6 +107,42 @@ export class App {
     }
   }
 
+  // Changing what a book is
+
+  #changeable(itemId: number): Item {
+    const item = this.store.item(itemId);
+    if (item.status === "have" || item.status === "downloading") throw new Error("This can't be changed once a book is downloading or in the library");
+    return item;
+  }
+
+  /** Judges the saved results again after the book's details change. */
+  #judgeAgain(itemId: number): void {
+    const { ignoreWords } = this.store.settings();
+    const item = this.store.item(itemId);
+    this.store.setReleases(itemId, rank(this.store.releases(itemId).map(({ id: _i, itemId: _t, ...r }) => ({ ...r, ...judge(r.title, item, { ignoreWords }) }))));
+  }
+
+  setNarrator(itemId: number, narrator: string | null): void {
+    this.#changeable(itemId);
+    this.store.updateItem(itemId, { wantNarrator: narrator });
+    this.#judgeAgain(itemId);
+  }
+
+  setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): void {
+    const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = this.#changeable(itemId);
+    this.store.updateBook(id, { ...book, ...change, seriesId: change.series === book.series ? book.seriesId : null });
+    this.#judgeAgain(itemId);
+  }
+
+  /** Picks one recording. For an audiobook, its narrator then has to be named in a release. */
+  setEdition(itemId: number, edition: Book): void {
+    const item = this.#changeable(itemId);
+    if (bookKey(edition) !== bookKey(item)) throw new Error("That's a different book");
+    this.store.updateBook(itemId, { ...edition, series: item.series ?? edition.series, seriesNo: item.seriesNo ?? edition.seriesNo, seriesId: item.seriesId ?? edition.seriesId });
+    if (item.kind === "audiobook") this.store.updateItem(itemId, { wantNarrator: edition.narrators[0] ?? null });
+    this.#judgeAgain(itemId);
+  }
+
   grab(releaseId: number): Promise<void> {
     return this.#oneAtATime(() => this.#grab(this.store.release(releaseId)));
   }
@@ -123,7 +161,7 @@ export class App {
     if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
     this.store.updateItem(item.id, { status: "downloading", note: null });
-    this.store.log(`Downloading ${item.title} from ${release.site}`);
+    this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
   }
 
   /** Searches for one wanted book and downloads it if there's a clear match. */
@@ -203,17 +241,19 @@ export class App {
       d = { ...d, progress: t.progress, note: t.problem };
       this.store.saveDownload(d);
     }
-    if (d.status === "downloading" && d.itemId && t.done) await this.#import(d.hash, t, false);
+    if (d.status === "downloading" && d.itemId && t.done) await this.#import(d.hash, t);
   }
 
-  async #import(hash: string, t: Torrent, confirmed: boolean): Promise<void> {
+  async #import(hash: string, t: Torrent, picked?: { files?: string[] }): Promise<void> {
     const d = this.store.download(hash)!;
     const item = this.store.item(d.itemId!);
     try {
-      const target = linkBook(item, t.savePath, await this.qbit.files(t.hash), this.cfg, confirmed);
+      const all = await this.qbit.files(t.hash);
+      const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
+      const target = linkBook(item, t.savePath, files, this.cfg, !!picked);
       this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
-      this.store.updateItem(item.id, { status: "have", path: target, note: null });
-      this.store.log(`${item.title} is in the library`);
+      this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
+      this.store.log(`${item.title} is in the library`, item.id);
     } catch (e) {
       const text = e instanceof NeedsAttention ? e.message : `Couldn't import it: ${message(e)}`;
       this.#needsAttention(hash, text);
@@ -224,22 +264,32 @@ export class App {
     const d = this.store.download(hash)!;
     this.store.saveDownload({ ...d, status: "attention", note });
     if (d.itemId) this.store.updateItem(d.itemId, { status: "attention", note });
-    this.store.log(`${d.name}: ${note}`);
+    this.store.log(`${d.name}: ${note}`, d.itemId);
   }
 
-  /** A person says which book a download is, or confirms that it's one book. */
-  assign(hash: string, itemId: number): Promise<void> {
+  /** What a download holds, as separate books. */
+  async contents(hash: string): Promise<{ groups: ReturnType<typeof groupFiles> }> {
+    const d = this.store.download(hash);
+    const t = d && (await this.qbit.list(CATEGORY[d.kind])).find((x) => x.hashV1 === hash);
+    if (!t) throw new Error("That download isn't in qBittorrent");
+    return { groups: groupFiles(d.kind, await this.qbit.files(t.hash)) };
+  }
+
+  /** A person says which book a download is, and which of its files if it holds several. */
+  assign(hash: string, itemId: number, files?: string[]): Promise<void> {
     return this.#oneAtATime(async () => {
       const d = this.store.download(hash);
-      if (!d || d.status === "imported") throw new Error("That download can't be changed");
+      // A box set can be used again for its other books.
+      if (!d || (d.status === "imported" && !files)) throw new Error("That download can't be changed");
       const item = this.store.item(itemId);
       if (item.kind !== d.kind) throw new Error(`That's an ${item.kind}, and the download is an ${d.kind}`);
       if (item.status === "have") throw new Error("This book is already in the library");
-      if (d.itemId && d.itemId !== itemId) this.store.updateItem(d.itemId, { status: "wanted", note: null });
+      if (d.status !== "imported" && d.itemId && d.itemId !== itemId) this.store.updateItem(d.itemId, { status: "wanted", note: null });
+      const t = (await this.qbit.list(CATEGORY[d.kind])).find((x) => x.hashV1 === hash);
+      if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       this.store.saveDownload({ ...d, itemId, status: "downloading", note: null });
       this.store.updateItem(itemId, { status: "downloading", note: null });
-      const t = (await this.qbit.list(CATEGORY[d.kind])).find((x) => x.hashV1 === hash);
-      if (t?.done) await this.#import(hash, t, true);
+      if (t?.done) await this.#import(hash, t, { files });
     });
   }
 

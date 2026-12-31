@@ -57,6 +57,56 @@ export interface Plan {
   links: { from: string; to: string }[];
 }
 
+export interface Group {
+  name: string;
+  format: string;
+  files: string[];
+  size: number;
+}
+
+const bookDir = (kind: Kind, n: string) => {
+  const dir = path.posix.dirname(n);
+  return kind === "audiobook" && DISC.test(path.posix.basename(dir)) ? path.posix.dirname(dir) : dir;
+};
+
+/** Splits a download into what look like separate books, for a person to pick from. */
+export function groupFiles(kind: Kind, files: TorrentFile[]): Group[] {
+  const wanted = files.filter((f) => f.wanted && FORMATS[kind].includes(ext(f.name)));
+  const groups: Group[] = [];
+  for (const dir of new Set(wanted.map((f) => bookDir(kind, f.name)))) {
+    const here = wanted.filter((f) => bookDir(kind, f.name) === dir);
+    const format = FORMATS[kind].find((x) => here.some((f) => ext(f.name) === x))!;
+    const main = here.filter((f) => ext(f.name) === format);
+    const separate = (kind === "ebook" || format === "m4b") && main.length > 1 && !main.every((f) => PART.test(f.name));
+    for (const set of separate ? main.map((f) => [f]) : [main])
+      groups.push({
+        name: separate ? path.posix.basename(set[0]!.name) : path.posix.basename(dir === "." ? set[0]!.name : dir),
+        format,
+        files: set.map((f) => f.name),
+        size: set.reduce((sum, f) => sum + f.size, 0),
+      });
+  }
+  return groups;
+}
+
+/** Keeps the chosen book files, and a folder's covers and notes only if all its book files were chosen. */
+export function onlyChosen(kind: Kind, files: TorrentFile[], chosen: string[]): TorrentFile[] {
+  const isBook = (f: TorrentFile) => FORMATS[kind].includes(ext(f.name));
+  if (!chosen.length || !chosen.every((c) => files.some((f) => f.name === c && f.wanted && isBook(f))))
+    throw new NeedsAttention("Those files aren't in this download");
+  const format = ext(chosen[0]!);
+  const shared = new Set(files.filter((f) => ext(f.name) === format && !chosen.includes(f.name)).map((f) => bookDir(kind, f.name)));
+  const dirs = new Set(chosen.map((c) => bookDir(kind, c)));
+  return files.filter((f) => (isBook(f) ? chosen.includes(f.name) : dirs.has(bookDir(kind, f.name)) && !shared.has(bookDir(kind, f.name))));
+}
+
+/** The format and total size of a book folder. */
+export function bookFacts(dir: string, kind: Kind): { format: string | null; size: number } {
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith("."));
+  const format = FORMATS[kind].find((x) => files.some((f) => ext(f.name) === x)) ?? null;
+  return { format, size: files.reduce((sum, f) => sum + statSync(path.join(f.parentPath, f.name)).size, 0) };
+}
+
 /** Chooses which files of a torrent make up the book. */
 export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): Plan {
   const names = files.filter((f) => f.wanted).map((f) => f.name);
@@ -66,18 +116,14 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
   if (!format) throw new NeedsAttention(`No ${kind} files in this download`);
   const main = names.filter((n) => ext(n) === format);
 
-  const bookDir = (n: string) => {
-    const dir = path.posix.dirname(n);
-    return kind === "audiobook" && DISC.test(path.posix.basename(dir)) ? path.posix.dirname(dir) : dir;
-  };
-  const dirs = [...new Set(main.map(bookDir))];
+  const dirs = [...new Set(main.map((n) => bookDir(kind, n)))];
   if (dirs.length > 1) throw new NeedsAttention("This download holds several books");
   const single = kind === "ebook" || format === "m4b";
   if (single && main.length > 1 && !main.every((n) => PART.test(n)) && !confirmed)
     throw new NeedsAttention(`This download has ${main.length} ${format.toUpperCase()} files, so it may be several books`);
 
   const root = dirs[0]!;
-  const extras = names.filter((n) => EXTRAS[kind].test(n) && ext(n) !== format && bookDir(n) === root);
+  const extras = names.filter((n) => EXTRAS[kind].test(n) && ext(n) !== format && bookDir(kind, n) === root);
   return { links: [...main, ...extras].map((from) => ({ from, to: path.posix.relative(root, from) })) };
 }
 

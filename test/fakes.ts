@@ -8,6 +8,9 @@ import path from "node:path";
 import type { Config } from "../src/config.ts";
 import { infoHash } from "../src/torrent.ts";
 
+/** The details a book has when nothing is known about them. */
+export const noDetails = { genres: [], description: null, runtimeMin: null, publisher: null, language: null };
+
 export const tempDir = () => mkdtempSync(path.join(tmpdir(), "fablarr-"));
 
 export function listen(server: Server): Promise<string> {

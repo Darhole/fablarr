@@ -28,19 +28,30 @@ export class Store {
       CREATE TABLE IF NOT EXISTS items (
         id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, book TEXT NOT NULL,
         wantNarrator TEXT, status TEXT NOT NULL, path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER,
+        format TEXT, size INTEGER,
         UNIQUE (kind, key));
       CREATE TABLE IF NOT EXISTS downloads (
         hash TEXT PRIMARY KEY, kind TEXT NOT NULL, itemId INTEGER, name TEXT NOT NULL,
         status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, note TEXT);
       CREATE TABLE IF NOT EXISTS releases (id INTEGER PRIMARY KEY AUTOINCREMENT, itemId INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, itemId INTEGER);
     `);
+    this.#addColumn("items", "format", "TEXT");
+    this.#addColumn("items", "size", "INTEGER");
+    this.#addColumn("history", "itemId", "INTEGER");
+  }
+
+  /** Brings a file made by an earlier version up to date. */
+  #addColumn(table: string, column: string, type: string): void {
+    const has = this.#db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+    if (!has) this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
 
   #item(row: any): Item {
     const { book, key: _key, ...rest } = row;
-    return { ...JSON.parse(book), ...rest };
+    const details = { genres: [], description: null, runtimeMin: null, publisher: null, language: null };
+    return { ...details, ...JSON.parse(book), ...rest };
   }
   items(): Item[] {
     return this.#db.prepare("SELECT * FROM items ORDER BY id").all().map((r) => this.#item(r));
@@ -54,20 +65,27 @@ export class Store {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
   }
-  addItem(kind: Kind, book: Book, status: "wanted" | "have", filePath: string | null, now = Date.now()): Item {
+  /** A book whose details were never looked up. */
+  nextWithoutDetails(): Item | null {
+    const row = this.#db.prepare("SELECT * FROM items WHERE json_extract(book, '$.genres') IS NULL ORDER BY id LIMIT 1").get();
+    return row ? this.#item(row) : null;
+  }
+  addItem(kind: Kind, book: Omit<Book, "genres"> & Partial<Book>, status: "wanted" | "have", filePath: string | null, now = Date.now()): Item {
     const { lastInsertRowid } = this.#db
       .prepare("INSERT INTO items (kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?)")
       .run(kind, bookKey(book), JSON.stringify(book), status, filePath, now);
     return this.item(Number(lastInsertRowid));
   }
-  updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator">>): void {
+  updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
     const i = { ...this.item(id), ...change };
     this.#db
-      .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ? WHERE id = ?")
-      .run(i.status, i.path, i.note, i.lastSearch, i.wantNarrator, id);
+      .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ?, format = ?, size = ? WHERE id = ?")
+      .run(i.status, i.path, i.note, i.lastSearch, i.wantNarrator, i.format, i.size, id);
   }
   updateBook(id: number, book: Book): void {
-    this.#db.prepare("UPDATE items SET book = ? WHERE id = ?").run(JSON.stringify(book), id);
+    const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
+    if (same) throw new Error("That book is already on the list");
+    this.#db.prepare("UPDATE items SET book = ?, key = ? WHERE id = ?").run(JSON.stringify(book), bookKey(book), id);
   }
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {
@@ -97,6 +115,15 @@ export class Store {
     const add = this.#db.prepare("INSERT INTO releases (itemId, data) VALUES (?, ?)");
     return releases.map((r) => ({ ...r, itemId, id: Number(add.run(itemId, JSON.stringify(r)).lastInsertRowid) }));
   }
+  releases(itemId: number): StoredRelease[] {
+    const rows: any[] = this.#db.prepare("SELECT * FROM releases WHERE itemId = ? ORDER BY id").all(itemId);
+    return rows.map((r) => ({ ...JSON.parse(r.data), id: r.id, itemId }));
+  }
+  /** How many saved results each book has to choose from. */
+  choices(): Map<number, number> {
+    const rows: any[] = this.#db.prepare("SELECT itemId, COUNT(*) AS n FROM releases WHERE json_extract(data, '$.verdict') != 'no' GROUP BY itemId").all();
+    return new Map(rows.map((r) => [r.itemId, r.n]));
+  }
   release(id: number): StoredRelease {
     const row: any = this.#db.prepare("SELECT * FROM releases WHERE id = ?").get(id);
     if (!row) throw new Error("Those search results are out of date. Search again");
@@ -111,12 +138,13 @@ export class Store {
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));
   }
 
-  log(text: string): void {
-    this.#db.prepare("INSERT INTO history (at, text) VALUES (?, ?)").run(Date.now(), text);
-    this.#db.exec("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 500");
+  log(text: string, itemId: number | null = null): void {
+    this.#db.prepare("INSERT INTO history (at, text, itemId) VALUES (?, ?, ?)").run(Date.now(), text, itemId);
+    this.#db.exec("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 5000");
   }
-  history(): { at: number; text: string }[] {
-    return this.#db.prepare("SELECT at, text FROM history ORDER BY id DESC LIMIT 50").all() as any;
+  history(itemId?: number): { at: number; text: string }[] {
+    const where = itemId === undefined ? "" : "WHERE itemId = ?";
+    return this.#db.prepare(`SELECT at, text FROM history ${where} ORDER BY id DESC LIMIT 50`).all(...(itemId === undefined ? [] : [itemId])) as any;
   }
   close(): void {
     this.#db.close();
