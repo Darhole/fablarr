@@ -106,7 +106,7 @@ test("direct Newznab results show even without a client, and Usenet limits apply
   assert.equal(app.unavailable({ ...result!, published: Date.now() - 3600000 }), null);
   assert.equal(fake.calls.length, 1);
   const torrents = [9, 10].map(seeders => ({ ...result!, protocol: "torrent" as const, seeders }));
-  const order = (pref?: string) => rank([...torrents, result!], pref).map(r => r.seeders);
+  const order = (preference?: "none" | "usenet") => rank([...torrents, result!], item, { preference }).map(r => r.seeders);
   assert.deepEqual(order(), [10, 9, null]);
   assert.deepEqual(order("none"), [10, null, 9]);
   assert.deepEqual(order("usenet"), [null, 10, 9]);

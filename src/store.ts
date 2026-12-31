@@ -8,13 +8,13 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { bookKey, NOTHING_KNOWN } from "./lookup.ts";
-import type { Book, Download, Item, ItemStatus, Judgement, Kind, Release } from "./types.ts";
+import { DEFAULT_QUALITY } from "./match.ts";
+import type { Book, Choosing, Download, Item, ItemStatus, Judgement, Kind, Release } from "./types.ts";
 
-export interface Settings {
+export interface Settings extends Choosing {
   retryTorrent?: boolean;
   retryUsenet?: boolean;
   stalledHours?: number;
-  preference?: "torrent" | "usenet" | "none";
   retention?: number;
   minimumAge?: number;
   /** Search for wanted books and download clear matches without asking. */
@@ -22,10 +22,9 @@ export interface Settings {
   /** Prowlarr sites this app may search. Starts empty. */
   siteIds: number[];
   identities?: Record<number, string>;
-  /** Words in release titles that mean nothing, such as "freeleech". */
   ignoreWords: string[];
 }
-const DEFAULTS: Settings = { preference: "torrent", retention: 0, minimumAge: 0, autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"] };
+const DEFAULTS: Settings = { preference: "torrent", quality: DEFAULT_QUALITY, preferWords: [], avoidWords: [], retention: 0, minimumAge: 0, autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"] };
 
 /** Kept apart from the others, so saving those in an older version can't undo these. */
 export interface AskSettings {
@@ -530,7 +529,8 @@ export class Store {
   saveSettings(s: Settings): void {
     this.settingsSaves++;
     const previous = this.settings();
-    if (JSON.stringify(previous.ignoreWords) !== JSON.stringify(s.ignoreWords)) this.matchRevision++;
+    const known = (x: Settings) => JSON.stringify([x.ignoreWords, x.preferWords]);
+    if (known(previous) !== known(s)) this.matchRevision++;
     if (previous.siteIds.some(id => !s.siteIds.includes(id) || previous.identities && previous.identities[id] !== s.identities?.[id]))
       this.#clearProwlarr();
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));

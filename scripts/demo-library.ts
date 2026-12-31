@@ -69,7 +69,7 @@ export function fillDemo(app: App): void {
     const wanted = app.store.item(item.id);
     app.store.setReleases(item.id, rank(titles.map(([title, seeders, size]) => ({
       title, seeders, size, site: "Example Books", siteId: 1, url: `${app.cfg.prowlarr.url}/1/download?file=${encodeURIComponent(title)}.m4b`, ...judge(title, wanted),
-    }))));
+    })), wanted));
     app.store.log(`Added ${book.title} (${kind}) to the wanted list`, item.id);
   };
   const tide = "Low Tide - Mira J. Holloway";

@@ -8,7 +8,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 
 - **Library:** browse by author, series, narrator or genre, with search and filters. See which books you're missing in series Fablarr recognizes.
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
-- **Choosing a version:** the right book first, then M4B or EPUB, then your torrent or Usenet preference. Anything unclear waits for you on one Review page, with the reasons.
+- **Choosing a version:** the right book first, then the formats, words and sizes you prefer. It starts with M4B and EPUB. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links by default, so a book takes up space once. You can copy instead, or move finished Usenet files. Box sets can be split into their books.
 - **Naming:** pick a folder style or write your own, for folders and files. A preview shows what would change in your existing library.
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person. Requests can be posted to a Discord channel.

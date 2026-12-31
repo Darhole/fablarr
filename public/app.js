@@ -204,6 +204,7 @@ function prowlarrIndexers() {
   return { prowlarrSaved, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
 }
 
+const commas = (input) => input.value.split(",").map(w => w.trim()).filter(Boolean);
 function searching() {
   const s = state.settings;
   const torrents = h("input", { type: "checkbox", checked: !!s.retryTorrent });
@@ -236,9 +237,9 @@ function searching() {
   const content = [
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
-      line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then your release preference.")),
+      line("Clear matches download automatically. Choose formats, sizes and words under Quality.")),
     h("section", { class: "editor" }, h("h2", {}, "Release preferences"),
-      h("label", {}, "After matching the book and format", preference),
+      h("label", {}, "After format and preferred words", preference),
       line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
       h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")), line("Separate words with commas."), words),
@@ -253,9 +254,54 @@ function searching() {
       drawAuto(await saveSettings({ ...(auto.checked !== drawn.autoSearch && { autoSearch: auto.checked, sitesVersion: drawn.sitesVersion }),
         retryTorrent: torrents.checked, retryUsenet: news.checked, stalledHours: stalled.checked ? hours.valueAsNumber : 0,
         preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
-        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }));
+        ignoreWords: commas(words) }));
     }, { class: "main" })];
   return { content, prowlarrSaved: () => { if (state.sitesVersion !== drawn.sitesVersion) drawAuto(state.settings); } };
+}
+
+const formatName = (f) => (f === "unknown" ? "Format not stated" : f.toUpperCase());
+/** Ticked formats come first, in the order someone chose. */
+function formatList(all, chosen, title) {
+  const list = h("div", { class: "formats", role: "group", ariaLabel: title + " formats" });
+  function draw(focus) {
+    list.replaceChildren(...[...chosen, ...all.filter(f => !chosen.includes(f))].map(f => {
+      const at = chosen.indexOf(f);
+      const box = h("input", { type: "checkbox", checked: at >= 0, onchange: () => {
+        if (at >= 0) chosen.splice(at, 1); else chosen.push(f);
+        draw(f);
+      } });
+      const row = h("div", { class: "bar" }, h("label", { class: "check grow" }, box, formatName(f)),
+        at > 0 && button("Move up", () => { chosen.splice(at, 1); chosen.splice(at - 1, 0, f); draw(f + " up"); }, { ariaLabel: "Move " + formatName(f) + " up" }));
+      queueMicrotask(() => { if (focus === f) box.focus(); else if (focus === f + " up") (row.querySelector("button") ?? box).focus(); });
+      return row;
+    }));
+  }
+  draw();
+  return list;
+}
+
+function quality() {
+  const s = state.settings;
+  const kinds = [["audiobook", "Audiobooks", "MB per hour", "At 64 kbps an hour is about 29 MB, and at 128 kbps about 58 MB."], ["ebook", "Ebooks", "MB", "Most ebooks are under 10 MB. Scanned or illustrated ones can be far bigger."]];
+  const chosen = {}, sizes = {};
+  const words = {};
+  const wordList = (key, label) => h("label", {}, label, words[key] = h("input", { type: "text", value: s[key].join(", ") }));
+  const sections = kinds.map(([kind, title, unit, hint]) => {
+    const now = s.quality[kind];
+    chosen[kind] = [...now.formats];
+    sizes[kind] = {};
+    const field = (key, label) => h("label", {}, `${label} (${unit})`, sizes[kind][key] = h("input", { type: "number", min: 0, step: 1, value: now[key] }));
+    return h("section", { class: "editor" }, h("h2", {}, title),
+      line("Ticked formats can download by themselves. The top one is best."), formatList(state.formats[kind], chosen[kind], title),
+      field("smallest", "Smallest size"), field("ideal", "Ideal size"), field("largest", "Largest size"), line("Zero turns a size off. " + hint));
+  });
+  return [...sections,
+    h("section", { class: "editor" }, h("h2", {}, "Words in titles"),
+      wordList("preferWords", "Prefer releases with"), wordList("avoidWords", "Avoid releases with"),
+      line("Separate words or phrases with commas, such as “dolby atmos”. Avoided releases stay in the list but never download by themselves.")),
+    button("Save changes", () => saveSettings({ preferWords: commas(words.preferWords), avoidWords: commas(words.avoidWords),
+      quality: Object.fromEntries(kinds.map(([kind]) => [kind, { formats: chosen[kind],
+        ...Object.fromEntries(Object.entries(sizes[kind]).map(([key, input]) => [key, input.valueAsNumber])) }])) }), { class: "main" })];
 }
 
 function requests() {
@@ -282,7 +328,7 @@ function requests() {
   return panel;
 }
 
-const tabs = { media: "Media Management", indexers: "Indexers", clients: "Download Clients", searching: "Searching", requests: "Requests", discord: "Discord", general: "General" };
+const tabs = { media: "Media Management", indexers: "Indexers", clients: "Download Clients", quality: "Quality", searching: "Searching", requests: "Requests", discord: "Discord", general: "General" };
 /** Every tab is drawn at once and one is shown, so changing tabs keeps unsaved edits. */
 function settings() {
   const sites = prowlarrIndexers();
@@ -293,7 +339,7 @@ function settings() {
   });
   const panels = {
     media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet, services.seeding],
-    searching: search.content, requests: requests(), discord: discord(), general: [services.hardcover, services.password],
+    quality: quality(), searching: search.content, requests: requests(), discord: discord(), general: [services.hardcover, services.password],
   };
   return [heading("Settings"),
     h("nav", { class: "tabs", "aria-label": "Settings" }, Object.entries(tabs).map(([key, name]) => h("a", { href: "#settings/" + key }, name))),

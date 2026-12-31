@@ -157,7 +157,7 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
       } else fields[name] = text.trim();
     }
     if (name !== "item") return;
-    const { title, enclosure, link, magneturl, infohash, length, size, pubDate, seeders, usenetdate, password } = fields;
+    const { title, enclosure, link, magneturl, infohash, length, size, pubDate, seeders, grabs, usenetdate, password } = fields;
     fields = Object.create(null);
     const url = [enclosure, link, magneturl].find((s) => s && safeLink(s, d));
     if (!url) { refused = true; return; }
@@ -168,6 +168,7 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
       priority: d.priority, minimum: d.minimum, url, size: Number(size || length) || 0,
       infoHash: infohash && /^[a-f0-9]{40}$/i.test(infohash) ? infohash.toLowerCase() : undefined,
       password: password === "1" || password === "true",
+      grabs: /^\d{1,9}$/.test(grabs ?? "") ? Number(grabs) : null,
       published: posted || Date.parse(pubDate ?? "") || null, seeders: d.protocol === "torrent" && /^\d+$/.test(seeders ?? "") ? Number(seeders) : null });
   });
   if (root !== (caps ? "caps" : "rss")) throw new Error(caps ? "Expected indexer capabilities" : "Expected RSS results");
