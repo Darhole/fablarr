@@ -196,7 +196,7 @@ async function deleteFiles(b) {
     toast("Moved to the recycle bin");
   }
   openDialog("Delete files for " + b.title + "?", h("p", {}, dir), line(count + " files", bytes ? size(bytes) : "0 bytes"),
-    h("p", {}, "The whole folder moves to the recycle bin. Any hard link left in Downloads still uses disk space. This action leaves the client job alone."),
+    h("p", {}, "The whole folder moves to the recycle bin. The download isn't touched, so if it's hard linked, it still takes up the space."),
     line("Returning to Wanted pauses automatic search until you search by hand."),
     h("div", { class: "actions" }, button("Cancel", closeDialog), button("Recycle and return to Wanted", () => move(true)),
       button("Recycle and leave the list", () => move(false))));

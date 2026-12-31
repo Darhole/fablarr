@@ -28,7 +28,7 @@ export interface Imported {
   destination: string;
 }
 
-/** Request a filesystem sync before committing a copy. */
+/** Waits until a copy is really on the disk, so a power cut can't take it after the original is gone. */
 async function flush(file: string) {
   const handle = await fs.open(file);
   try { await handle.sync(); } finally { await handle.close(); }
