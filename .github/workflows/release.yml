@@ -50,7 +50,7 @@ jobs:
       - name: Look for known problems in them
         run: |
           for arch in amd64 arm64; do
-            docker run --rm -v "$PWD:/w:ro" ghcr.io/anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+            docker run --rm -v "$PWD:/w:ro" -v problems:/problems -e GRYPE_DB_CACHE_DIR=/problems ghcr.io/anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
               docker-archive:/w/$arch.tar --only-fixed --fail-on high
           done
       - name: Publish the image
