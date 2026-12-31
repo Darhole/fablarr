@@ -80,6 +80,10 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
+    this.store.together(() => this.#scan());
+  }
+
+  #scan(): void {
     const paths = new Set(this.store.items("have").map((i) => i.path));
     for (const kind of KINDS)
       for (const f of scanLibrary(this.cfg.mediaDir, kind)) {

@@ -91,35 +91,43 @@ export class Store {
     this.#addColumn("items", "format", "TEXT");
     this.#addColumn("items", "size", "INTEGER");
     this.#addColumn("history", "itemId", "INTEGER");
-    this.#upgrade();
+    this.together(() => this.#upgrade());
     // A grab that was cut off leaves a book with no download behind it.
     this.#db.exec(`UPDATE items SET status = 'wanted', note = NULL WHERE status = 'downloading'
       AND id NOT IN (SELECT itemId FROM downloads WHERE status = 'downloading' AND itemId IS NOT NULL)`);
   }
 
-  /** All or nothing, so a problem can't leave the records half changed. */
-  #upgrade(): void {
+  /**
+   * Saves many changes at once, which is much faster than one by one. It's all or nothing, so a problem can't leave the
+   * records half changed. Don't use it inside itself.
+   */
+  together<T>(job: () => T): T {
     this.#db.exec("BEGIN");
     try {
-      // Keys are worked out afresh. If two books would now share one, both stay and the later one gets its own.
-      const used = new Set<string>();
-      const keys = this.items().map((item) => {
-        const key = bookKey(item);
-        const own = used.has(`${item.kind} ${key}`) ? `${key}|${item.id}` : key;
-        used.add(`${item.kind} ${own}`);
-        return [own, item.id] as const;
-      });
-      this.#db.exec("UPDATE items SET key = 'upgrading ' || id");
-      for (const [key, id] of keys) this.#db.prepare("UPDATE items SET key = ? WHERE id = ?").run(key, id);
-      // The highest ID ever used, from every place that remembers one.
-      this.#db.exec(`INSERT OR REPLACE INTO settings VALUES ('lastItemId', (SELECT COALESCE(MAX(id), 0) FROM (
-        SELECT id FROM items UNION ALL SELECT itemId FROM history UNION ALL SELECT itemId FROM downloads UNION ALL SELECT itemId FROM releases
-        UNION ALL SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'lastItemId')))`);
+      const result = job();
       this.#db.exec("COMMIT");
+      return result;
     } catch (e) {
       this.#db.exec("ROLLBACK");
       throw e;
     }
+  }
+
+  #upgrade(): void {
+    // Keys are worked out afresh. If two books would now share one, both stay and the later one gets its own.
+    const used = new Set<string>();
+    const keys = this.items().map((item) => {
+      const key = bookKey(item);
+      const own = used.has(`${item.kind} ${key}`) ? `${key}|${item.id}` : key;
+      used.add(`${item.kind} ${own}`);
+      return [own, item.id] as const;
+    });
+    this.#db.exec("UPDATE items SET key = 'upgrading ' || id");
+    for (const [key, id] of keys) this.#db.prepare("UPDATE items SET key = ? WHERE id = ?").run(key, id);
+    // The highest ID ever used, from every place that remembers one.
+    this.#db.exec(`INSERT OR REPLACE INTO settings VALUES ('lastItemId', (SELECT COALESCE(MAX(id), 0) FROM (
+      SELECT id FROM items UNION ALL SELECT itemId FROM history UNION ALL SELECT itemId FROM downloads UNION ALL SELECT itemId FROM releases
+      UNION ALL SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'lastItemId')))`);
   }
 
   /** Brings a file made by an earlier version up to date. */
@@ -204,9 +212,11 @@ export class Store {
   }
 
   setReleases(itemId: number, releases: (Release & Judgement)[]): StoredRelease[] {
-    this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(itemId);
-    const add = this.#db.prepare("INSERT INTO releases (itemId, data) VALUES (?, ?)");
-    return releases.map((r) => ({ ...r, itemId, id: Number(add.run(itemId, JSON.stringify(r)).lastInsertRowid) }));
+    return this.together(() => {
+      this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(itemId);
+      const add = this.#db.prepare("INSERT INTO releases (itemId, data) VALUES (?, ?)");
+      return releases.map((r) => ({ ...r, itemId, id: Number(add.run(itemId, JSON.stringify(r)).lastInsertRowid) }));
+    });
   }
   #release({ data, id, itemId }: any): StoredRelease {
     return { ...JSON.parse(data), id, itemId };
