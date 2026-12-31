@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { existsSync, renameSync, readFileSync, writeFileSync } from "node:fs";
+import nodeFs, { existsSync, renameSync, readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import { transfer } from "../src/transfer.ts";
 import { tempDir } from "./fakes.ts";
@@ -70,4 +71,30 @@ test("saved fingerprints contain only creation, modification and size", async ()
   const file = list[0]!.from;
   const s = await fs.stat(file, { bigint: true });
   assert.equal(identity(file), [s.birthtimeNs, s.mtimeNs, s.size].join("/"));
+});
+
+test("a copy may get another file number afterwards, as on Docker Desktop, but the original may not", async t => {
+  const real = nodeFs.lstatSync;
+  let moving = "", n = 0n;
+  t.mock.method(nodeFs, "lstatSync", (file: string, options: any) => {
+    const s: any = real(file, options);
+    if (options?.bigint && file.startsWith(moving)) s.ino += ++n;
+    return s;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  for (const method of ["copy", "move"] as const) {
+    const { target, list } = sample();
+    moving = target + "/";
+    await transfer(target, list, method, () => {});
+    assert.equal(readFileSync(target + "/a.epub", "utf8"), "book");
+    assert.equal(existsSync(list[0]!.from), method === "copy");
+  }
+  const failed = sample();
+  moving = failed.target + "/";
+  await assert.rejects(transfer(failed.target, failed.list, "copy", () => { throw new Error("Full"); }), /Full/);
+  assert.ok(!existsSync(failed.target)); // and it still clears up after itself
+  const { target, list } = sample();
+  moving = list[0]!.from;
+  await assert.rejects(transfer(target, list, "copy", () => {}), /changed during import/);
 });
