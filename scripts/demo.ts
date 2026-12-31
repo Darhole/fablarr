@@ -6,6 +6,7 @@ import { fillDemo } from "./demo-library.ts";
 import { fakeProwlarr, fakeQbit, finish, testConfig, type FakeTorrent } from "../test/fakes.ts";
 
 const cfg = testConfig({ audibleUrl: "https://api.audible.com", openLibraryUrl: "https://openlibrary.org" });
+cfg.locked = process.env.LOCKED === "1"; // to see how it looks while locked
 const prowlarr = await fakeProwlarr((q, category) => {
   const [good, other] = category === "7020" ? ["epub", "pdf"] : ["m4b", "mp3"];
   return [

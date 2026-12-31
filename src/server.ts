@@ -50,7 +50,8 @@ const kind = (v: unknown): Kind => {
 };
 
 function book(v: any): Book {
-  const cover = optional(v?.cover);
+  // A cover that can't be used is left out rather than refusing the book.
+  const cover = typeof v?.cover === "string" && v.cover.length < 2000 && v.cover.startsWith("https://") ? v.cover : null;
   const authors = strings(v?.authors);
   if (!authors.length) throw new BadRequest("The book needs an author");
   const seriesNo = optional(v.seriesNo, 10);
@@ -59,7 +60,7 @@ function book(v: any): Book {
     title: str(v.title), subtitle: optional(v.subtitle), authors, narrators: strings(v.narrators ?? []),
     series: optional(v.series), seriesNo, seriesId: optional(v.seriesId, 20),
     year: Number.isInteger(v.year) ? v.year : null,
-    cover: cover && /^https:\/\//.test(cover) ? cover : null, sourceId: str(v.sourceId, 100),
+    cover, sourceId: str(v.sourceId, 100),
     genres: strings(v.genres ?? []).slice(0, 10), description: optional(v.description, 5000),
     runtimeMin: Number.isInteger(v.runtimeMin) ? v.runtimeMin : null, publisher: optional(v.publisher), language: optional(v.language, 50),
   };

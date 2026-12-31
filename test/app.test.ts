@@ -185,6 +185,10 @@ test("the web API is guarded and never shows links or secrets", async () => {
   assert.equal((await post("/api/scan", {}, { origin: "http://evil.example" })).status, 403);
   assert.equal((await fetch(`${url}/api/scan`, { method: "POST", body: "{}" })).status, 415);
   assert.equal((await post("/api/items", { kind: "audiobook", book: { ...harbor, authors: [] } })).status, 400);
+  const covers = ["data:image/svg+xml," + "x".repeat(900), "http://plain.invalid/x.jpg", "https://img.invalid/x.jpg"];
+  const kept = [];
+  for (const [i, cover] of covers.entries()) kept.push(((await (await post("/api/items", { kind: "ebook", book: { ...harbor, title: `Cover ${i}`, cover } })).json()) as any).cover);
+  assert.deepEqual(kept, [null, null, "https://img.invalid/x.jpg"]);
   app.cfg.allowedHosts = ["books.home"];
   const status = (host: string) => new Promise((r) => get(`${url}/api/state`, { headers: { host } }, (res) => r(res.resume().statusCode)));
   for (const h of ["192.168.1.50:8787", "[fe80::1]:8787", "mini.local:8787", "localhost", "books.home"]) assert.equal(await status(h), 200, h);
