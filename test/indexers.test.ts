@@ -104,3 +104,31 @@ test("switching off during the rate limit stops the next request", async () => {
   await assert.rejects(grab, /switched off/);
   assert.equal(fake.calls.length, 1);
 });
+
+test("search starts both indexers before either has answered", async () => {
+  const { app, settings } = await setup();
+  settings({ siteIds: [] });
+  const seen: string[] = [];
+  const both = Promise.withResolvers<void>();
+  for (const name of ["One", "Two"]) {
+    const fake = fakeIndexer(name + " EPUB");
+    enable(app, await serve(async (req, res) => {
+      seen.push(name);
+      if (seen.length === 2) both.resolve();
+      await both.promise;
+      fake.handler(req, res);
+    }));
+  }
+  const results = await app.search(app.add("ebook", book("Low Tide")).id);
+  assert.equal(results.length, 2);
+  assert.deepEqual(seen.sort(), ["One", "Two"]);
+});
+
+test("same-origin and magnet redirects work and recheck permission", async () => {
+  const magnet = "magnet:?xt=urn:btih:" + "d".repeat(40);
+  const url = await serve((req, res) => res.writeHead(302, { location: req.url === "/" ? "/again" : magnet }).end());
+  let checks = 0;
+  const result = await new Indexers().request(draft(url), url, () => { checks++; }, true);
+  assert.deepEqual(result, { magnet });
+  assert.equal(checks, 2);
+});

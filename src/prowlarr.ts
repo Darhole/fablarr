@@ -56,7 +56,7 @@ export class Prowlarr {
     if (!status?.version) throw new Error("Check the Prowlarr address. Expected its system status");
   }
 
-  /** Torrent sites set up in Prowlarr. Prowlarr answers this from its own records, without contacting them. Keeps only the ID, name and state. */
+  /** Prowlarr answers from its own records without contacting the indexers. */
   async sites(): Promise<Site[]> {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
     return list
@@ -83,7 +83,7 @@ export class Prowlarr {
     const found = list
       .filter((r) => (r.protocol === "torrent" || r.protocol === "usenet") && siteIds.includes(r.indexerId))
       .map((r) => ({
-        title: String(r.title).slice(0, 500),
+        title: String(r.title).replaceAll(this.#key, "…").slice(0, 500),
         site: String(r.indexer),
         siteId: Number(r.indexerId),
         size: Number(r.size) || 0,
@@ -92,7 +92,7 @@ export class Prowlarr {
         published: Date.parse(r.publishDate) || null,
         url: String(r.downloadUrl || r.magnetUrl),
       }));
-    const usable = found.filter((r) => this.#throughProwlarr(r.url));
+    const usable = found.filter((r) => this.#throughProwlarr(r.url) && !/https?:\/\/|magnet:\?/i.test(r.title));
     if (found.length && !usable.length) throw new Error("Prowlarr's download links don't go through Prowlarr. Check its address in Fablarr's settings");
     return usable;
   }
@@ -100,10 +100,11 @@ export class Prowlarr {
   #throughProwlarr(url: string): boolean {
     // qBittorrent reads one link per line, so a line break could carry a second address.
     if (/[\u0000-\u001f\u007f]/.test(url)) return false;
-    return url.startsWith("magnet:") || (URL.canParse(url) && new URL(url).origin === new URL(this.#url).origin);
+    if (url.startsWith("magnet:")) return true;
+    return /^https?:\/\//i.test(url) && URL.canParse(url) && new URL(url).origin === new URL(this.#url).origin;
   }
 
-  /** Gets the torrent through Prowlarr. Refuses any link that would go straight to a site. */
+  /** Gets a torrent or NZB through Prowlarr. */
   async fetchTorrent(url: string): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");

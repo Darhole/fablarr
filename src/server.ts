@@ -229,7 +229,7 @@ export function createWebServer(app: App): Server {
     if (route === "POST /settings" && data.sitesVersion !== app.connections.sitesVersion)
       throw new Error("Prowlarr may have changed. Reload Settings and check the indexers");
     if (route === "POST /settings") {
-      const ids: number[] = Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isSafeInteger(id) && (id as number) > 0) : [];
+      const ids: number[] = Array.isArray(data.siteIds) ? Array.from(new Set<number>(data.siteIds.filter((id: unknown) => Number.isSafeInteger(id) && (id as number) > 0))) : [];
       const identities: Record<number, string> = {};
       const before = store.settingsSaves;
       const sites = ids.length ? await app.prowlarr.sites() : [];

@@ -70,8 +70,7 @@ export function choose(item) {
       return minutes < 60 ? minutes + " min old" : minutes < 1440 ? Math.floor(minutes / 60) + " hr old" : count(Math.floor(minutes / 1440), "day") + " old";
     };
     const other = (r) => Number(r.format !== "m4b" && r.format !== "epub");
-    const sorted = releases;
-    const seeded = sorted.filter((release) => !release.unavailable && release.seeders !== 0);
+    const seeded = releases.filter(r => !r.unavailable && (r.protocol === "usenet" || r.seeders >= (r.minimum ?? 1)));
     // A release in another format is only recommended if none that might be right has the preferred one.
     const preferred = seeded.some((release) => release.verdict === "unsure" && !other(release));
     // Most releases leave the edition out, so that alone doesn't count against one.
@@ -95,7 +94,7 @@ export function choose(item) {
       }));
 
     const groups = ["match", "unsure", "no"].map((verdict) => {
-      const entries = sorted.filter((release) => release.verdict === verdict);
+      const entries = releases.filter((release) => release.verdict === verdict);
       if (!entries.length) return null;
       entries.sort((a, b) => (b === recommended) - (a === recommended)); // the rest stay in order
       const list = rows(entries, row, "rows choice-rows");

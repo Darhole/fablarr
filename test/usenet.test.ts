@@ -100,3 +100,22 @@ test("rejects invalid or protected NZBs and unsafe completed paths", () => {
   for (const savePath of ["/host/media/Downloads/Ebooks", "/elsewhere", "/host/media/Downloads/Ebooks/../Audiobooks"])
     assert.throws(() => finishedFiles(cfg, "ebook", { savePath, done: true } as any));
 });
+
+test("direct Newznab can deliver an NZB, and disabling before the client call cancels it", async () => {
+  const { app, item, fake } = await news("SABnzbd");
+  app.store.saveSettings({ ...app.store.settings(), siteIds: [] });
+  const feed = fakeIndexer("Low Tide Mira West EPUB");
+  const url = await serve((req, res) => {
+    if (req.url?.startsWith("/file")) {
+      const [d] = app.store.direct();
+      app.store.saveDirect({ ...d!, enabled: false });
+      res.end(nzb);
+    } else feed.handler(req, res);
+  });
+  const d = indexer({ name: "Test", protocol: "usenet", url, key: "private-key" } as Direct);
+  app.store.saveDirect({ ...d, enabled: true });
+  const [r] = await app.search(item.id);
+  await assert.rejects(app.grab(r!.id), /switched off/);
+  assert.equal(fake.jobs.length, 0);
+  assert.equal(app.store.item(item.id).status, "wanted");
+});

@@ -63,16 +63,21 @@ export class Indexers {
   #failures = new Map<number, { count: number; until: number }>();
   #next = new Map<string, number>();
 
-  async run<T>(id: number, task: () => Promise<T>) {
+  #ready(id: number) {
     const last = this.#failures.get(id);
     if (last && last.until > Date.now()) throw new Error(this.problems[id] ?? "Indexer paused");
+  }
+
+  async run<T>(id: number, task: () => Promise<T>) {
+    this.#ready(id);
     try {
       const result = await task();
       this.#failures.delete(id);
       delete this.problems[id];
       return result;
     } catch (e) {
-      const count = (last?.count ?? 0) + 1;
+      this.#ready(id);
+      const count = (this.#failures.get(id)?.count ?? 0) + 1;
       const delay = count > 1 || e instanceof RateLimit ? Math.min(3600, 30 * 2 ** (count - 1)) : 0;
       const until = Math.max(Date.now() + delay * 1000, e instanceof RateLimit ? e.until : 0);
       this.#failures.set(id, { count, until });
@@ -89,6 +94,7 @@ export class Indexers {
       if (url.startsWith("magnet:")) return { magnet: url };
       const delay = () => (this.#next.get(origin) ?? 0) - Date.now();
       while (delay() > 0) await wait(delay(), undefined, { signal });
+      this.#ready(d.id);
       check();
       this.#next.set(origin, Date.now() + 2000);
       const res = await fetch(url, { redirect: "manual", signal }).catch(() => { throw new Error("Couldn't reach the indexer"); });
@@ -120,7 +126,7 @@ export class Indexers {
 
 function safeLink(url: string, d: Direct) {
   if (/[\x00-\x1f\x7f]/.test(url)) return false;
-  if (url.startsWith("magnet:?")) return d.protocol === "torrent";
+  if (url.startsWith("magnet:?")) return d.protocol === "torrent" && !url.includes(d.key);
   if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) return false;
   const link = new URL(url);
   return !link.username && !link.password && link.origin === new URL(d.url).origin;
@@ -148,7 +154,7 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
     fields = Object.create(null);
     const url = [enclosure, link, magneturl].find((s) => s && safeLink(s, d));
     if (!url) { refused = true; return; }
-    if (!title || results.length >= 100) return;
+    if (!title || results.length >= 100 || /https?:\/\/|magnet:\?/i.test(title)) return;
     results.push({ title: title.slice(0, 500).replaceAll(d.key, "…"), site: d.name, siteId: d.id, protocol: d.protocol,
       priority: d.priority, minimum: d.minimum, url, size: Number(size || length) || 0,
       published: Date.parse(pubDate ?? "") || null, seeders: d.protocol === "torrent" && /^\d+$/.test(seeders ?? "") ? Number(seeders) : null });

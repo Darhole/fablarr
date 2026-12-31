@@ -348,7 +348,7 @@ export class App {
 
   #torrentConfigured() {
     const { apiKey, username, password } = this.cfg.qbit;
-    return apiKey || (password && (username || this.cfg.client === "Deluge"));
+    return Boolean(apiKey || username || (password && this.cfg.client === "Deluge"));
   }
 
   /** `allowed` is only given when the app chose the release itself. */
@@ -371,6 +371,7 @@ export class App {
     let hash: string;
     try {
       const check = () => {
+        if (this.cfg.locked) throw new Locked();
         this.#stillClaimed(item.id);
         const reason = this.unavailable(release);
         if (reason) throw new Error(reason);
@@ -385,6 +386,8 @@ export class App {
       const { category, remote } = folders(this.cfg, item.kind);
       if (release.protocol === "usenet") {
         if (!("file" in data)) throw new Error("Expected an NZB file");
+        const key = direct?.key ?? this.cfg.prowlarr.apiKey;
+        if (key && data.file.includes(key)) throw new Error("The NZB contains the indexer key");
         hash = await usenet(this.cfg).add(data.file, category, release.title, check);
       } else {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
@@ -480,7 +483,8 @@ export class App {
 
   async #checkUsenet() {
     const active = this.store.downloads().filter(d => d.hash.startsWith("u") && d.status === "downloading");
-    if (!active.length || !this.cfg.usenet) return;
+    if (!active.length) return;
+    if (!this.cfg.usenet) throw new Error("Reconnect the Usenet client to follow active downloads");
     const jobs = await usenet(this.cfg).jobs();
     for (const d of active) {
       const current = this.store.download(d.hash);
@@ -633,6 +637,7 @@ export class App {
       // A box set can be used again for its other books.
       if (!d || (d.status === "imported" && !files)) throw new Error("That download can't be changed");
       const t = await this.#job(d.kind, hash);
+      if (hash.startsWith("u") && (!t || t.problem)) throw new Error("Check this job in the Usenet client");
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
         const all = await this.#files(d.kind, t);

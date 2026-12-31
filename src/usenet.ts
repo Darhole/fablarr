@@ -21,6 +21,7 @@ export function checkNzb(file: Buffer) {
   const root = xml(file, ({ name, attrs, text }, parent) => {
     if (name === "meta" && attrs.type?.toLowerCase() === "password" && text.trim())
       throw new Error("Password-protected NZB. Check the release");
+    if (name === "file" && parent?.name !== "nzb") throw new Error("Invalid NZB file");
     if (name === "segments" && parent?.name !== "file") throw new Error("Invalid NZB file");
     if (name === "segment") {
       if (parent?.name !== "segments" || !text.trim() || !(Number(attrs.number) > 0) || !(Number(attrs.bytes) > 0))
@@ -89,7 +90,8 @@ export function usenet(cfg: Config) {
         const id = hash(sab ? row.nzo_id : row.NZBID);
         const status = String(sab ? row.status : row.Status);
         const done = finished && (sab ? status === "Completed" : status.startsWith("SUCCESS/"));
-        const failed = /fail|password|encrypted|deleted|aborted|error/i.test(status) || (!sab && finished && !done);
+        const failed = /fail|password|encrypted|deleted|aborted|error/i.test(status) || (!sab && finished && !done)
+          || (sab && (row.encrypted === true || /^ENCRYPTED \//i.test(row.filename ?? "")));
         const progress = sab ? Number(row.percentage) / 100 : 1 - row.RemainingSizeMB / row.FileSizeMB;
         jobs.set(id, { hash: id, hashV1: id, name: "", savePath: sab ? row.storage : row.FinalDir || row.DestDir,
           progress: done ? 1 : Math.max(0, Math.min(0.99, progress || 0)), done: done && !failed,
