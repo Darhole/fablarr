@@ -232,6 +232,11 @@ export class Store {
       return releases.map((r) => ({ ...r, itemId, id: Number(add.run(itemId, JSON.stringify(r)).lastInsertRowid) }));
     });
   }
+  /** Results from over 30 days ago go, and their books count as not searched yet. */
+  forgetOldReleases(now = Date.now()): void {
+    this.#db.prepare("UPDATE items SET lastSearch = NULL, note = CASE status WHEN 'wanted' THEN NULL ELSE note END WHERE lastSearch < ?").run(now - 30 * 24 * 60 * 60 * 1000);
+    this.#db.exec("DELETE FROM releases WHERE itemId IN (SELECT id FROM items WHERE lastSearch IS NULL)");
+  }
   #release({ data, id, itemId }: any): StoredRelease {
     return { ...JSON.parse(data), id, itemId };
   }

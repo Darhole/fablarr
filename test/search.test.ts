@@ -141,6 +141,19 @@ test("results that link straight to a site aren't kept", async () => {
   assert.equal(app.store.releases(item.id).length, 0);
 });
 
+test("search results are kept for 30 days", async () => {
+  const { app } = await setup(() => RESULTS);
+  const item = app.add("audiobook", harbor);
+  const kept = (await app.search(item.id)).length;
+  const days = (n: number) => Date.now() + n * 24 * 60 * 60 * 1000;
+  app.store.updateItem(item.id, { note: "3 possible matches need your choice" });
+  app.store.forgetOldReleases(days(29));
+  assert.equal(app.store.releases(item.id).length, kept);
+  app.store.forgetOldReleases(days(31));
+  const { lastSearch, note, status } = app.store.item(item.id);
+  assert.deepEqual([app.store.releases(item.id), lastSearch, note, status], [[], null, null, "wanted"]);
+});
+
 test("switching a site off stops the second try of a search", async () => {
   let asked = 0;
   const { app, settings } = await setup(() => { asked++; settings({ siteIds: [] }); return []; });
