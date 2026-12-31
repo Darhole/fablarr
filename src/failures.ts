@@ -10,7 +10,6 @@ export interface Attempt {
   title: string;
   site: string;
   itemId: number;
-  progressAt: number;
 }
 export interface Block {
   key: string;
@@ -25,7 +24,7 @@ const newsKey = (r: Release) => "u" + digest(JSON.stringify([r.siteId, r.title, 
 /** A torrent URL can hide the hash until the client file is fetched. Remember its fingerprint too. */
 export function attempt(r: Release, itemId: number, hash: string): Attempt {
   return { key: r.protocol === "usenet" ? newsKey(r) : hash, link: digest(r.url), title: r.title, site: r.site,
-    itemId, progressAt: Date.now() };
+    itemId };
 }
 
 export function blocked(r: Release, blocks: Block[]) {

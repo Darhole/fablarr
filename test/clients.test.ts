@@ -32,7 +32,7 @@ for (const type of ["Transmission", "Deluge", "rTorrent"]) {
           assert.ok(body.includes("d.custom1.set=" + category));
         }
         const value = method === "system.client_version" ? "0.9.8" : method === "d.multicall2"
-          ? [[hash, "A", dir, category, 42, 42, 1, 0], [hash, "B", dir, "Other", 0, 42, 0, 0]]
+          ? [[hash, "A", dir, category, 42, 42, 1, 0, 1], [hash, "B", dir, "Other", 0, 42, 0, 0, 0]]
           : method === "f.multicall" ? [["a.epub", 42, 1]] : 0;
         return void res.end("<methodResponse><params><param>" + xml(value) + "</param></params></methodResponse>");
       }
@@ -145,7 +145,7 @@ test("rTorrent accepts namespaced sizes and rejects incomplete rows", async () =
   const url = await serve(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
-    const rows = body.includes("d.multicall2") ? [[hash, "Set", dir + "/Set", category, 40, 42, 1, 0]]
+    const rows = body.includes("d.multicall2") ? [[hash, "Set", dir + "/Set", category, 40, 42, 1, 0, 1]]
       : [["Disc 1/A.m4b", 40, 1], ["Disc 2/B.m4b", 2, 0]];
     const xml = rows.map(r => "<array><data>" + r.map(v => typeof v === "number"
       ? `<${tag}>${v}</${tag}>` : `<string>${v}</string>`).join("") + "</data></array>").join("");

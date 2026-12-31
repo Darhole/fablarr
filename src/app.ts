@@ -62,6 +62,7 @@ export class App {
   readonly problems: { bin?: string | null; cleanup?: string | null; usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
+  #timers = new Map<string, { elapsed: number; activeAt?: number }>();
   #unmatched = new Map<string, { signature: string; until: number; revision: number }>();
   /** When to look up a book's details again after it failed. */
   #detailsAfter = new Map<number, number>();
@@ -767,26 +768,35 @@ export class App {
       try {
         for (const [hash, entry] of this.#unmatched) if (entry.until <= Date.now()) this.#unmatched.delete(hash);
         const inventory = await this.downloader.inventory?.();
+        const groups = [];
         for (const kind of KINDS) {
           const category = folders(this.cfg, kind).category;
           const torrents = inventory ? inventory(category) : await this.downloader.list(category);
-          const before = this.store.downloads();
-          for (const t of torrents) await this.#follow(kind, t);
+          groups.push({ kind, torrents });
+        }
+        const before = this.store.downloads();
+        const active = new Set(before.filter(d => d.status === "downloading").map(d => d.hash));
+        for (const hash of this.#timers.keys()) if (!active.has(hash)) this.#timers.delete(hash);
+        const errors = groups.flatMap(g => g.torrents).filter(t => t.failed && active.has(t.hashV1) && this.store.sent(t.hashV1));
+        const unsafe = errors.length > 1 || !!this.folders;
+        for (const { kind, torrents } of groups) {
+          for (const t of torrents) await this.#follow(kind, t, unsafe);
           const present = new Set(torrents.map((t) => t.hashV1));
           for (const d of before)
             if (d.kind === kind && d.status === "downloading" && !d.hash.startsWith("u") && !present.has(d.hash) && this.store.download(d.hash)?.status === "downloading")
               this.#needsAttention(d.hash, GONE);
         }
-        this.problems.qbittorrent = null;
+        this.problems.qbittorrent = unsafe && errors.length ? "Check the download disk and folders before retrying errored torrents" : null;
         const missing = await this.downloader.missingCategories(KINDS.map(k => folders(this.cfg, k).category));
         this.categories = missing.length ? "Add these categories in qBittorrent: " + missing.join(", ") : null;
       } catch (e) {
+        this.#timers.clear();
         this.problems.qbittorrent = message(e);
       }
     });
   }
 
-  async #follow(kind: Kind, t: Torrent): Promise<void> {
+  async #follow(kind: Kind, t: Torrent, unsafe = false): Promise<void> {
     let d = this.store.download(t.hashV1);
     if (!d || d.status === "unmatched") {
       // Added by hand in the client, or from before this app. Retry after library changes or five minutes.
@@ -823,11 +833,13 @@ export class App {
       const { retryTorrent, stalledHours } = this.store.settings();
       const sent = (retryTorrent || stalledHours) ? this.store.sent(d.hash) : undefined;
       if (sent?.attempt && sent.attempt.itemId === d.itemId && sent.url === this.cfg.qbit.url && sent.client === this.cfg.client) {
-        if (d.progress !== t.progress) {
-          sent.attempt.progressAt = Date.now();
-          this.store.saveSent(d.hash, sent);
-        }
-        if ((retryTorrent && t.failed) || (stalledHours && Date.now() - sent.attempt.progressAt >= stalledHours * HOUR))
+        const now = Date.now();
+        const timer = this.#timers.get(d.hash);
+        let elapsed = timer && d.progress === t.progress ? timer.elapsed : 0;
+        if (t.active && timer?.activeAt !== undefined && d.progress === t.progress) elapsed += Math.max(0, now - timer.activeAt);
+        if (unsafe || !stalledHours) this.#timers.delete(d.hash);
+        else this.#timers.set(d.hash, { elapsed, activeAt: t.active ? now : undefined });
+        if (!unsafe && ((retryTorrent && t.failed) || (stalledHours && t.active && elapsed >= stalledHours * HOUR)))
           return this.#block(d, false);
       }
     }

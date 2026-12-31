@@ -81,6 +81,7 @@ export class QBit {
         stopped: /^(paused|stopped)UP$/.test(state), ratio: t.ratio, seconds: t.seeding_time,
         ratioLimit: t.ratio_limit, minutesLimit: t.seeding_time_limit,
         done: Number(t.progress) === 1 && /^(uploading|(stalled|queued|paused|stopped|forced)UP)$/.test(state),
+        active: /^(downloading|stalledDL|forcedDL|metaDL|forcedMetaDL)$/.test(state),
         failed: state === "error",
         problem: state === "error" ? "qBittorrent reports an error" : state === "missingFiles" ? "Files are missing" : null,
       };

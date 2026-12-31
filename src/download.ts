@@ -9,6 +9,7 @@ export interface Torrent {
   problem: string | null;
   submitted?: number;
   failed?: boolean;
+  active?: boolean;
   history?: boolean;
   shared?: boolean;
   tags?: string[];

@@ -79,15 +79,14 @@ test("slow, missing files and a disabled option never trigger a retry", async ()
   assert.equal(app.store.blocks().length, 0);
 });
 
-test("the optional no-progress timer resets on progress and survives polling", async () => {
+test("the optional no-progress timer resets on progress and survives polling", async ctx => {
   const { app, qbit, settings } = await downloads();
   settings({ autoSearch: true, stalledHours: 2 });
   const t = qbit.torrents[0]!;
-  const age = () => {
-    const sent = app.store.sent(t.hash)!;
-    sent.attempt!.progressAt = Date.now() - 3 * 3600000;
-    app.store.saveSent(t.hash, sent);
-  };
+  let now = Date.now();
+  ctx.mock.method(Date, "now", () => now);
+  const age = () => now += 3 * 3600000;
+  await app.checkDownloads();
   age();
   t.progress = 0.1;
   await app.checkDownloads();
@@ -142,4 +141,49 @@ test("search responses mark blocked releases once", async t => {
   });
   assert.equal(res.status, 200);
   assert.equal(mark.mock.callCount(), 1);
+});
+
+test("time paused, queued and offline does not count as active downloading", async ctx => {
+  const { app, cfg, qbit, settings } = await downloads();
+  let now = Date.now();
+  ctx.mock.method(Date, "now", () => now);
+  settings({ autoSearch: true, stalledHours: 2 });
+  const job = qbit.torrents[0]!;
+  await app.checkDownloads();
+  for (const state of ["pausedDL", "queuedDL", "stoppedDL"]) {
+    job.state = state;
+    await app.checkDownloads();
+    now += 3 * 3600000;
+    job.state = "downloading";
+    await app.checkDownloads();
+    assert.equal(app.store.blocks().length, 0);
+  }
+  app.store.close();
+  now += 3 * 3600000;
+  const again = new App(cfg);
+  await again.checkDownloads();
+  assert.equal(again.store.blocks().length, 0);
+  again.store.close();
+});
+
+test("a missing disk or simultaneous errors across categories stop automatic blocks", async () => {
+  const { renameSync } = await import("node:fs");
+  for (const missing of [false, true]) {
+    const { app, qbit, cfg } = await downloads();
+    const first = qbit.torrents[0]!;
+    first.state = "error";
+    if (missing) {
+      const dir = cfg.mediaDir + "/Downloads/Audiobooks";
+      renameSync(dir, dir + "-away");
+    } else {
+      const other = addByHand(qbit, "d", "Other");
+      other.category = "Ebooks";
+      other.state = "error";
+      app.store.saveDownload({ ...app.store.download(first.hash)!, kind: "ebook", hash: other.hash });
+      app.store.saveSent(other.hash, app.store.sent(first.hash));
+    }
+    await app.checkDownloads();
+    assert.equal(app.store.blocks().length, 0);
+    assert.match(app.problems.qbittorrent!, /disk/);
+  }
 });

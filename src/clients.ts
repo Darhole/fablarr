@@ -68,7 +68,7 @@ export function client(cfg: Config): Client {
         throw new Error("A Transmission job has both book labels. Remove one label before importing");
       return category => torrents.filter((t: any) => Array.isArray(t.labels) && t.labels.includes(category))
         .map((t: any) => ({ ...torrent(t.hashString, t.name, t.downloadDir, t.percentDone, ![1, 2].includes(t.status), t.error),
-          failed: t.error === 3 })); // 1 and 2 are tracker warnings or errors, not a failed torrent.
+          active: t.status === 4, failed: t.error === 3 })); // 1 and 2 are tracker warnings or errors, not a failed torrent.
     },
     async files(hash) {
       const { torrents } = await transmission("torrent-get", { ids: [hash], fields: ["files", "fileStats"] });
@@ -121,7 +121,8 @@ export function client(cfg: Config): Client {
       return category => {
         const dir = kinds.map(k => folders(cfg, k)).find(f => f.category === category)!.remote;
         return Object.entries(rows).filter(([, t]: any) => path.normalize(t.save_path).replace(/\/$/, "") === dir)
-          .map(([hash, t]: any) => torrent(hash, t.name, t.save_path, t.progress / 100, ["Seeding", "Paused", "Queued"].includes(t.state), t.state === "Error"));
+          .map(([hash, t]: any) => ({ ...torrent(hash, t.name, t.save_path, t.progress / 100,
+            ["Seeding", "Paused", "Queued"].includes(t.state), t.state === "Error"), active: t.state === "Downloading" }));
       };
     },
     async files(hash) {
