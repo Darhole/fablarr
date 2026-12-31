@@ -12,7 +12,7 @@ When Fablarr recognizes a series, **Show missing books** lists the audiobooks an
 
 [Set up a recycle bin](setup.md#recycle-bins-and-format-upgrades) and enable deletion first. Open a library book and press **Delete files**. Check the title, folder, file count and size. Choose **Recycle and return to Wanted** to pause automatic search for this book until you search by hand, or **Recycle and leave the list**. A hard-linked download keeps seeding and using space.
 
-In **Settings > Media Management > Recycle bin**, press **Restore** to return a book to its original folder. An occupied folder or another copy on the list stops the restore. A warning beside a bin entry identifies a problem with that book. Other entries can still expire. To go back to a version from before an upgrade, recycle the replacement first. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
+In **Settings > Media Management > Recycle bin**, press **Restore** to return a book to its original folder. That isn't possible if something else is in the folder now, or the book is on your list again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to a version from before an upgrade, recycle the replacement first. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
 
 ## Format upgrades
 
@@ -45,7 +45,7 @@ Added books go on the wanted list. If automatic search is on, Fablarr can downlo
 - **Editions** lists the different recordings of an audiobook. Pick one, and only releases that name its first narrator will match.
 - **Details** has everything else: the required narrator, correcting the title, author or series, and removing the book from the list. Removing it never touches any files.
 
-Search leaves out edition labels such as “(Full-Cast Edition)” and tries both titles when it knows a book by two names. Fablarr rules out releases uploaded before the chosen edition’s year, even if the title says “Full Cast”. A missing edition alone otherwise leaves the choice to you.
+Searches leave out edition labels such as “(Full-Cast Edition)”, and use both titles of a book that Fablarr knows by two. A release uploaded before your edition's year is ruled out, even if it says “Full Cast”. One that doesn't name your edition is left for you to decide.
 
 A result without a matching client tells you which client to set up. Usenet posts outside your age limits also show why they cannot download.
 
@@ -64,7 +64,7 @@ A result without a matching client tells you which client to set up. Usenet post
 
 By default, a failed download waits for you in Review. Under **Settings > Searching** you can have Fablarr block that release and try the next one. Choose any of these:
 
-- **Torrents the client reports as errored.** rTorrent doesn't report this reliably, so use the next one there.
+- **Torrents the client reports as errored.** rTorrent doesn't report this reliably, so for rTorrent use the one below.
 - **Also block torrents with no progress,** after the hours you set. Only time spent downloading counts, and it starts over when Fablarr restarts.
 - **Failed or encrypted Usenet jobs.**
 
@@ -91,7 +91,7 @@ Each part has its own **Save** button. What you've typed on one stays while you 
 - **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
 - **Searching:**
   - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
-  - **Release preferences** starts on Prefer torrents. Choose Prefer Usenet or No preference if you like. With no preference, Usenet comes after torrents with at least 10 seeders and before those with fewer. Retention is the oldest post in days and minimum age is the youngest in minutes. Zero disables each limit. An unknown date cannot pass an active limit. Fablarr uses the original Usenet post date when available.
+  - **Release preferences** starts on Prefer torrents. With No preference, a torrent with 10 or more seeders beats Usenet, and Usenet beats a torrent with fewer. Retention is the oldest a post may be, in days. Minimum age is the youngest, in minutes. Zero turns a limit off. With a limit on, posts without a date are ruled out.
   - **[Block failed downloads and try the next one](#failed-downloads)**, and the list of blocked releases.
   - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
 - **Requests:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit.

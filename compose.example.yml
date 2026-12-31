@@ -8,6 +8,7 @@ services:
     environment:
       TRACKER_ACCESS: "off" # "on" allows enabled indexers, direct tests, downloads and configured client cleanup
     # The lock still allows imports, including Usenet Move, and bin expiry.
+    extra_hosts: ["host.docker.internal:host-gateway"] # reaches programs on this computer that aren't in Docker
     volumes:
       - ./data:/config
       - /path/to/media:/mnt/media

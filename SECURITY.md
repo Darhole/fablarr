@@ -34,9 +34,9 @@ This is a hobby project, so there's no promised response time. Only the latest v
 ### Before you turn on deleting, upgrades or cleanup
 
 - **Back up your library and Fablarr's database first.**
-- **Deleting and upgrades go through the recycle bin.** After the number of days you set, books there are deleted for good. Zero keeps them.
+- **Deleting and upgrades go through the recycle bin.** After the number of days you set, books there are deleted for good. Zero keeps them forever.
 - **Upgrades trust names.** A mislabelled release can still be the wrong recording. Listen before the old version leaves the bin.
 - **Deleting downloaded files is permanent.** Set your clients to stop torrents at their limit, not remove them, and leave the tags and job names Fablarr adds alone.
-- **Don't let other programs move or replace the same files** while Fablarr is working on them. After a restart it recognizes files by name, size and times, so it can't tell two apart if all of those match.
+- **Don't let other programs move or replace the same files** while Fablarr is working on them. If two files have the same name, size and times, it can't tell them apart after a restart.
 
 [How it works](docs/how-it-works.md#safety-limits) lists what Fablarr does to protect your downloads, library and keys.

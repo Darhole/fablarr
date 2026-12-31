@@ -10,11 +10,11 @@ No. In [Settings > Indexers](docs/setup.md#indexers), add a Torznab or Newznab i
 
 ## Why is there no Download button?
 
-The matching client may be missing, or a Usenet post may fall outside your age limits. The reason appears beside the result. See [Usenet troubleshooting](docs/setup.md#usenet-troubleshooting) for encrypted jobs, missing history, shared folders and disk errors.
+The matching client may be missing, or a Usenet post may fall outside your age limits. The reason appears beside the result.
 
 ## Can I use two download clients at once?
 
-Yes. Choose one torrent client and one Usenet client. Both clients need to see the same completed folders under the same paths. Only qBittorrent has been tried with a real client. Finish active jobs before [switching clients](docs/setup.md#download-client).
+Yes. Choose one torrent client and one Usenet client. Both clients need to see the same completed folders under the same paths. Only qBittorrent has been used for real. The others were tested with pretend services. Finish active jobs before [switching clients](docs/setup.md#download-client).
 
 ## Why is a setting greyed out?
 
@@ -52,9 +52,9 @@ It only upgrades when it's sure which edition you have and that the new one is t
 
 Yes. Open **Settings > Searching > Blocked downloads** and press **Unblock**. This makes the release eligible again. The 24-hour limit still applies and nothing downloads just because you unblocked it.
 
-## Why can I see books while downloads are locked?
+## What still works while Fablarr is locked?
 
-The lock stops new indexer searches and downloads. Catalogue lookups, library scans and imports of completed jobs still work. Automatic search starts off. [Unlocking](docs/setup.md#unlock-it) still leaves you in control of which indexers Fablarr can search.
+Looking up books, scanning your library and importing finished downloads. New searches and downloads don't. [Unlocking](docs/setup.md#unlock-it) still leaves you to choose which indexers Fablarr may search.
 
 ## Why did Test pass but my book never appeared?
 

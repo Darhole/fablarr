@@ -14,7 +14,7 @@
     Ebooks/
   ```
 
-- Choose how your [download client](#download-client) will distinguish audiobooks from ebooks. The default category or label names are `Audiobooks` and `Ebooks`. Deluge uses the two save folders instead.
+- Your [download client](#download-client) tells audiobooks and ebooks apart by category or label, named `Audiobooks` and `Ebooks` unless you change them. Deluge uses the two download folders instead.
 - Optional: a free [Hardcover API key](https://hardcover.app/account/api/keys/new?scope=read:catalog). It fills in series, mostly for ebooks. It only needs the `read:catalog` permission.
 
 ## Install
@@ -46,7 +46,7 @@ You need Docker with Compose. Use Fablarr on a home network you trust. The conne
 4. Open `http://<server address>:8787`. Enter the code, choose a password of at least 12 characters and press **Set password**. Then sign in with any username and that password. A restart makes a new code until a password is set.
 5. In **Settings > Media Management**, check the library and download folders before you connect a client. Fablarr imports finished downloads even while it's locked.
 6. Connect your services. Press **Test**, then **Save**, for each one. Use addresses as Fablarr's container sees them.
-   - **Indexers > Prowlarr:** usually `http://prowlarr:9696`, with its API key.
+   - **Indexers > Prowlarr:** usually `http://prowlarr:9696`, with its API key. If it's on the same computer but outside Docker, use `http://host.docker.internal:9696`.
    - **Download Clients:** [your torrent client, Usenet client or both](#download-client).
    - **General > Hardcover:** its key, if you have one.
 
@@ -85,10 +85,7 @@ Suppose the client mounts your media at `/data` and Fablarr mounts the same file
 | SABnzbd audiobooks | `/data/Downloads/Audiobooks` | `/mnt/media/Downloads/Audiobooks` |
 | NZBGet ebooks | `/data/Downloads/Ebooks` | `/mnt/media/Downloads/Ebooks` |
 
-- In SABnzbd, set the completed folder to `/data/Downloads`. Create category `Audiobooks` with folder `Audiobooks`. A job finishing in `/data/Downloads/Audiobooks/Job1` appears under `/mnt/media/Downloads/Audiobooks/Job1`. Use `/mnt/media/Audiobooks` for the library.
-- In NZBGet, set the `Ebooks` category destination to `/data/Downloads/Ebooks` and keep job subfolders enabled. A job finishing in `/data/Downloads/Ebooks/Job2` appears under `/mnt/media/Downloads/Ebooks/Job2`. Use `/mnt/media/Ebooks` for the library.
-
-Repeat for the other book type in your chosen client.
+In SABnzbd, set the completed folder to `/data/Downloads`, and give the category `Audiobooks` the folder `Audiobooks`. In NZBGet, keep job subfolders on. Do the same for the other book type.
 
 ### Usenet troubleshooting
 
@@ -101,16 +98,16 @@ Repeat for the other book type in your chosen client.
 
 ### Torrent clients
 
-The example addresses use Docker service names. For a client that runs on the same Mac or PC outside Docker, use `host.docker.internal` instead.
+The example addresses use Docker service names. For a client on the same computer but outside Docker, use `host.docker.internal` instead.
 
 | Client | Example address | Login and matching |
 |---|---|---|
 | qBittorrent | `http://qbittorrent:8080` | Username and password or a 5.2+ API key. Create both categories first. |
-| Transmission 4 | `http://transmission:9091/transmission/rpc` | RPC username and password. Category names become labels. Use a version with the Transmission 4 legacy RPC interface. |
+| Transmission 4 | `http://transmission:9091/transmission/rpc` | RPC username and password. Category names become labels. |
 | Deluge 2 | `http://deluge:8112/json` | Web UI password. Connect the Web UI to its daemon first. Fablarr follows everything saved directly in each dedicated download folder. Labels are ignored. |
-| rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. For downloads use only letters A–Z, digits, dots, underscores and hyphens in labels and path components. |
+| rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. In labels and download folder names, use only letters A–Z, digits, dots, underscores and hyphens. |
 
-For **Media folder as the client sees it**, enter `/data` if the client saves to `/data/Downloads/Audiobooks`. Turn off any rule in the client that moves these downloads when they finish.
+**Media folder as the client sees it** is the folder that holds `Downloads`, written the way the client knows it. It starts as `/mnt/media`, so change it if your client uses another path: `/data` if it saves to `/data/Downloads/Audiobooks`, or the full path on the computer, such as `/Users/you/media`, if it runs outside Docker. Turn off any rule in the client that moves these downloads when they finish.
 
 **To switch clients,** let active downloads finish first, as they stay in the old client. If the new one can't do your [seeding rule](#seeding-and-cleanup), Fablarr asks you to change that first. If `compose.yml` sets qBittorrent's address or login, remove those lines and run `docker compose up -d`.
 
@@ -132,8 +129,8 @@ Set the client to stop torrents at their limit, not remove them. It could remove
 | Transmission 4 | Forever, its own rules or a ratio | It stopped, and reports that it met its goal |
 | Deluge 2 | Forever, its own rules or a ratio | Never |
 | rTorrent | Set them in rTorrent | Never |
-| SABnzbd | | Finished. Failed ones too, if you [block failed downloads](using.md#failed-downloads) |
-| NZBGet | | Finished without problems. Failed ones stay, as NZBGet would delete their files |
+| SABnzbd | None to set | Finished. Failed ones too, if you [block failed downloads](using.md#failed-downloads) |
+| NZBGet | None to set | Finished without problems. Failed ones stay, as NZBGet would delete their files |
 
 Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, downloads from before you had this version, ones that share files with another, and anything it can't check. Keep the tags and job names it adds. While Fablarr is locked, it removes nothing.
 
@@ -152,7 +149,7 @@ Hard links only work if a library and its downloads are on the same disk **and i
       - /srv/books:/mnt/media/books
 ```
 
-The settings to match, for a client that isn't in Docker:
+Create the folders below under `/srv` before you save. The settings to match, for a client that isn't in Docker:
 
 | Type | Library | Downloads | Download folder on the client |
 |---|---|---|---|
@@ -161,7 +158,7 @@ The settings to match, for a client that isn't in Docker:
 
 ### Names
 
-**New book folders** has three styles. The first is the default:
+**New book folders** offers these, starting with the first:
 
 - `Author / Series / 02 - Title`, or `Author / Title` for a book without a series
 - `Author / Title`
@@ -187,7 +184,7 @@ Choose what happens to a finished torrent and a finished Usenet job:
 [Deleting books](using.md#delete-and-restore-books) and [upgrades](using.md#format-upgrades) both start off, and both need a recycle bin.
 
 1. Back up your library and Fablarr's database.
-2. Make a folder for each book type's bin, on the same disk and mount as its library but outside the library and Downloads. For the example above, that's `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`.
+2. On the server, make a bin folder for each book type, on the same disk as its library but outside the library and Downloads. With the default folders, make `Recycle/Audiobooks` and `Recycle/Ebooks` inside your media folder. In step 4, those are `/mnt/media/Recycle/Audiobooks` and `/mnt/media/Recycle/Ebooks`. In the two-disk example, make `/srv/audio/Recycle` and `/srv/books/Recycle`, and enter `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`.
 3. In **Settings > Media Management > Deleting and upgrades**, tick what you want. The bin settings then appear.
 4. Enter the bin folders and how many days to keep books. It starts at 30, and 0 keeps them forever. For upgrades, also choose the format that's good enough to stop at.
 5. Press **Save Media Management**.
@@ -211,7 +208,7 @@ docker compose logs fablarr
 
 Use the new setup code to choose a password. If you use `APP_PASSWORD` or `APP_PASSWORD_FILE`, change that value instead and run `docker compose up -d --force-recreate`.
 
-## Settings
+## Settings in compose.yml
 
 You can set all of this in the page. If you'd rather use `compose.yml`, those values win, and the page shows them but can't change them. After a change, run `docker compose up -d`.
 
@@ -228,7 +225,7 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | | Used when there's no API key |
 | `HARDCOVER_API_KEY` | | Optional |
 | `MEDIA_DIR` | `/mnt/media` | The media folder as Fablarr sees it |
-| `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | Media root as the download client sees it. A remote path for a book type takes precedence |
+| `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The media folder as the download client sees it. A Remote Path Mapping for a book type wins |
 | `DATA_DIR` | `/config` | Where it keeps its records |
 | `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
 | `ALLOWED_HOSTS` | | Extra names you open it with, separated by commas. IP addresses, `localhost` and `.local` names always work |
@@ -241,7 +238,7 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 4. In **Settings > Indexers**, [select Prowlarr indexers or enable direct connections](#indexers). None start enabled on a fresh install.
 5. Leave automatic search off until you've picked a few books yourself and like the results.
 
-If a selected indexer disappears, is disabled or its identity changes in Prowlarr, Fablarr clears the selection and turns automatic search off when it detects the change. Reload Settings, check the list and tick the indexers you trust again.
+If an indexer you ticked is removed, switched off or changed in Prowlarr, Fablarr clears your ticks and turns automatic search off. Reload Settings and tick the ones you trust again.
 
 To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command. Downloads in your client carry on, and so do imports, emptying the bin and Discord posts. Your choices are kept for when you unlock it, including automatic search.
 
@@ -281,6 +278,8 @@ All four events start ticked. Leave the URL blank to keep a saved webhook. **Rem
 Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include indexer keys. This backup doesn't include your books, recycle bins, `compose.yml` or secret files, so back those up separately.
 
 **Settings > General** shows your version. The [changes](../CHANGELOG.md) say what's new, and whether an update needs anything from you.
+
+You need the `sqlite3` command. macOS has it. On Debian and Ubuntu, install the `sqlite3` package.
 
 ```sh
 umask 077

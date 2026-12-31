@@ -180,7 +180,7 @@ function media(layout, bin, formats, reload) {
     upgradeHint.hidden = !Object.values(inputs).some(fields => fields.upgrade.checked);
   }
   const upgradeHint = line("Needs a recycle bin, where the previous version goes. Upgrades need a clear English match with the same year and, for audiobooks, the same narrators. Automatic search checks weekly, after wanted books.");
-  const binHints = h("div", {}, line("Create each bin on its library disk, outside libraries and Downloads. A hard-linked download still takes up the space."),
+  const binHints = h("div", {}, line("Create each bin on its library disk, outside libraries and Downloads. Deleting a book frees no space while a hard-linked download still has its files."),
     line("Expired books are permanently removed. A changed book or a folder Fablarr cannot verify stays in place."));
   const result = notice("");
   for (const [kind, title] of [["audiobook", "Audiobooks"], ["ebook", "Ebooks"]]) {
