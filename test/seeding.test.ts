@@ -100,3 +100,55 @@ test("keeps originals if the client acknowledges removal but still uses the file
   assert.equal(calls, 1);
   assert.ok(existsSync(source));
 });
+
+test("effective inherited goals respect MatchAll, inherited modes and MatchAny", async () => {
+  for (const mode of ["MatchAll", "Default", "MatchAny", undefined]) {
+    const { app, qbit, t } = await sent({ ...limits, mode: "client" });
+    Object.assign(t, { state: "stoppedUP", ratio: 2, ratio_limit: -2, max_ratio: 1.5, max_seeding_time: 60,
+      seeding_time_limit: -2, seeding_time: 120, share_limits_mode: mode });
+    await app.checkDownloads();
+    if (mode === "MatchAll" || mode === "Default") {
+      assert.equal(qbit.torrents.length, 1);
+      t.seeding_time = 3600;
+      await app.checkDownloads();
+    }
+    assert.equal(qbit.torrents.length, 0);
+  }
+  assert.equal((await sent()).t.form?.shareLimitsMode, "MatchAny");
+});
+
+test("client changes reject unsupported saved seeding limits and cleanup before saving", async () => {
+  const { app, cfg } = await setup();
+  const change = () => app.saveConnection("qbit", { QBIT_CLIENT: "Deluge", QBIT_URL: "http://localhost.invalid/json", QBIT_PASSWORD: "dummy" });
+  await app.saveRules(limits);
+  await assert.rejects(change(), /Remove finished torrents/);
+  await app.saveRules({ ...limits, torrents: false });
+  await assert.rejects(change(), /Days seeding/);
+  assert.equal(cfg.client, "qBittorrent");
+  await app.saveRules({ ...limits, torrents: false, days: 0 });
+  await change();
+  assert.equal(cfg.client, "Deluge");
+});
+
+test("the seeding form follows the client without discarding edits", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = readFileSync(new URL("../public/connections.js", import.meta.url), "utf8");
+  const labels = new Map<string, any>();
+  function h(tag: string, props: object, ...children: any[]) {
+    const el = { tag, ...props, children, options: children.flat(), value: tag === "select" ? "limits" : "" };
+    if (tag === "label") labels.set(children[0], el);
+    return el;
+  }
+  const form = runInNewContext(source.slice(source.indexOf("function seeding(")) + '\nseeding(saved, "qBittorrent")',
+    { saved: limits, h, line: h, button: h });
+  const ratio = labels.get("Ratio").children[1];
+  ratio.value = "3";
+  const cleanup = form.children.find((c: any) => c.tag === "div" && c.children[0]?.children?.[1]?.includes?.("Remove finished torrents"));
+  for (const client of ["Transmission", "Deluge", "rTorrent", "qBittorrent"]) {
+    form.setClient(client);
+    assert.equal(labels.get("Days seeding").hidden, client !== "qBittorrent");
+    assert.equal(labels.get("Seeding for new torrents").hidden, client === "rTorrent");
+    assert.equal(cleanup.hidden, ["Deluge", "rTorrent"].includes(client));
+    assert.equal(ratio.value, "3");
+  }
+});

@@ -79,7 +79,10 @@ export class QBit {
         progress: Number(t.progress),
         tags: String(t.tags ?? "").split(",").map(s => s.trim()),
         stopped: /^(paused|stopped)UP$/.test(state), ratio: t.ratio, seconds: t.seeding_time,
-        ratioLimit: t.ratio_limit, minutesLimit: t.seeding_time_limit,
+        ratioLimit: t.max_ratio ?? t.ratio_limit, minutesLimit: t.max_seeding_time ?? t.seeding_time_limit,
+        // Before 5.3 the first goal always counted. Default can inherit MatchAll from a category.
+        requireAll: t.share_limits_mode !== undefined && t.share_limits_mode !== "MatchAny",
+        unknownGoal: t.max_inactive_seeding_time >= 0 || t.min_seed_count >= 0,
         done: Number(t.progress) === 1 && /^(uploading|(stalled|queued|paused|stopped|forced)UP)$/.test(state),
         active: /^(downloading|stalledDL|forcedDL|metaDL|forcedMetaDL)$/.test(state),
         failed: state === "error",
@@ -116,6 +119,8 @@ export class QBit {
       form.set("ratioLimit", String(rules.mode === "limits" && rules.ratio || -1));
       form.set("seedingTimeLimit", String(rules.mode === "limits" && rules.days * 1440 || -1));
       form.set("inactiveSeedingTimeLimit", "-1");
+      form.set("minSeedCountLimit", "-1");
+      if (rules.mode === "limits") form.set("shareLimitsMode", "MatchAny");
     }
     const res = await this.#call("/api/v2/torrents/add", { method: "POST", body: form }, check);
     if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails.") throw new Error("qBittorrent didn't accept the torrent");

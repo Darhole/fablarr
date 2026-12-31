@@ -6,6 +6,7 @@ import { type Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { Prowlarr } from "./prowlarr.ts";
 import { usenet } from "./usenet.ts";
+import { rules } from "./seeding.ts";
 import { client } from "./clients.ts";
 import type { Store } from "./store.ts";
 
@@ -157,6 +158,7 @@ export class Connections {
   save(cfg: Config, service: Service, data: Values) {
     const v = service === "hardcover" && data.remove === "yes" && !this.#fixed.has("HARDCOVER_API_KEY")
       ? { ...this.#values, HARDCOVER_API_KEY: "" } : this.#candidate(service, data);
+    if (service === "qbit") rules(this.#store.rules(), v.QBIT_CLIENT);
     if (cfg.layout) layout({ ...cfg, qbitMediaDir: v.QBIT_MEDIA_DIR! }, cfg.layout);
     const saved = this.#store.connections();
     for (const name of fields[service]) {

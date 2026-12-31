@@ -118,7 +118,7 @@ function passwordForm() {
 /** The parts of Settings about other programs. Saving one draws only that part again, so edits elsewhere stay. */
 export function connections(prowlarrSaved) {
   const draw = {
-    seeding: ({ rules }) => seeding(rules, () => reload("seeding")),
+    seeding: ({ rules, fields }) => seeding(rules, fields.QBIT_CLIENT.value, () => reload("seeding")),
     media: ({ layout, bin, formats }) => media(layout, bin, formats, () => reload("media")),
     prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await reload("prowlarr"); prowlarrSaved(); }),
     qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => reload("qbit")),
@@ -134,6 +134,7 @@ export function connections(prowlarrSaved) {
   async function reload(name) {
     await refresh(false);
     await load(name);
+    if (name === "qbit") panels.seeding.firstElementChild?.setClient?.(panels.qbit.querySelector("select").value);
   }
   load(...Object.keys(draw)).catch(e => Object.values(panels).forEach(p => p.replaceChildren(notice(e.message, "warn"))));
   return panels;
@@ -268,12 +269,13 @@ function chooseBooks() {
   openDialog("Rename existing books", line("Uses saved Media Management settings. Hard-linked downloads are unaffected."), find, preview, list);
 }
 
-function seeding(saved, reload) {
+function seeding(saved, client, reload) {
   const mode = h("select", {}, [["forever", "Forever"], ["client", "The client’s own rules"], ["limits", "Ratio or days"]]
     .map(([value, label]) => h("option", { value, selected: saved.mode === value }, label)));
   const ratio = h("input", { type: "number", min: 0, step: "any", value: saved.ratio });
   const days = h("input", { type: "number", min: 0, step: 1, value: saved.days });
-  const limits = h("div", {}, h("label", {}, "Ratio", ratio), h("label", {}, "Days seeding", days),
+  const time = h("label", {}, "Days seeding", days);
+  const limits = h("div", {}, h("label", {}, "Ratio", ratio), time,
     line("Zero skips a limit. The first limit reached counts."));
   const checks = {};
   function removal(key, label) {
@@ -285,23 +287,33 @@ function seeding(saved, reload) {
       h("label", { class: "check" }, files, "Also delete the imported files from Downloads"));
   }
   const torrents = removal("torrents", "torrents");
+  const selection = h("label", {}, "Seeding for new torrents", mode);
+  const cleanup = () => ["qBittorrent", "Transmission"].includes(client);
   mode.onchange = () => {
-    limits.hidden = mode.value !== "limits";
-    torrents.hidden = mode.value === "forever";
+    selection.hidden = client === "rTorrent";
+    time.hidden = client !== "qBittorrent";
+    mode.options[2].textContent = time.hidden ? "Ratio" : "Ratio or days";
+    limits.hidden = selection.hidden || mode.value !== "limits";
+    torrents.hidden = !cleanup() || mode.value === "forever";
   };
-  mode.onchange();
-  return h("section", { class: "editor" }, h("h2", {}, "Seeding and cleanup"),
-    h("label", {}, "Seeding for new torrents", mode), limits,
-    line("qBittorrent supports ratio and days. Transmission and Deluge support ratio. Set rules in rTorrent itself, even for unlimited seeding."),
+  const section = h("section", { class: "editor" }, h("h2", {}, "Seeding and cleanup"),
+    selection, limits,
+    line("Set all rTorrent limits in the client. Only qBittorrent and Transmission support torrent cleanup. Use a stop action in the client."),
     line("Older Transmission installs keep their client limits until you save here."),
-    line("Only qBittorrent and Transmission support torrent cleanup. Use a stop action in the client. Forever disables torrent cleanup."),
     line("Only jobs sent by Fablarr with a verified full import qualify. Shared files, uncertain goals and manual selections stay. Deleting files is permanent."),
     torrents, removal("usenet", "Usenet jobs"),
     button("Save seeding and cleanup", async () => {
-      const data = { mode: mode.value, ratio: Number(ratio.value), days: Number(days.value) };
+      const data = { mode: selection.hidden ? "client" : mode.value, ratio: Number(ratio.value), days: time.hidden ? 0 : Number(days.value) };
       for (const [key, input] of Object.entries(checks)) data[key] = input.checked;
+      if (!cleanup()) data.torrents = data.torrentFiles = false;
       await api("POST", "/seeding", data);
       await reload();
       toast("Seeding and cleanup saved");
     }, { class: "main" }));
+  section.setClient = value => {
+    client = value;
+    mode.onchange();
+  };
+  mode.onchange();
+  return section;
 }

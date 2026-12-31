@@ -17,6 +17,8 @@ export interface Torrent {
   finished?: boolean;
   ratio?: number;
   ratioLimit?: number;
+  requireAll?: boolean;
+  unknownGoal?: boolean;
   seconds?: number;
   minutesLimit?: number;
   jobId?: string | number;
