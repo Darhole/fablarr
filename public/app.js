@@ -208,7 +208,7 @@ function settings() {
       if (askSettings) await api("POST", "/ask-settings", askSettings());
       await refresh(false);
       toast("Settings saved");
-    }, { class: "main" }), connections(), discord())];
+    }, { class: "main" }), discord(), connections())];
 }
 
 const nav = document.querySelector("nav");

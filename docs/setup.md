@@ -199,7 +199,7 @@ Keep the request key private. Anyone with it can ask for books as a Silo admin, 
 ### Post requests to Discord
 
 1. In Discord, open the settings of the channel you want and go to Integrations > Webhooks. Make a webhook and copy its URL.
-2. In Fablarr, go to Settings > Discord, below the connections. Paste the URL and press **Test**. A short message appears in the channel.
+2. In Fablarr, go to Settings > Discord, just above Connections. Paste the URL and press **Test**. A short message appears in the channel.
 3. Choose what to post and press **Save Discord**.
 
 Silo's own webhook can post in the same channel. Everyone who can read the channel sees who asked for what. Anyone with the webhook's URL can post there, so keep it private.
