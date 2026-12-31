@@ -70,7 +70,6 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 | `DATA_DIR` | `/config` | Where it keeps its records |
 | `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
 | `ALLOWED_HOSTS` | | Extra names you open it with, separated by commas. IP addresses, `localhost` and `.local` names always work |
-| `REQUEST_KEY` | | Lets another app ask for books on people's behalf. Without it, none can |
 
 ## Unlock it
 
@@ -84,40 +83,30 @@ To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
 
 ## Let people ask for books in Silo
 
-1. Make a long random key and save it as `secrets/request_key`:
-
-   ```sh
-   (umask 077 && openssl rand -hex 32 > secrets/request_key)
-   ```
-
-2. In `compose.yml`, add the key to both secrets lists and put Fablarr on Silo's network. These are only the lines to add or change, so keep the rest:
+1. In `compose.yml`, put Fablarr on Silo's network. These are only the lines to add or change, so keep the rest:
 
    ```yaml
    services:
      fablarr:
        environment:
-         REQUEST_KEY_FILE: /run/secrets/request_key
          ALLOWED_HOSTS: fablarr
-       secrets: [prowlarr_api_key, qbit_api_key, fablarr_password, request_key] # the ones you have, plus the last
        networks: [default, silo]
 
    networks:
      silo: { name: silo_default, external: true }
-
-   secrets:
-     request_key: { file: ./secrets/request_key }
    ```
 
    `silo_default` is the usual name of Silo's network. `docker network ls` lists yours.
 
-3. Run `docker compose up -d`.
+2. Run `docker compose up -d`.
+3. In Fablarr, open Settings > Requests from other people. Press **Make a key**, then **Copy**.
 4. Install [Fablarr for Silo](https://github.com/Darhole/fablarr-silo/blob/main/docs/setup.md), and give it `http://fablarr:8787` and the key.
 
 Keep the request key private. Anyone with it can ask for books as a Silo admin, or see and withdraw other people's requests. It doesn't open Fablarr's own page.
 
 ## Update and back up
 
-Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because saved search results can include your Prowlarr key. Back up `compose.yml` and `secrets` separately.
+Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and `secrets` separately.
 
 ```sh
 mkdir -p backups

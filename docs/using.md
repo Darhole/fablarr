@@ -43,7 +43,7 @@ What's downloading, what's been imported or ignored, and a history.
 - **Sites to search:** only the ones you tick are ever searched.
 - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
 - **Words to ignore in titles:** for labels a site adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
-- **Requests from other people:** whether new people may ask, whether requests wait for you, and how many books each person gets. Below that, everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit, which saves by itself.
+- **Requests from other people:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Below that, everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit, which saves by itself.
 
 ## Requests from other people
 

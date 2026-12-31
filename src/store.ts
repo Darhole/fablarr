@@ -289,6 +289,16 @@ export class Store {
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('asks', ?)").run(JSON.stringify(s));
   }
 
+  /** What other apps send to ask for books. Null until the owner makes one, and then none can. */
+  requestKey(): string | null {
+    const row: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'requestKey'").get();
+    return row?.value ?? null;
+  }
+  saveRequestKey(key: string | null): void {
+    if (key) this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('requestKey', ?)").run(key);
+    else this.#db.prepare("DELETE FROM settings WHERE key = 'requestKey'").run();
+  }
+
   log(text: string, itemId?: number | null): void {
     this.#db.prepare("INSERT INTO history (at, text, itemId) VALUES (?, ?, ?)").run(Date.now(), text, itemId ?? null);
     this.#db.exec("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 5000");

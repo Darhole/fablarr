@@ -1,5 +1,5 @@
 // The web page and the small API behind it.
-import { timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
@@ -103,8 +103,9 @@ export function createWebServer(app: App): Server {
     return passwordGuard(given && given.slice(given.indexOf(":") + 1), app.cfg.password);
   }
   async function keyProblem(req: IncomingMessage): Promise<[number, string] | null> {
-    if (!app.cfg.requestKey) return [401, "Requests from other apps are off"];
-    return keyGuard(req.headers["x-api-key"]?.toString(), app.cfg.requestKey);
+    const key = store.requestKey();
+    if (!key) return [401, "Requests from other apps are off"];
+    return keyGuard(req.headers["x-api-key"]?.toString(), key);
   }
 
   async function refuse(req: IncomingMessage, url: URL): Promise<[number, string] | null> {
@@ -173,7 +174,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
-    if (route === "GET /people") return { settings: store.askSettings(), people: store.people() };
+    if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
       const item = store.item(id);
       return { ...item, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
@@ -185,6 +186,11 @@ export function createWebServer(app: App): Server {
     const data = await body(req);
     if (route === "POST /items") return app.add(kind(data.kind), book(data.book));
     if (route === "POST /scan") return app.scan();
+    if (route === "POST /request-key") {
+      store.saveRequestKey(randomBytes(32).toString("hex"));
+      return { key: store.requestKey() };
+    }
+    if (route === "DELETE /request-key") return store.saveRequestKey(null);
     if (route === "POST /asks/<id>/approve") return requests.decide(id, true, null);
     if (route === "POST /asks/<id>/decline") return requests.decide(id, false, optional(data.reason, 300));
     if (route === "POST /people")

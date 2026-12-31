@@ -12,7 +12,7 @@ const zoe = "silo:7:a", sam = "silo:8:a", boss = "silo:1:a";
 /** An app that answers every lookup with `books`, and a way to call it as a person. */
 async function asking(books: Book[] = [harbor]) {
   const s = await setup();
-  s.app.cfg.requestKey = KEY;
+  s.app.store.saveRequestKey(KEY);
   s.app.lookup.find = async (_query, wait = Infinity, waitForBackup = Infinity) => {
     assert.ok(wait + waitForBackup <= 7000); // as the plugin expects
     return books;
@@ -199,7 +199,7 @@ test("the request key and the password each open only their own part", async () 
   const start = performance.now();
   assert.equal(await status("/api/requests/v1/check", { "x-api-key": "wrong" }), 401);
   assert.ok(performance.now() - start >= 950);
-  app.cfg.requestKey = "";
+  app.store.saveRequestKey(null);
   assert.equal(await status("/api/requests/v1/check", { "x-api-key": "" }), 401);
   assert.equal(await status("/api/requests/v1/check", {}), 401);
 });
@@ -227,4 +227,24 @@ test("everyone waiting follows a book once its title is corrected, or it's found
     const { requests, me } = await call(person, "GET", "/requests");
     assert.deepEqual([requests[0].status, me.limit.left], ["available", 10]);
   }
+});
+
+test("the owner makes, changes and turns off the key on the page", async () => {
+  const { app, url } = await setup().then(async (s) => ({ ...s, url: await serveApp(s.app) }));
+  const own = async (method: string, path: string) => {
+    const res = await fetch(`${url}/api${path}`, { method, headers: { "content-type": "application/json" }, ...(method === "GET" ? {} : { body: "{}" }) });
+    return (await res.json()) as any;
+  };
+  const check = async (key: string) => (await fetch(`${url}/api/requests/v1/check`, { headers: { "x-api-key": key } })).status;
+  assert.equal((await own("GET", "/people")).key, null);
+  assert.equal(await check("anything"), 401);
+  const { key: first } = await own("POST", "/request-key");
+  assert.match(first, /^[0-9a-f]{64}$/);
+  assert.deepEqual([(await own("GET", "/people")).key, await check(first)], [first, 200]);
+  const { key: second } = await own("POST", "/request-key");
+  assert.notEqual(second, first);
+  assert.deepEqual([await check(first), await check(second)], [401, 200]);
+  assert.doesNotMatch(JSON.stringify(await own("GET", "/state")), new RegExp(second));
+  await own("DELETE", "/request-key");
+  assert.deepEqual([await check(second), app.store.requestKey()], [401, null]);
 });

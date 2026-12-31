@@ -14,8 +14,7 @@ services:
       QBIT_MEDIA_DIR: /path/to/media # the same folder, as qBittorrent sees it
       APP_PASSWORD_FILE: /run/secrets/fablarr_password
       # HARDCOVER_API_KEY_FILE: /run/secrets/hardcover_api_key # optional: also add it to both secrets lists
-      # REQUEST_KEY_FILE: /run/secrets/request_key # optional: lets Fablarr for Silo ask for books. Also add it to both secrets lists
-      # ALLOWED_HOSTS: fablarr # goes with it
+      # ALLOWED_HOSTS: fablarr # optional: for Fablarr for Silo
     secrets: [prowlarr_api_key, qbit_api_key, fablarr_password]
     volumes:
       - ./data:/config
@@ -32,4 +31,3 @@ secrets:
   qbit_api_key: { file: ./secrets/qbit_api_key }
   fablarr_password: { file: ./secrets/fablarr_password }
   # hardcover_api_key: { file: ./secrets/hardcover_api_key }
-  # request_key: { file: ./secrets/request_key }

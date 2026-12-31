@@ -106,6 +106,35 @@ function personRow(p) {
   return row;
 }
 
+/** The key another app needs. Changing it cuts off whatever uses the old one, so that asks first. */
+function keyRow(key) {
+  const box = h("div", { class: "key" });
+  const change = (method, done) => async () => {
+    const answer = await api(method, "/request-key");
+    if ($("dialog").open) closeDialog();
+    box.replaceWith(keyRow(answer?.key));
+    toast(done);
+  };
+  if (!key) {
+    box.append(line("To let people ask for books in Silo, make a key and enter it in the Fablarr for Silo plugin."),
+      button("Make a key", change("POST", "Key made")));
+    return box;
+  }
+  const field = h("input", { type: "text", value: key, readOnly: true, id: "request-key", onfocus: () => field.select() });
+  const sure = (title, text, method, done) => () => openDialog(title, h("p", {}, text),
+    h("div", { class: "actions" }, button("Cancel", closeDialog), button(title, change(method, done), { class: "main" })));
+  box.append(h("label", { htmlFor: "request-key" }, "Request key"), field, h("div", { class: "actions" },
+    button("Copy", () => {
+      field.select();
+      // The newer way to copy only works on encrypted pages.
+      toast(document.execCommand("copy") ? "Key copied" : "Press Command or Ctrl and C to copy it");
+    }),
+    button("Make a new key", sure("Make a new key", "The old key stops working at once. Enter the new one in the Fablarr for Silo plugin.", "POST", "New key made")),
+    button("Turn off", sure("Turn off", "Nobody can ask for books until you make a new key. Requests so far are kept.", "DELETE", "Requests from other apps are off"))),
+  line("Enter this in the Fablarr for Silo plugin. Keep it private."));
+  return box;
+}
+
 function settings() {
   const s = state.settings;
   const sites = h("div", {}, line("Checking Prowlarr…"));
@@ -119,13 +148,13 @@ function settings() {
   }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
   const requests = h("div", {}, line("Loading…"));
   let askSettings;
-  api("GET", "/people").then(({ settings: a, people }) => {
+  api("GET", "/people").then(({ key, settings: a, people }) => {
     const newPeople = h("input", { type: "checkbox", checked: a.newPeople });
     const askFirst = h("input", { type: "checkbox", checked: a.askFirst });
     const maxAsks = h("input", { type: "number", min: 0, value: a.maxAsks, ariaLabel: "Books per person" });
     const askDays = h("input", { type: "number", min: 1, value: a.askDays, ariaLabel: "Days" });
     askSettings = () => ({ newPeople: newPeople.checked, askFirst: askFirst.checked, maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
-    requests.replaceChildren(h("label", { class: "check" }, newPeople, "New people may ask for books"),
+    requests.replaceChildren(keyRow(key), h("label", { class: "check" }, newPeople, "New people may ask for books"),
       h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
       h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
       line("Audiobooks and ebooks count together. Admins have no limit."), ...people.map(personRow));
