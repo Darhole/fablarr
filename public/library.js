@@ -113,7 +113,7 @@ function bookTile(book, list, series) {
 function groupTile(key, name, items, params) {
   const sample = items.slice().sort((a, b) => Number(!!b.cover) - Number(!!a.cover)).slice(0, 3);
   return h("a", { class: "lib-tile", href: route(params, { tab: "", [key]: name, q: "", sort: "" }) },
-    h("span", { class: "lib-stack", "aria-hidden": "true" }, sample.map(cover)),
+    h("span", { class: "lib-stack", "aria-hidden": "true" }, sample.map((b) => cover(b))),
     h("span", { class: "lib-copy" }, h("span", { class: "lib-title" }, name),
       h("span", { class: "lib-author" }, count(items.length))));
 }
