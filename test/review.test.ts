@@ -564,3 +564,40 @@ test("editing details keeps the other authors", async () => {
   assert.equal((await save("Mira Weste")).status, 200);
   assert.deepEqual(app.store.item(item.id).authors, ["Mira Weste", "Jo Reed"]);
 });
+
+// Fifth review.
+
+test("discs in different formats and numbered books are kept apart", () => {
+  const groups = (...names: string[]) => groupFiles("audiobook", names.map(file)).map((g) => g.files.join("+")).sort();
+  const discs = ["L/CD1/01.m4a", "L/CD2/01.mp3"];
+  assert.deepEqual(groups(...discs), discs);
+  for (const confirmed of [false, true]) assert.throws(() => planFiles("audiobook", discs.map(file), confirmed), /could be 2 books/);
+  const set = ["S/Book 1 - Low Tide.mp3", "S/Book 2 - High Tide.mp3"];
+  assert.deepEqual(groups(...set), set);
+  assert.throws(() => planFiles("audiobook", set.map(file)), /could be 2 books/);
+  // One book's chapters, and the same disc in two formats, are still simple.
+  assert.equal(planFiles("audiobook", ["B/Tides Book 2 - 01.mp3", "B/Tides Book 2 - 02.mp3"].map(file)).links.length, 2);
+  assert.deepEqual(planFiles("audiobook", ["B/CD1/01.m4a", "B/CD1/01.mp3"].map(file)).links.map((l) => l.from), ["B/CD1/01.mp3"]);
+});
+
+test("a download that comes back has to fit what's wanted now", async () => {
+  const { app, cfg, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  await app.searchAndGrab(item.id);
+  const t = qbit.torrents.pop()!;
+  t.name = "Low Tide - Mira West read by John Reed M4B";
+  await app.checkDownloads();
+  app.setNarrator(item.id, "Jane Lake");
+  assert.equal(app.store.item(item.id).status, "wanted");
+  qbit.torrents.push(t);
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["L/l.m4b"]);
+  await app.checkDownloads();
+  assert.deepEqual([app.store.item(item.id).status, app.store.downloads()[0]!.status], ["wanted", "unmatched"]);
+});
+
+test("an author's initial isn't a narrator", () => {
+  const want = (title: string, author: string, wantNarrator: string): Wanted => ({ kind: "audiobook", ...book(title, { authors: [author] }), wantNarrator });
+  assert.equal(judge("Low Tide - J. West [M4B]", want("Low Tide", "Jane West", "John West")).verdict, "unsure");
+  assert.equal(judge("On Writing - S. King [M4B]", want("On Writing", "Stephen King", "Stephen King")).verdict, "unsure");
+  assert.equal(judge("On Writing - S. King read by S. King [M4B]", want("On Writing", "Stephen King", "Stephen King")).verdict, "match");
+});

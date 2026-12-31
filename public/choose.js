@@ -235,6 +235,8 @@ export function assign(download) {
         [entry.name, entry.format?.toUpperCase(), entry.size > 0 && size(entry.size)].filter(Boolean).join(" · "))));
     group.value = groups.length === 1 ? (alreadyImported ? "0" : "all") : "";
     const files = h("details", { class: "choice-files", hidden: true });
+    let ticks = [];
+    const ticked = () => ticks.filter((t) => t.checked).map((t) => t.value);
     const problem = h("p", { class: "warn choice-problem", role: "alert" });
     const importBook = button("Import book", async () => {
       if (!isOpen(panel)) return;
@@ -243,23 +245,29 @@ export function assign(download) {
         problem.textContent = "That book is no longer available. Choose another book.";
         return;
       }
-      const selected = group.value === "" ? null : groups[Number(group.value)];
-      if (!selected?.files.length && (group.value !== "all" || alreadyImported)) return;
-      await submit(panel, problem, `${path}/assign`,
-        selected ? { itemId, files: selected.files } : { itemId }, "Book assigned.");
+      const names = ticked();
+      if (!names.length) return;
+      // Leaving everything ticked is the same as handing over the whole download, which may still be arriving.
+      const whole = group.value === "all" && names.length === ticks.length;
+      await submit(panel, problem, `${path}/assign`, whole ? { itemId } : { itemId, files: names }, "Book assigned.");
     }, { class: "main" });
 
     function update() {
-      const selected = group.value === "" ? null : groups[Number(group.value)];
-      const names = selected?.files ?? groups.flatMap((entry) => entry.files);
-      files.hidden = group.value === "" || !names.length;
-      files.replaceChildren(h("summary", {}, `View ${names.length} ${names.length === 1 ? "file" : "files"}`),
-        h("ul", {}, names.map((name) => h("li", {}, name))));
-      importBook.disabled = !book.value || (!selected?.files.length && (group.value !== "all" || alreadyImported));
+      const names = group.value === "" ? [] : group.value === "all" ? groups.flatMap((entry) => entry.files)
+        : groups[Number(group.value)].files;
+      ticks = names.map((name) => h("input", { type: "checkbox", value: name, checked: true, onchange: check }));
+      files.hidden = !names.length;
+      files.replaceChildren(h("summary", {}, `Choose from ${names.length} ${names.length === 1 ? "file" : "files"}`),
+        h("ul", {}, names.map((name, i) => h("li", {}, h("label", { class: "check" }, ticks[i], h("span", {}, name))))));
+      check();
+    }
+
+    function check() {
+      importBook.disabled = !book.value || !ticked().length;
       problem.textContent = "";
     }
 
-    book.addEventListener("change", update);
+    book.addEventListener("change", check);
     group.addEventListener("change", update);
     update();
     content.replaceChildren(

@@ -144,9 +144,19 @@ export class App {
 
   /** Judges the saved results again after the book's details change. */
   #judgeAgain(itemId: number): void {
+    this.#letGoOfMissing(itemId);
     const { ignoreWords } = this.store.settings();
     const item = this.store.item(itemId);
     this.store.setReleases(itemId, rank(this.store.releases(itemId).map(({ id: _i, itemId: _t, ...r }) => ({ ...r, ...judge(r.title, item, { ignoreWords }) }))));
+  }
+
+  /** A missing download was for the book as it was. If it comes back, it has to match like any other. */
+  #letGoOfMissing(itemId: number): void {
+    for (const d of this.store.downloads())
+      if (d.itemId === itemId && d.status === "attention" && d.note === GONE) {
+        this.store.saveDownload({ ...d, itemId: null, status: "unmatched", note: null });
+        if (this.#decides(itemId, d.hash)) this.store.updateItem(itemId, { status: "wanted", note: null });
+      }
   }
 
   setNarrator(itemId: number, narrator: string | null): void {

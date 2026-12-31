@@ -90,7 +90,11 @@ function narratorNamed(all: string[], tokens: string[], narrator: string, author
     return named.some((_, i) => isThem(named, i));
   }
   const rest = [...tokens];
-  for (const a of authors) for (const name of spellings(a)) cut(rest, name) || cut(rest, [name[0]!, name.at(-1)!]);
+  for (const a of authors) for (const name of spellings(a)) {
+    // In full, first and last, and with an initial: "J. West" by itself is the author.
+    const last = name.at(-1)!;
+    for (const form of [name, [name[0]!, last], [name[0]![0]!, last]]) cut(rest, form);
+  }
   return rest.some((_, i) => isThem(rest, i));
 }
 

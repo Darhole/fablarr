@@ -95,14 +95,17 @@ const partOf = (n: string) => (path.posix.basename(n).match(ANY_PART) ?? []).map
  * plainly belong together, and a format is only left out when a better one has every one of its files.
  */
 function sets(kind: Kind, names: string[]): string[][] {
-  const id = (n: string) => `${stem(n)}|${partOf(n)}`;
+  const disc = (n: string) => path.posix.dirname(place(kind, n).to);
+  const id = (n: string) => `${disc(n)}|${stem(n)}|${partOf(n)}`;
   const byFormat = FORMATS[kind].map((x) => names.filter((n) => ext(n) === x)).filter((same) => same.length);
   const kept: string[][] = [];
   for (const same of byFormat) {
     const covered = kept.some((better) => same.every((n) => better.some((k) => id(k) === id(n))));
     if (!covered) kept.push(same);
   }
-  return kept.flatMap((same) => {
+  // "Book 1 - Low Tide" and "Book 2 - High Tide" are different books, however they're numbered inside.
+  const bookNo = (n: string) => /\b(?:book|bk|volume|vol)[ ._#-]*(\d+)/i.exec(path.posix.basename(n))?.[1]?.replace(/^0+/, "") ?? "";
+  return kept.flatMap((format) => [...Map.groupBy(format, bookNo).values()]).flatMap((same) => {
     // Numbered tracks are chapters of one audiobook. A whole book is usually one M4B, so those need "Part 1" and so on.
     const numbered = same.filter((n) => /\d/.test(path.posix.basename(n).replace(/\.[^.]+$/, ""))).length * 2 >= same.length;
     if (kind === "audiobook" && ext(same[0]!) !== "m4b" && numbered) return [same];
