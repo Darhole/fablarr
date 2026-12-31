@@ -311,6 +311,20 @@ export class Store {
     this.#db.prepare("INSERT OR REPLACE INTO series VALUES (?, ?, ?)").run(id, total, now);
   }
 
+  connections(): Record<string, string> {
+    const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'connections'").get();
+    return row ? JSON.parse(String(row.value)) : {};
+  }
+  saveConnections(values: Record<string, string>, newProwlarr: boolean): void {
+    this.together(() => {
+      this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('connections', ?)").run(JSON.stringify(values));
+      if (newProwlarr) {
+        this.saveSettings({ ...this.settings(), siteIds: [], autoSearch: false });
+        this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
+      }
+    });
+  }
+
   passwordHash(): string {
     return String(this.#db.prepare("SELECT value FROM settings WHERE key = 'passwordHash'").get()?.value ?? "");
   }

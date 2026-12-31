@@ -39,6 +39,7 @@ export async function fakeProwlarr(results: (query: string, category: string) =>
     requests.push(url.pathname);
     const json = (v: unknown) => res.end(JSON.stringify(v));
     if (req.headers["x-api-key"] !== "test-key") return void res.writeHead(401).end();
+    if (url.pathname === "/api/v1/system/status") return json({ version: "1.2" });
     if (url.pathname === "/api/v1/indexer")
       return json([{ id: 1, name: "Example Books", protocol: "torrent", enable: true, fields: [{ name: "secret", value: "SECRET" }] },
         { id: 2, name: "Another Library", protocol: "torrent", enable: true }]);
@@ -73,6 +74,8 @@ export async function fakeQbit(opts: { onAdd?: (t: FakeTorrent) => void } = {}) 
       return void res.writeHead(204, { "set-cookie": `QBT_SID_8080=${sid}; HttpOnly` }).end();
     }
     if (req.headers.cookie !== `QBT_SID_8080=${sid}`) return void res.writeHead(403).end();
+    if (url.pathname === "/api/v2/app/version") return void res.end("v5.2.0");
+    if (url.pathname === "/api/v2/torrents/categories") return void res.end('{"Audiobooks":{},"Ebooks":{}}');
     if (url.pathname === "/api/v2/torrents/info")
       return void res.end(JSON.stringify(torrents.filter((t) => t.category === url.searchParams.get("category")).map(({ files, form, ...t }) => ({ ...t, infohash_v1: t.hash, tracker: "http://tracker.invalid/SECRET" }))));
     if (url.pathname === "/api/v2/torrents/files")

@@ -1,3 +1,4 @@
+import { Connections, folderProblem, type Service } from "./connections.ts";
 import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
 import { existsSync } from "node:fs";
@@ -36,9 +37,12 @@ export class App {
   readonly password: Password;
   readonly cfg: Config;
   readonly store: Store;
-  readonly lookup: Lookup;
-  readonly prowlarr: Prowlarr;
-  readonly qbit: QBit;
+  readonly connections: Connections;
+  lookup: Lookup;
+  prowlarr: Prowlarr;
+  qbit: QBit;
+  folders: string | null = null;
+  categories: string | null = null;
   /** Last problem with each service, or null when it's fine. */
   readonly problems: { qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
@@ -50,10 +54,26 @@ export class App {
   constructor(cfg: Config) {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
+    this.connections = new Connections(cfg, this.store);
     this.password = new Password(cfg, this.store);
     this.lookup = new Lookup(cfg);
     this.prowlarr = new Prowlarr(cfg.prowlarr, cfg.locked);
     this.qbit = new QBit(cfg.qbit, cfg.locked);
+  }
+
+  saveConnection(service: Service, data: Record<string, string>) {
+    return this.#oneAtATime(async () => {
+      this.connections.save(this.cfg, service, data);
+      if (service === "hardcover") this.lookup = new Lookup(this.cfg);
+      if (service === "prowlarr") {
+        this.prowlarr = new Prowlarr(this.cfg.prowlarr, this.cfg.locked);
+        this.problems.prowlarr = null;
+      }
+      if (service === "qbit") {
+        this.qbit = new QBit(this.cfg.qbit, this.cfg.locked);
+        this.problems.qbittorrent = this.categories = null;
+      }
+    });
   }
 
   /** Runs jobs one at a time, so a click and the background check can't both grab or import a book. */
@@ -83,6 +103,7 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
+    this.folders = folderProblem(this.cfg.mediaDir);
     this.store.together(() => this.#scan());
   }
 
@@ -334,6 +355,7 @@ export class App {
 
   /** Reads qBittorrent, matches new torrents to wanted books and imports finished ones. */
   checkDownloads(): Promise<void> {
+    this.folders = folderProblem(this.cfg.mediaDir);
     return this.#oneAtATime(async () => {
       try {
         for (const kind of KINDS) {
@@ -345,6 +367,8 @@ export class App {
               this.#needsAttention(d.hash, GONE);
         }
         this.problems.qbittorrent = null;
+        const missing = await this.qbit.missingCategories(Object.values(CATEGORY));
+        this.categories = missing.length ? "Add these categories in qBittorrent: " + missing.join(", ") : null;
       } catch (e) {
         this.problems.qbittorrent = message(e);
       }

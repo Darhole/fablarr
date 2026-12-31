@@ -52,7 +52,7 @@ h3 { font-size: 19px; }
 .warn { color: var(--warn); }
 .soft:empty { display: none; }
 button, input, select { font: inherit; color: inherit; }
-button, input:is([type=text],[type=search],[type=number]), select {
+button, input:is([type=password],[type=text],[type=search],[type=number]), select {
   min-height: 40px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); max-width: 100%;
 }
 /* Safari ignores padding on its own dropdowns, so they're drawn here. */
@@ -154,6 +154,8 @@ dd { margin: 0; }
 .description { font: 17px/1.55 var(--serif); white-space: pre-line; }
 .path { font: 13px/1.5 monospace; background: var(--rail); padding: 12px; border-radius: 6px; }
 .book-actions { margin: 20px 0 28px; justify-content: flex-start; }
+.editor > * { min-width: 0; }
+.editor h3, .editor p { margin: 0; }
 .editor, .series-list { display: grid; gap: 15px; }
 .series-list select { justify-self: start; }
 @media (max-width: 1000px) {

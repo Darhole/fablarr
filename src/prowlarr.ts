@@ -38,6 +38,11 @@ export class Prowlarr {
     }
   }
 
+  async test() {
+    const status = await this.#get("/api/v1/system/status", 15_000);
+    if (!status?.version) throw new Error("Check the Prowlarr address. Expected its system status");
+  }
+
   /** Torrent sites set up in Prowlarr. Prowlarr answers this from its own records, without contacting them. Keeps only the ID, name and state. */
   async sites(): Promise<Site[]> {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);

@@ -1,0 +1,136 @@
+import { accessSync, constants, lstatSync } from "node:fs";
+import path from "node:path";
+import { CATEGORY, type Config } from "./config.ts";
+import { Hardcover } from "./hardcover.ts";
+import { Prowlarr } from "./prowlarr.ts";
+import { QBit } from "./qbit.ts";
+import type { Store } from "./store.ts";
+
+const fields = {
+  prowlarr: ["PROWLARR_URL", "PROWLARR_API_KEY"],
+  qbit: ["QBIT_URL", "QBIT_API_KEY", "QBIT_USERNAME", "QBIT_PASSWORD", "QBIT_MEDIA_DIR"],
+  hardcover: ["HARDCOVER_API_KEY"],
+};
+export type Service = keyof typeof fields;
+type Values = Record<string, string>;
+const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR";
+
+function address(value: string) {
+  if (!/^https?:\/\//i.test(value) || !URL.canParse(value) || /[?#@\\\s]/.test(value))
+    throw new Error("Use an http:// or https:// address without a login, query or fragment");
+  return new URL(value).href.replace(/\/+$/, "");
+}
+
+/** Keep credentials with the address they were supplied for, even across changes to Compose. */
+export class Connections {
+  #fixed: Set<string>;
+  #store: Store;
+  #values: Values;
+
+  constructor(cfg: Config, store: Store) {
+    this.#store = store;
+    this.#fixed = new Set(cfg.fixed);
+    const values: Values = {
+      PROWLARR_URL: cfg.prowlarr.url, PROWLARR_API_KEY: cfg.prowlarr.apiKey,
+      QBIT_URL: cfg.qbit.url, QBIT_API_KEY: cfg.qbit.apiKey, QBIT_USERNAME: cfg.qbit.username,
+      QBIT_PASSWORD: cfg.qbit.password, QBIT_MEDIA_DIR: cfg.qbitMediaDir,
+      HARDCOVER_API_KEY: cfg.hardcover.apiKey,
+    };
+    if (this.#fixed.has("QBIT_API_KEY") && cfg.qbit.apiKey) {
+      this.#fixed.add("QBIT_USERNAME");
+      this.#fixed.add("QBIT_PASSWORD");
+    } else if (this.#fixed.has("QBIT_USERNAME") || this.#fixed.has("QBIT_PASSWORD")) this.#fixed.add("QBIT_API_KEY");
+    const saved = store.connections();
+    for (const names of Object.values(fields)) {
+      const url = names.find(n => n.endsWith("_URL"));
+      if (url && names.some(n => secret(n) && this.#fixed.has(n))) this.#fixed.add(url);
+      for (const name of names) {
+        if (this.#fixed.has(name) || saved[name] === undefined) continue;
+        if (secret(name) && url && saved[url] !== values[url]) continue;
+        values[name] = saved[name];
+      }
+    }
+    this.#values = values;
+    this.apply(cfg);
+  }
+
+  apply(cfg: Config, v = this.#values) {
+    cfg.prowlarr = { url: v.PROWLARR_URL!, apiKey: v.PROWLARR_API_KEY! };
+    cfg.qbit = { url: v.QBIT_URL!, apiKey: v.QBIT_API_KEY!, username: v.QBIT_USERNAME!, password: v.QBIT_PASSWORD! };
+    cfg.qbitMediaDir = v.QBIT_MEDIA_DIR!;
+    cfg.hardcover = { ...cfg.hardcover, apiKey: v.HARDCOVER_API_KEY! };
+  }
+
+  page() {
+    return Object.fromEntries(Object.entries(this.#values).map(([name, value]) => [name, {
+      fixed: this.#fixed.has(name), saved: Boolean(value), value: secret(name) ? "" : value,
+    }]));
+  }
+
+  #candidate(service: Service, data: Values) {
+    if (typeof service !== "string" || !Object.hasOwn(fields, service)) throw new Error("Choose a connection");
+    const v = { ...this.#values };
+    for (const name of fields[service]) {
+      const value = data[name];
+      if (this.#fixed.has(name) || value === undefined || (secret(name) && value === "")) continue;
+      if (typeof value !== "string" || !value.trim() || value.length > 4096 || /[\x00-\x1f\x7f]/.test(value))
+        throw new Error("Check for an empty field, line break or very long value");
+      v[name] = name.endsWith("_URL") ? address(value) : value;
+    }
+    if (service === "hardcover") v.HARDCOVER_API_KEY = v.HARDCOVER_API_KEY!.replace(/^Bearer\s+/i, "");
+    if (service === "qbit") {
+      if (!path.posix.isAbsolute(v.QBIT_MEDIA_DIR!)) throw new Error("Use the full media path, starting with /");
+      if (data.QBIT_API_KEY && !this.#fixed.has("QBIT_API_KEY")) {
+        if (this.#fixed.has("QBIT_USERNAME") || this.#fixed.has("QBIT_PASSWORD"))
+          throw new Error("The qBittorrent login is set in compose.yml");
+        v.QBIT_USERNAME = v.QBIT_PASSWORD = "";
+      } else if ((data.QBIT_USERNAME || data.QBIT_PASSWORD) && !this.#fixed.has("QBIT_API_KEY")) v.QBIT_API_KEY = "";
+    }
+    const url = fields[service].find(n => n.endsWith("_URL"));
+    if (url && v[url] !== this.#values[url]) {
+      for (const name of fields[service]) {
+        if (secret(name) && v[name] && !data[name]) throw new Error("Enter the login again for the new address");
+      }
+    }
+    if (service === "qbit" && !v.QBIT_API_KEY && !(v.QBIT_USERNAME && v.QBIT_PASSWORD))
+      throw new Error("Enter a qBittorrent API key or both username and password");
+    if (service !== "qbit" && !v[fields[service].at(-1)!]) throw new Error("Enter an API key");
+    return v;
+  }
+
+  async test(cfg: Config, service: Service, data: Values) {
+    const copy = { ...cfg };
+    this.apply(copy, this.#candidate(service, data));
+    if (service === "prowlarr") return new Prowlarr(copy.prowlarr, true).test();
+    if (service === "qbit") return new QBit(copy.qbit, true).test();
+    return new Hardcover(copy.hardcover).test();
+  }
+
+  save(cfg: Config, service: Service, data: Values) {
+    const v = this.#candidate(service, data);
+    const saved = this.#store.connections();
+    for (const name of fields[service]) {
+      if (!this.#fixed.has(name) || name.endsWith("_URL")) saved[name] = v[name]!;
+      else delete saved[name];
+    }
+    this.#store.saveConnections(saved, v.PROWLARR_URL !== this.#values.PROWLARR_URL);
+    this.#values = v;
+    this.apply(cfg);
+  }
+}
+
+export function folderProblem(root: string) {
+  const problems = [];
+  for (const category of Object.values(CATEGORY)) {
+    for (const dir of [category, "Downloads/" + category]) {
+      const folder = path.join(root, dir);
+      try {
+        if (!lstatSync(folder).isDirectory()) throw new Error();
+        accessSync(folder, constants.R_OK | constants.W_OK | constants.X_OK);
+      } catch {
+        problems.push(dir);
+      }
+    }
+  }
+  return problems.length ? "Missing or not readable and writable. Check " + problems.join(", ") : null;
+}

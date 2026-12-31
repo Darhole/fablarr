@@ -1,7 +1,7 @@
 // Adds torrents to qBittorrent and reads their progress. It has no way to
 // pause, move, rename or delete a torrent, and drops tracker links on arrival.
 import { Locked, type Config } from "./config.ts";
-import { readJson } from "./http.ts";
+import { readBody, readJson } from "./http.ts";
 
 export interface Torrent {
   hash: string;
@@ -33,7 +33,7 @@ export class QBit {
     if (!username) throw new Error("qBittorrent isn't connected yet");
     const res = await this.#send("/api/v2/auth/login", { method: "POST", body: new URLSearchParams({ username, password }) });
     const cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]!).join("; ");
-    if (!res.ok || (await res.text()).trim() === "Fails." || !cookie) throw new Error("qBittorrent refused the login");
+    if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails." || !cookie) throw new Error("qBittorrent refused the login");
     this.#cookie = cookie;
   }
 
@@ -67,6 +67,17 @@ export class QBit {
     } catch {
       throw new Error("qBittorrent sent an answer Fablarr can't read");
     }
+  }
+
+  async test() {
+    const res = await this.#call("/api/v2/app/version");
+    if (!res.ok || !/^v?\d+\./.test((await readBody(res, 4096)).toString()))
+      throw new Error("Check the qBittorrent address. Expected its version");
+  }
+
+  async missingCategories(names: string[]) {
+    const categories = await this.#json("/api/v2/torrents/categories");
+    return names.filter(name => !Object.hasOwn(categories, name));
   }
 
   async list(category: string): Promise<Torrent[]> {
@@ -103,6 +114,6 @@ export class QBit {
     form.set("seedingTimeLimit", "-1");
     form.set("inactiveSeedingTimeLimit", "-1");
     const res = await this.#call("/api/v2/torrents/add", { method: "POST", body: form });
-    if (!res.ok || (await res.text()).trim() === "Fails.") throw new Error("qBittorrent didn't accept the torrent");
+    if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails.") throw new Error("qBittorrent didn't accept the torrent");
   }
 }

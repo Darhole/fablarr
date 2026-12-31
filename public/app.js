@@ -1,3 +1,4 @@
+import { connections } from "./connections.js";
 import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, kindSwitch, cover, openDialog, closeDialog } from "./ui.js";
 import { library } from "./library.js";
 import { add, historyList, wantedRow } from "./books.js";
@@ -178,6 +179,7 @@ function settings() {
       line("Audiobooks and ebooks count together. Admins have no limit."), ...people.map(personRow));
   }).catch(e => requests.replaceChildren(h("p", { class: "warn" }, e.message)));
   return [heading("Settings"), h("div", { class: "preferences" },
+    connections(),
     h("section", {}, h("h2", {}, "Sites to search"), line("Fablarr only searches the sites you select."), sites),
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
@@ -233,14 +235,14 @@ function draw() {
   document.title = names[page()] + " · Fablarr";
   $("page").replaceChildren(...pages[page()]());
 }
-const serviceNames = { prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" };
+const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";
   $("review-count").textContent = asks.length + books.length + downloads.length || "";
   $("activity-count").textContent = state.downloads.filter(d => d.status === "downloading").length || "";
   const problems = Object.entries(state.problems).filter(([, p]) => p);
-  $("problems").replaceChildren(...(state.locked ? [h("p", {}, icon("lock"), "Download searches and downloads are locked.")] : []),
+  $("problems").replaceChildren(...(state.locked ? [h("p", {}, icon("lock"), "To unlock searching and downloading, set TRACKER_ACCESS to “on” in compose.yml and run docker compose up -d.")] : []),
     ...problems.map(([key, p]) => h("p", {}, serviceNames[key] + " · " + p)));
   if (detail === true || (detail === "poll" && visibleData() !== lastDrawn
     && !$("dialog").open && !$("page").contains(document.activeElement) && !$("page").querySelector("details[open]"))) draw();

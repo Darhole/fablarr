@@ -43,7 +43,7 @@ export function choose(item) {
 
   function updateToolbar() {
     search.textContent = searchAgain ? "Search again" : "Search";
-    if (state.locked) toolbar.replaceChildren(notice("Searching and downloading are locked."));
+    if (state.locked) toolbar.replaceChildren(notice("To unlock searching and downloading, set TRACKER_ACCESS to “on” in compose.yml and run docker compose up -d."));
     else toolbar.replaceChildren(line(searchAgain ? "Results from your last search" : "Find a version to download"), search);
   }
 
@@ -51,7 +51,7 @@ export function choose(item) {
     if (busy || !isOpen(panel)) return;
     if (state.locked) {
       updateToolbar();
-      problem.textContent = "Downloading is locked.";
+      problem.textContent = "To unlock searching and downloading, set TRACKER_ACCESS to “on” in compose.yml and run docker compose up -d.";
       return;
     }
     busy = true;

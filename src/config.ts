@@ -16,6 +16,7 @@ export class Locked extends Error {
 export interface Config {
   /** On unless TRACKER_ACCESS is exactly "on". The web page can't change it. */
   locked: boolean;
+  fixed?: string[];
   port: number;
   bind: string;
   dataDir: string;
@@ -37,6 +38,7 @@ export interface Config {
 export function loadConfig(): Config {
   const mediaDir = read("MEDIA_DIR", "/mnt/media");
   return {
+    fixed: Object.keys(process.env).map(name => name.replace(/_FILE$/, "")),
     locked: process.env.TRACKER_ACCESS !== "on",
     port: Number(read("PORT", "8787")),
     bind: read("BIND", "127.0.0.1"),

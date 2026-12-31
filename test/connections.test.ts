@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { test } from "node:test";
+import { App } from "../src/app.ts";
+import { loadConfig } from "../src/config.ts";
+import { folderProblem } from "../src/connections.ts";
+import { tempDir, testConfig } from "./fakes.ts";
+import { serve, serveApp, setup, signedIn } from "./setup.ts";
+
+test("connection tests never search, save or return credentials", async () => {
+  const { app, prowlarr, qbit } = await setup();
+  const url = await serveApp(app);
+  const post = (data: object, path = "/test") => signedIn(url + "/api/connections" + path,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+  for (const service of ["prowlarr", "qbit"]) assert.equal((await post({ service })).status, 200);
+  assert.deepEqual(prowlarr.requests, ["/api/v1/system/status"]);
+  assert.deepEqual(qbit.paths, ["/api/v2/auth/login", "/api/v2/app/version"]);
+  assert.deepEqual(app.store.connections(), {});
+  assert.equal((await post({ service: "prowlarr", PROWLARR_API_KEY: "bad" })).status, 400);
+  assert.equal((await post({ service: "qbit", QBIT_PASSWORD: "bad" })).status, 400);
+  const page = await (await signedIn(url + "/api/connections")).text();
+  assert.doesNotMatch(page, /test-key|"pw"|"u"/);
+  assert.equal(JSON.parse(page).fields.QBIT_PASSWORD.saved, true);
+  let calls = 0;
+  const other = await serve((_req, res) => { calls++; res.end(); });
+  for (const data of [{ service: "prowlarr", PROWLARR_URL: other },
+    { service: "qbit", QBIT_URL: other, QBIT_USERNAME: "other" },
+    { service: "qbit", QBIT_URL: other, QBIT_PASSWORD: "other" }]) {
+    for (const path of ["/test", ""]) assert.equal((await post(data, path)).status, 400);
+  }
+  for (const value of ["file:///etc", "http://user:pw@example.org", other + "?key=1", other + "#x"])
+    assert.equal((await post({ service: "prowlarr", PROWLARR_URL: value, PROWLARR_API_KEY: "new" })).status, 400);
+  assert.equal(calls, 0);
+});
+
+test("changes work immediately, persist, and stay bound to their server", async () => {
+  const { app, cfg } = await setup();
+  const original = structuredClone(cfg);
+  const url = await serve((req, res) => {
+    if (req.headers["x-api-key"] === "replacement") return void res.end("[]");
+    if (req.headers.authorization === "Bearer replacement") return void res.end("v5.2.0");
+    res.writeHead(401).end();
+  });
+  await app.saveConnection("prowlarr", { PROWLARR_URL: url, PROWLARR_API_KEY: "replacement" });
+  assert.deepEqual(app.store.settings().siteIds, []);
+  assert.deepEqual(await app.prowlarr.sites(), []);
+  await app.saveConnection("qbit", { QBIT_URL: url, QBIT_API_KEY: "replacement", QBIT_MEDIA_DIR: "/books" });
+  await app.qbit.test();
+  await app.saveConnection("qbit", { QBIT_API_KEY: "" });
+  assert.equal(app.cfg.qbit.password, "");
+  assert.equal(app.cfg.qbitMediaDir, "/books");
+  const again = new App(structuredClone(original));
+  await again.qbit.test();
+  assert.deepEqual(await again.prowlarr.sites(), []);
+  const fixed = new App({ ...original, fixed: ["PROWLARR_URL", "QBIT_URL"] });
+  assert.equal(fixed.cfg.prowlarr.apiKey, "test-key");
+  assert.equal(fixed.cfg.qbit.apiKey, "");
+});
+
+test("Compose values and secret files take precedence without copying secrets into settings", async t => {
+  const dir = tempDir();
+  const env: Record<string, string> = { DATA_DIR: dir, PROWLARR_URL: "http://pretend", QBIT_URL: "http://pretend",
+    QBIT_MEDIA_DIR: "/books", ALLOWED_HOSTS: "fablarr" };
+  for (const name of ["APP_PASSWORD", "PROWLARR_API_KEY", "QBIT_USERNAME", "QBIT_PASSWORD", "HARDCOVER_API_KEY"]) {
+    writeFileSync(dir + "/" + name, "pretend-secret\n");
+    env[name + "_FILE"] = dir + "/" + name;
+  }
+  const before = process.env;
+  process.env = env;
+  t.after(() => { process.env = before; });
+  const app = new App(loadConfig());
+  assert.equal(app.password.code, "");
+  assert.ok(await app.password.matches("pretend-secret"));
+  assert.deepEqual(app.cfg.allowedHosts, ["fablarr"]);
+  await app.saveConnection("prowlarr", { PROWLARR_URL: "http://other", PROWLARR_API_KEY: "other" });
+  assert.deepEqual(app.cfg.prowlarr, { url: "http://pretend", apiKey: "pretend-secret" });
+  assert.ok(app.connections.page().QBIT_USERNAME?.fixed);
+  assert.doesNotMatch(JSON.stringify([app.connections.page(), app.store.connections()]), /pretend-secret/);
+});
+
+test("Hardcover test asks for no books and folder checks create nothing", async () => {
+  let query = "";
+  const url = await serve(async (req, res) => {
+    for await (const chunk of req) query += chunk;
+    res.end('{"data":{"__typename":"query_root"}}');
+  });
+  const app = new App(testConfig({ hardcover: { url, apiKey: "" } }));
+  await app.connections.test(app.cfg, "hardcover", { HARDCOVER_API_KEY: "Bearer fake" });
+  assert.equal(JSON.parse(query).query, "query { __typename }");
+  const dir = tempDir();
+  assert.match(folderProblem(dir)!, /Downloads\/Audiobooks/);
+  mkdirSync(dir + "/Downloads");
+  assert.equal(folderProblem(app.cfg.mediaDir), null);
+  const qbit = await serve((req, res) => res.end(req.url?.endsWith("/categories") ? '{"Ebooks":{}}' : "[]"));
+  await app.saveConnection("qbit", { QBIT_URL: qbit, QBIT_API_KEY: "fake" });
+  await app.checkDownloads();
+  assert.match(app.categories!, /Audiobooks/);
+});

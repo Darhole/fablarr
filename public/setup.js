@@ -1,6 +1,6 @@
 import { $, h, api, notice } from "./ui.js";
 
-const code = h("input", { required: true, autocomplete: "off", autocapitalize: "none", spellcheck: false });
+const code = h("input", { type: "text", required: true, autocomplete: "off", autocapitalize: "none", spellcheck: false });
 const password = h("input", { type: "password", required: true, minLength: 12, maxLength: 256, autocomplete: "new-password" });
 const problem = notice("", "warn");
 const save = h("button", { class: "main" }, "Set password");

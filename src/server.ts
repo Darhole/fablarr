@@ -176,7 +176,7 @@ export function createWebServer(app: App): Server {
 
     if (route === "GET /state") {
       const locked = app.cfg.locked;
-      const problems = { ...app.problems, hardcover: app.lookup.hardcover.problem };
+      const problems = { ...app.problems, folders: app.folders, categories: app.categories, hardcover: app.lookup.hardcover.problem };
       // The page asks every few seconds and says what it already has, so a long list is only put together again once something changes.
       const version = digest(JSON.stringify([started, store.revision(), locked, problems])).toString("hex");
       if (url.searchParams.get("have") === version) return null;
@@ -184,6 +184,7 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
+    if (route === "GET /connections") return { fields: app.connections.page(), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /sites") return app.prowlarr.sites();
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
@@ -195,6 +196,8 @@ export function createWebServer(app: App): Server {
     if (route === "GET /downloads/<id>/files") return app.contents(key);
 
     const data = await body(req);
+    if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);
+    if (route === "POST /connections") return app.saveConnection(data.service, data);
     if (route === "POST /password") return app.password.save(data.current, data.password, false);
     if (route === "POST /items") return app.add(kind(data.kind), book(data.book));
     if (route === "POST /scan") return app.scan();

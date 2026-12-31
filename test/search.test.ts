@@ -32,7 +32,7 @@ test("searches, downloads the best match and imports it", async () => {
   assert.equal(statSync(path.join(done.path!, "many.m4b")).nlink, 2);
   assert.deepEqual([app.store.releases(item.id), done.lastSearch], [[], null]); // the other versions aren't kept
   // Only these calls exist: nothing can pause, move or delete a torrent.
-  assert.deepEqual([...new Set(qbit.paths)].sort(), ["/api/v2/auth/login", "/api/v2/torrents/add", "/api/v2/torrents/files", "/api/v2/torrents/info"]);
+  assert.deepEqual([...new Set(qbit.paths)].sort(), ["/api/v2/auth/login", "/api/v2/torrents/add", "/api/v2/torrents/categories", "/api/v2/torrents/files", "/api/v2/torrents/info"]);
 });
 
 test("searches nothing until a site is switched on", async () => {

@@ -66,6 +66,10 @@ export class Hardcover {
     }
   }
 
+  async test() {
+    await this.#ask("query { __typename }", {});
+  }
+
   async find(q: string): Promise<Book[]> {
     if (!this.#key) return [];
     const { search } = await this.#ask(SEARCH, { q });
