@@ -33,4 +33,16 @@ Open http://127.0.0.1:8799. The demo uses made-up books, a pretend Prowlarr and 
 
 A new install can look up books, but it can't search torrent sites or download anything until you set `TRACKER_ACCESS` to `on`. Then it only searches the sites you tick in Settings. Automatic search is off at first. See [Unlock it](docs/setup.md#unlock-it).
 
-You're responsible for following the rules of every site you use it with, including any on automated tools.
+## What to expect
+
+- This is a hobby project, made for one home server and tested on that one: a Mac with Docker, Prowlarr, qBittorrent and Silo.
+- Most of the code was written by AI, with the owner deciding what it should do. AI models reviewed it too, and it has automatic tests. No professional has audited it.
+- There's no promise of help, fixes or new features.
+- You're responsible for what you download, and for following the law and the rules of every site you use it with, including any on automated tools.
+- Keep it on your home network. [Security](SECURITY.md) has the precautions to take, and how to report a problem privately.
+
+## License
+
+Fablarr is free software under the [GNU AGPL](LICENSE), version 3 or later. You can use, change and share it. If you share a changed version, or let others use one over a network, you have to offer them its source code under the same license. It comes with no warranty.
+
+It isn't connected with Sonarr, Radarr, Prowlarr, qBittorrent, Silo or the book sites it looks things up on.

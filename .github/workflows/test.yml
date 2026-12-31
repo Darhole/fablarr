@@ -1,0 +1,27 @@
+# Checks every change. It uses pretend services, so it never contacts a real site.
+name: Test
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: npm test
+      - name: Check types
+        run: npm install --no-save --ignore-scripts typescript@5.9.3 @types/node@26.6.12 && npx tsc
+      - name: Build and start the container, locked
+        run: |
+          docker build -t fablarr .
+          docker run -d --name fablarr -e APP_PASSWORD=test --tmpfs /config:mode=1777 --tmpfs /mnt/media:mode=1777 -p 8787:8787 fablarr
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            curl -fsS -u :test http://localhost:8787/api/state | grep -q '"locked":true' && exit 0
+            sleep 1
+          done
+          docker logs fablarr
+          exit 1
