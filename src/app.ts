@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { CATEGORY, Locked, type Config } from "./config.ts";
-import { alreadyLinked, bookFacts, groupFiles, linkBook, NeedsAttention, onlyChosen, scanLibrary, targetDir } from "./importer.ts";
+import { alreadyLinked, bookFacts, groupFiles, holdsBook, linkBook, NeedsAttention, onlyChosen, scanLibrary, targetDir } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { best, judge, rank } from "./match.ts";
 import { Prowlarr } from "./prowlarr.ts";
@@ -25,6 +25,8 @@ export class App {
   readonly problems: { qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
+  /** When to look up a book's details again after it failed. */
+  #detailsAfter = new Map<number, number>();
 
   constructor(cfg: Config) {
     this.cfg = cfg;
@@ -47,7 +49,7 @@ export class App {
     const known = this.store.findItem(kind, book);
     if (known) return known;
     const dir = targetDir(this.cfg.mediaDir, { ...book, kind });
-    const have = existsSync(dir);
+    const have = holdsBook(dir, kind);
     const item = this.store.addItem(kind, book, have ? "have" : "wanted", have ? dir : null);
     this.store.log(have ? `${book.title} was already in the library` : `Added ${book.title} (${kind}) to the wanted list`, item.id);
     if (have) this.store.updateItem(item.id, bookFacts(dir, kind));
@@ -76,11 +78,15 @@ export class App {
   }
 
   /** Looks up the cover and details for one book that doesn't have them. */
-  async fillDetails(): Promise<void> {
-    const item = this.store.nextWithoutDetails();
+  async fillDetails(now = Date.now()): Promise<void> {
+    const item = this.store.withoutDetails().find((i) => (this.#detailsAfter.get(i.id) ?? 0) <= now);
     if (!item) return;
+    this.#detailsAfter.set(item.id, now + 60 * 60 * 1000);
     const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = item;
-    const match = (await this.lookup.byId(item.sourceId)) ?? (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
+    const match = (await this.lookup.byId(item.sourceId).catch(() => null)) ?? (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
+    // It may have been changed or removed meanwhile.
+    const current = this.store.withoutDetails().find((i) => i.id === id);
+    if (!current || bookKey(current) !== bookKey(item)) return;
     // Folder names stay in charge of the title, author and series.
     this.store.updateBook(id, match
       ? { ...match, title: book.title, authors: book.authors, series: book.series ?? match.series, seriesNo: book.seriesNo ?? match.seriesNo }
@@ -99,6 +105,7 @@ export class App {
     try {
       const found = await this.prowlarr.search(item, siteIds);
       this.problems.prowlarr = null;
+      item = this.store.item(item.id); // it may have been changed or removed meanwhile
       this.store.updateItem(item.id, { lastSearch: Date.now() });
       return this.store.setReleases(item.id, rank(found.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords }) }))));
     } catch (e) {
@@ -154,13 +161,25 @@ export class App {
     if (item.status === "downloading") throw new Error("This book is already downloading");
     if (!this.store.settings().siteIds.includes(release.siteId)) throw new Error("That site is switched off in Settings");
 
-    const torrent = await this.prowlarr.fetchTorrent(release.url);
-    const hash = "file" in torrent ? infoHash(torrent.file) : magnetHash(torrent.magnet);
-    const category = CATEGORY[item.kind];
-    const there = (await this.qbit.list(category)).some((t) => t.hashV1 === hash);
-    if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
-    this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
+    // Claimed first, so the book can't be changed while the torrent is on its way.
     this.store.updateItem(item.id, { status: "downloading", note: null });
+    let hash: string;
+    try {
+      const torrent = await this.prowlarr.fetchTorrent(release.url);
+      hash = "file" in torrent ? infoHash(torrent.file) : magnetHash(torrent.magnet);
+      const category = CATEGORY[item.kind];
+      const there = (await this.qbit.list(category)).some((t) => t.hashV1 === hash);
+      const used = this.store.download(hash);
+      if (used?.itemId && used.itemId !== item.id && (used.status === "downloading" || used.status === "attention"))
+        throw new Error(`That download is already being used for ${this.store.item(used.itemId).title}`);
+      this.store.item(item.id); // stops here if the book was removed
+      if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
+      this.store.item(item.id);
+    } catch (e) {
+      if (this.store.items().some((i) => i.id === item.id)) this.store.updateItem(item.id, { status: item.status, note: item.note });
+      throw e;
+    }
+    this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
     this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
   }
 
@@ -245,10 +264,12 @@ export class App {
   }
 
   async #import(hash: string, t: Torrent, picked?: { files?: string[] }): Promise<void> {
-    const d = this.store.download(hash)!;
-    const item = this.store.item(d.itemId!);
     try {
       const all = await this.qbit.files(t.hash);
+      // It may have been ignored or given to another book while waiting. Nothing below waits.
+      const d = this.store.download(hash);
+      if (d?.status !== "downloading" || !d.itemId) return;
+      const item = this.store.item(d.itemId);
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const target = linkBook(item, t.savePath, files, this.cfg, !!picked);
       this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
@@ -281,12 +302,19 @@ export class App {
       const d = this.store.download(hash);
       // A box set can be used again for its other books.
       if (!d || (d.status === "imported" && !files)) throw new Error("That download can't be changed");
+      const t = (await this.qbit.list(CATEGORY[d.kind])).find((x) => x.hashV1 === hash);
+      if (files) {
+        if (!t?.done) throw new Error("Wait until the download finishes, then choose its files");
+        onlyChosen(d.kind, await this.qbit.files(t.hash), files);
+      }
+      // Everything is checked before anything changes.
       const item = this.store.item(itemId);
       if (item.kind !== d.kind) throw new Error(`That's an ${item.kind}, and the download is an ${d.kind}`);
       if (item.status === "have") throw new Error("This book is already in the library");
+      const now = this.store.download(hash);
+      if (now?.status !== d.status || now.itemId !== d.itemId) throw new Error("That download just changed. Try again");
+      if (item.status === "downloading" && d.itemId !== itemId) throw new Error("This book is already downloading");
       if (d.status !== "imported" && d.itemId && d.itemId !== itemId) this.store.updateItem(d.itemId, { status: "wanted", note: null });
-      const t = (await this.qbit.list(CATEGORY[d.kind])).find((x) => x.hashV1 === hash);
-      if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       this.store.saveDownload({ ...d, itemId, status: "downloading", note: null });
       this.store.updateItem(itemId, { status: "downloading", note: null });
       if (t?.done) await this.#import(hash, t, { files });

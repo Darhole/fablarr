@@ -1,7 +1,7 @@
 // Finds books by name. Audible comes first, as it knows the narrators. Hardcover
 // adds missing series and books without an audiobook, then Open Library the rest.
 import { Hardcover } from "./hardcover.ts";
-import { norm } from "./match.ts";
+import { norm, splitTitle } from "./match.ts";
 import type { Book } from "./types.ts";
 
 const GROUPS = "series,contributors,product_desc,product_attrs,product_extended_attrs,category_ladders,media";
@@ -17,9 +17,13 @@ export class Lookup {
   }
 
   async #json(url: string): Promise<any> {
-    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) throw new Error(`Lookup answered with error ${res.status}`);
-    return res.json();
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (res.ok) return await res.json();
+    } catch {
+      // Falls through to the same message.
+    }
+    throw new Error("Couldn't reach the book lookup");
   }
 
   async find(query: string): Promise<Book[]> {
@@ -93,6 +97,7 @@ export function plainText(html: unknown): string | null {
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
     .replace(/&(\w+);/g, (all, name) => entities[name] ?? all)
     .replace(/\n\s*/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
     .trim();
   return text ? text.slice(0, 4000) : null;
 }
@@ -151,8 +156,11 @@ function fromOpenLibrary(docs: any[] = []): Book[] {
     }));
 }
 
-export const bookKey = (b: { title: string; authors: string[] }) =>
-  `${norm(b.authors[0] ?? "")}|${norm(b.title.split(":")[0]!)}`;
+/** Tells books apart. "Tidewater: A Novel" is just "Tidewater", but "Tidewater: First Light" is its own book. */
+export const bookKey = (b: { title: string; authors: string[] }) => {
+  const { main, rest, matters } = splitTitle(b.title);
+  return `${norm(b.authors[0] ?? "")}|${norm(matters ? `${main} ${rest}` : main)}`;
+};
 
 /** Fills in series Audible doesn't know, then adds the books only Hardcover has. */
 export function merge(audible: Book[], hardcover: Book[]): Book[] {

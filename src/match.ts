@@ -42,17 +42,25 @@ const words = (text: string) => norm(text).split(" ").filter(Boolean);
 const spellings = (text: string) => [words(text), words(text.replace(/['’‘`]/g, " "))];
 const number = (text: string) => text.replace(/^0+(?=\d)/, "");
 
-/** Removes every occurrence of a phrase. Returns whether it was there. */
-function cut(tokens: string[], phrase: string[]): boolean {
+/** Removes every occurrence of a phrase, or puts one word in its place. Returns whether it was there. */
+function cut(tokens: string[], phrase: string[], marker?: string): boolean {
   if (!phrase.length) return false;
   let found = false;
   for (let i = 0; i + phrase.length <= tokens.length; ) {
     if (phrase.every((w, j) => tokens[i + j] === w)) {
-      tokens.splice(i, phrase.length);
+      tokens.splice(i, phrase.length, ...(marker ? [marker] : []));
+      if (marker) i++;
       found = true;
     } else i++;
   }
   return found;
+}
+
+/** Splits "Title: Rest", and says whether the rest is more than a label such as "A Novel". */
+export function splitTitle(title: string): { main: string; rest: string; matters: boolean } {
+  const [, main, rest] = /^(.+?)(?:: ?| - )(.+)$/.exec(title) ?? [null, title, ""];
+  const label = /\b(novel|novella|memoir|story|stories|thriller|mystery|romance|adventure|litrpg|biography|book \d+)$/i;
+  return { main: main!, rest: rest!, matters: rest !== "" && !label.test(rest!) };
 }
 
 const withoutArticle = (t: string[]) => (t.length > 1 && /^(the|a|an)$/.test(t[0]!) ? t.slice(1) : t);
@@ -60,6 +68,15 @@ const withoutArticle = (t: string[]) => (t.length > 1 && /^(the|a|an)$/.test(t[0
 export function surname(name: string): string {
   const parts = words(name).filter((w) => !/^(jr|sr|ii|iii|iv|phd|md)$/.test(w));
   return parts.at(-1) ?? "";
+}
+
+/** Looks for the narrator once the authors' names are set aside, as they may share a surname. */
+function narratorNamed(tokens: string[], narrator: string, authors: string[]): boolean {
+  const rest = [...tokens];
+  for (const a of authors) for (const name of spellings(a)) cut(rest, name) || cut(rest, [name[0]!, name.at(-1)!]);
+  const names = spellings(narrator).filter((n) => n.length);
+  const shared = authors.some((a) => surname(a) === surname(narrator));
+  return names.some((n) => rest.includes(surname(n.join(" "))) && (!shared || rest.includes(n[0]!)));
 }
 
 export type Wanted = Pick<
@@ -78,11 +95,16 @@ export function judge(
   const no = (reason: string): Judgement => ({ verdict: "no", format, reasons: [reason] });
 
   const rest = [...all];
-  const [mainTitle, ...afterColon] = want.title.split(":");
-  const titles = [...spellings(want.title), ...spellings(mainTitle!), ...spellings(mainTitle!).map(withoutArticle)];
-  if (!titles.map((t) => cut(rest, t)).includes(true)) return no("Different title");
-  for (const part of [afterColon.join(" "), want.subtitle ?? "", want.series ?? ""])
-    for (const phrase of spellings(part)) cut(rest, phrase) || cut(rest, withoutArticle(phrase));
+  const { main: mainTitle, rest: afterColon, matters } = splitTitle(want.title);
+  const titles = [...spellings(want.title), ...spellings(mainTitle), ...spellings(mainTitle).map(withoutArticle)];
+  const whole = titles.slice(0, 2).map((t) => cut(rest, t)).includes(true);
+  if (!titles.slice(2).map((t) => cut(rest, t)).includes(true) && !whole) return no("Different title");
+  const remove = (part: string, marker?: string) =>
+    spellings(part).map((p) => cut(rest, p, marker) || cut(rest, withoutArticle(p), marker)).includes(true);
+  const fullTitle = remove(afterColon) || whole || !matters;
+  remove(want.subtitle ?? "");
+  // Leaves a marker, so a number right after the series name is known to be the book's number.
+  remove(want.series ?? "", "series");
 
   const authorNamed = want.authors.some((a) => spellings(a).some((name) => rest.includes(surname(name.join(" ")))));
   const names = new Set([...want.authors, ...want.narrators, want.wantNarrator ?? ""].flatMap((n) => spellings(n).flat()));
@@ -100,6 +122,8 @@ export function judge(
   if (range || other.some((w) => BOX_SET.has(w)) || / box set /.test(` ${other.join(" ")} `))
     reasons.push("Looks like a box set");
 
+  if (!fullTitle) reasons.push(`"${afterColon}" isn't named`);
+
   const seriesNo = want.seriesNo ? number(norm(want.seriesNo)) : null;
   const ignore = new Set((opts.ignoreWords ?? []).flatMap(words));
   const extra: string[] = [];
@@ -107,16 +131,22 @@ export function judge(
     const w = other[i]!;
     if (NUMBER_WITH_UNIT.test(w)) continue;
     if (/^\d+(p\d+)?$/.test(w)) {
+      const before = other[i - 1] ?? "";
+      const labelled = /^(book|bk|vol|volume|no|number)$/.test(before) || new RegExp(`#\\s*0*${number(w).replace("p", "\\.")}\\b`).test(releaseTitle);
       if (UNIT.test(other[i + 1] ?? "")) i++;
-      else if (other[i - 1] === "part") extra.push(w);
-      else if (number(w) === seriesNo || /^(19|20)\d\d$/.test(w) || BITRATES.has(w)) continue;
+      else if (before === "part") extra.push(w);
+      else if (number(w) === seriesNo) continue;
+      else if (!labelled && /^(19|20)\d\d$/.test(w)) continue;
+      else if (!labelled && BITRATES.has(w)) {
+        if (before === "series") extra.push(w); // "Tidewater 32" could be either
+      }
       else if (seriesNo && !reasons.length) return no(`Number ${number(w).replace("p", ".")} in the series, not ${want.seriesNo}`);
       else extra.push(w);
     } else if (!NOISE.has(w) && !BOX_SET.has(w) && !ignore.has(w)) extra.push(w);
   }
   if (extra.length) reasons.push(`Extra words: ${extra.slice(0, 6).join(" ").replace(/(\d)p(\d)/g, "$1.$2")}`);
   if (!authorNamed) reasons.push("Author not named");
-  if (want.wantNarrator && !all.includes(surname(want.wantNarrator))) reasons.push("Your narrator isn't named");
+  if (want.wantNarrator && !narratorNamed(rest, want.wantNarrator, want.authors)) reasons.push("Your narrator isn't named");
   if (!opts.anyFormat) {
     if (!format) reasons.push("Format not stated");
     else if (!formats.includes(FORMATS[want.kind][0]!)) reasons.push(`Only ${format.toUpperCase()}`);

@@ -3,6 +3,8 @@ import { timingSafeEqual, createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
+import { Locked } from "./config.ts";
+import { NeedsAttention } from "./importer.ts";
 import type { App } from "./app.ts";
 import type { StoredRelease } from "./store.ts";
 import type { Book, Kind } from "./types.ts";
@@ -163,7 +165,10 @@ export function createWebServer(app: App): Server {
       if (!page) return json(404, { error: "Not found" });
       send(res, 200, page.type, readFileSync(page.file));
     } catch (e) {
-      json(400, { error: e instanceof Error ? e.message : "Something went wrong" });
+      // Only messages written for people are shown. Anything else could hold data that shouldn't be.
+      const forPeople = e instanceof BadRequest || e instanceof Locked || e instanceof NeedsAttention || (e as Error)?.constructor === Error;
+      if (!forPeople || "code" in (e as Error)) console.error("Unexpected problem:", (e as any)?.name, (e as any)?.code ?? "");
+      json(400, { error: forPeople && !("code" in (e as Error)) ? (e as Error).message : "Something went wrong" });
     }
   });
 }

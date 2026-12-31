@@ -40,6 +40,10 @@ export class Store {
     this.#addColumn("items", "format", "TEXT");
     this.#addColumn("items", "size", "INTEGER");
     this.#addColumn("history", "itemId", "INTEGER");
+    for (const item of this.items()) this.#db.prepare("UPDATE items SET key = ? WHERE id = ?").run(bookKey(item), item.id);
+    // A grab that was cut off leaves a book with no download behind it.
+    this.#db.exec(`UPDATE items SET status = 'wanted', note = NULL WHERE status = 'downloading'
+      AND id NOT IN (SELECT itemId FROM downloads WHERE status = 'downloading' AND itemId IS NOT NULL)`);
   }
 
   /** Brings a file made by an earlier version up to date. */
@@ -65,16 +69,19 @@ export class Store {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
   }
-  /** A book whose details were never looked up. */
-  nextWithoutDetails(): Item | null {
-    const row = this.#db.prepare("SELECT * FROM items WHERE json_extract(book, '$.genres') IS NULL ORDER BY id LIMIT 1").get();
-    return row ? this.#item(row) : null;
+  /** Books whose details were never looked up. */
+  withoutDetails(): Item[] {
+    return this.#db.prepare("SELECT * FROM items WHERE json_extract(book, '$.genres') IS NULL ORDER BY id").all().map((r) => this.#item(r));
   }
   addItem(kind: Kind, book: Omit<Book, "genres"> & Partial<Book>, status: "wanted" | "have", filePath: string | null, now = Date.now()): Item {
-    const { lastInsertRowid } = this.#db
-      .prepare("INSERT INTO items (kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(kind, bookKey(book), JSON.stringify(book), status, filePath, now);
-    return this.item(Number(lastInsertRowid));
+    // IDs are never used twice, so work on a removed book can't land on a new one.
+    const last: any = this.#db.prepare("SELECT MAX((SELECT COALESCE(MAX(id), 0) FROM items), (SELECT COALESCE(MAX(CAST(value AS INTEGER)), 0) FROM settings WHERE key = 'lastItemId')) AS id").get();
+    const id = last.id + 1;
+    this.#db
+      .prepare("INSERT INTO items (id, kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, kind, bookKey(book), JSON.stringify(book), status, filePath, now);
+    this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('lastItemId', ?)").run(String(id));
+    return this.item(id);
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
     const i = { ...this.item(id), ...change };

@@ -36,7 +36,7 @@ export interface Config {
 export function loadConfig(): Config {
   const mediaDir = read("MEDIA_DIR", "/mnt/media");
   return {
-    locked: read("TRACKER_ACCESS") !== "on",
+    locked: process.env.TRACKER_ACCESS !== "on",
     port: Number(read("PORT", "8787")),
     bind: read("BIND", "127.0.0.1"),
     dataDir: read("DATA_DIR", "/config"),

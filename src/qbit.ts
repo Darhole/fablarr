@@ -41,7 +41,7 @@ export class QBit {
     if (this.#cfg.apiKey) headers.Authorization = `Bearer ${this.#cfg.apiKey}`;
     else if (this.#cookie) headers.Cookie = this.#cookie;
     try {
-      return await fetch(this.#cfg.url + path, { ...init, headers, signal: AbortSignal.timeout(20_000) });
+      return await fetch(this.#cfg.url + path, { ...init, redirect: "error", headers, signal: AbortSignal.timeout(20_000) });
     } catch {
       throw new Error("Couldn't reach qBittorrent");
     }
@@ -58,10 +58,18 @@ export class QBit {
     return res;
   }
 
-  async list(category: string): Promise<Torrent[]> {
-    const res = await this.#call(`/api/v2/torrents/info?${new URLSearchParams({ category })}`);
+  async #json(path: string): Promise<any[]> {
+    const res = await this.#call(path);
     if (!res.ok) throw new Error(`qBittorrent answered with error ${res.status}`);
-    const list: any[] = await res.json();
+    try {
+      return await res.json();
+    } catch {
+      throw new Error("qBittorrent sent an answer Fablarr can't read");
+    }
+  }
+
+  async list(category: string): Promise<Torrent[]> {
+    const list = await this.#json(`/api/v2/torrents/info?${new URLSearchParams({ category })}`);
     return list.map((t) => {
       const state = String(t.state);
       return {
@@ -77,9 +85,7 @@ export class QBit {
   }
 
   async files(hash: string): Promise<TorrentFile[]> {
-    const res = await this.#call(`/api/v2/torrents/files?${new URLSearchParams({ hash })}`);
-    if (!res.ok) throw new Error(`qBittorrent answered with error ${res.status}`);
-    const list: any[] = await res.json();
+    const list = await this.#json(`/api/v2/torrents/files?${new URLSearchParams({ hash })}`);
     return list.map((f) => ({ name: String(f.name), size: Number(f.size), wanted: f.priority !== 0 }));
   }
 

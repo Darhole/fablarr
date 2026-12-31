@@ -39,6 +39,7 @@ export class Hardcover {
       try {
         res = await fetch(this.#url, {
           method: "POST",
+          redirect: "error",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.#key}`, "User-Agent": "Fablarr (book lookup)" },
           body: JSON.stringify({ query, variables }),
           signal: AbortSignal.timeout(15_000),

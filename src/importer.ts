@@ -64,47 +64,73 @@ export interface Group {
   size: number;
 }
 
+/** The folder a file's book is in, looking past disc folders and ones named after a format, such as "EPUB". */
 const bookDir = (kind: Kind, n: string) => {
   const dir = path.posix.dirname(n);
-  return kind === "audiobook" && DISC.test(path.posix.basename(dir)) ? path.posix.dirname(dir) : dir;
+  const name = path.posix.basename(dir);
+  return (kind === "audiobook" && DISC.test(name)) || FORMATS[kind].includes(name.toLowerCase()) ? path.posix.dirname(dir) : dir;
 };
+const isBook = (kind: Kind, n: string) => FORMATS[kind].includes(ext(n));
+const stem = (n: string) => norm(path.posix.basename(n).replace(/\.[^.]+$/, ""));
+const bestFormat = (kind: Kind, names: string[]) => FORMATS[kind].find((x) => names.some((n) => ext(n) === x));
+
+/** Splits the book files of one folder into sets that could each be a book. */
+function sets(kind: Kind, names: string[]): string[][] {
+  const by = (key: (n: string) => string) => [...Map.groupBy(names, key).values()];
+  // The same name in several formats is one ebook. Audio is one book per format, except separate M4B files.
+  if (kind === "ebook") return by(stem).map((same) => same.filter((n) => ext(n) === bestFormat(kind, same)));
+  return by(ext).flatMap((same) => (ext(same[0]!) === "m4b" && !same.every((n) => PART.test(n)) ? same.map((n) => [n]) : [same]));
+}
 
 /** Splits a download into what look like separate books, for a person to pick from. */
 export function groupFiles(kind: Kind, files: TorrentFile[]): Group[] {
-  const wanted = files.filter((f) => f.wanted && FORMATS[kind].includes(ext(f.name)));
-  const groups: Group[] = [];
-  for (const dir of new Set(wanted.map((f) => bookDir(kind, f.name)))) {
-    const here = wanted.filter((f) => bookDir(kind, f.name) === dir);
-    const format = FORMATS[kind].find((x) => here.some((f) => ext(f.name) === x))!;
-    const main = here.filter((f) => ext(f.name) === format);
-    const separate = (kind === "ebook" || format === "m4b") && main.length > 1 && !main.every((f) => PART.test(f.name));
-    for (const set of separate ? main.map((f) => [f]) : [main])
-      groups.push({
-        name: separate ? path.posix.basename(set[0]!.name) : path.posix.basename(dir === "." ? set[0]!.name : dir),
-        format,
-        files: set.map((f) => f.name),
-        size: set.reduce((sum, f) => sum + f.size, 0),
-      });
-  }
-  return groups;
+  const names = files.filter((f) => f.wanted && isBook(kind, f.name)).map((f) => f.name);
+  return [...Map.groupBy(names, (n) => bookDir(kind, n))].flatMap(([dir, here]) =>
+    sets(kind, here).map((set) => ({
+      name: path.posix.basename(set.length === 1 || dir === "." ? set[0]! : dir),
+      format: ext(set[0]!),
+      files: set,
+      size: files.filter((f) => set.includes(f.name)).reduce((sum, f) => sum + f.size, 0),
+    })));
 }
 
 /** Keeps the chosen book files, and a folder's covers and notes only if all its book files were chosen. */
 export function onlyChosen(kind: Kind, files: TorrentFile[], chosen: string[]): TorrentFile[] {
-  const isBook = (f: TorrentFile) => FORMATS[kind].includes(ext(f.name));
-  if (!chosen.length || !chosen.every((c) => files.some((f) => f.name === c && f.wanted && isBook(f))))
+  if (!chosen.length || !chosen.every((c) => files.some((f) => f.name === c && f.wanted && isBook(kind, c))))
     throw new NeedsAttention("Those files aren't in this download");
-  const format = ext(chosen[0]!);
-  const shared = new Set(files.filter((f) => ext(f.name) === format && !chosen.includes(f.name)).map((f) => bookDir(kind, f.name)));
+  const stems = new Set(chosen.map(stem));
+  const shared = new Set(files.filter((f) => isBook(kind, f.name) && !chosen.includes(f.name) && !stems.has(stem(f.name))).map((f) => bookDir(kind, f.name)));
   const dirs = new Set(chosen.map((c) => bookDir(kind, c)));
-  return files.filter((f) => (isBook(f) ? chosen.includes(f.name) : dirs.has(bookDir(kind, f.name)) && !shared.has(bookDir(kind, f.name))));
+  return files.filter((f) => (isBook(kind, f.name) ? chosen.includes(f.name) : dirs.has(bookDir(kind, f.name)) && !shared.has(bookDir(kind, f.name))));
 }
 
 /** The format and total size of a book folder. */
-export function bookFacts(dir: string, kind: Kind): { format: string | null; size: number } {
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith("."));
-  const format = FORMATS[kind].find((x) => files.some((f) => ext(f.name) === x)) ?? null;
-  return { format, size: files.reduce((sum, f) => sum + statSync(path.join(f.parentPath, f.name)).size, 0) };
+export function bookFacts(dir: string, kind: Kind): { format: string | null; size: number | null } {
+  try {
+    const files = bookFiles(dir);
+    return { format: bestFormat(kind, files) ?? null, size: files.reduce((sum, f) => sum + statSync(f).size, 0) };
+  } catch {
+    return { format: null, size: null }; // the disk may be away
+  }
+}
+
+const visible = (dir: string) => readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith("."));
+
+/** The files of one book folder, including its disc folders but no other folders. */
+function bookFiles(dir: string): string[] {
+  return visible(dir).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    return e.isFile() ? [full] : e.isDirectory() && DISC.test(e.name) ? bookFiles(full) : [];
+  });
+}
+
+/** Whether a folder is a book itself, rather than a series that holds some. */
+export function holdsBook(dir: string, kind: Kind): boolean {
+  try {
+    return bookFiles(dir).some((f) => isBook(kind, f));
+  } catch {
+    return false;
+  }
 }
 
 /** Chooses which files of a torrent make up the book. */
@@ -112,18 +138,19 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
   const names = files.filter((f) => f.wanted).map((f) => f.name);
   for (const n of names)
     if (n.startsWith("/") || n.split("/").includes("..")) throw new NeedsAttention("The torrent has an unsafe file path");
-  const format = FORMATS[kind].find((f) => names.some((n) => ext(n) === f));
+  const books = names.filter((n) => isBook(kind, n));
+  const format = bestFormat(kind, books);
   if (!format) throw new NeedsAttention(`No ${kind} files in this download`);
-  const main = names.filter((n) => ext(n) === format);
 
-  const dirs = [...new Set(main.map((n) => bookDir(kind, n)))];
+  // Every book file counts here, whatever its format, so a second book is never quietly left out.
+  const dirs = [...new Set(books.map((n) => bookDir(kind, n)))];
   if (dirs.length > 1) throw new NeedsAttention("This download holds several books");
-  const single = kind === "ebook" || format === "m4b";
-  if (single && main.length > 1 && !main.every((n) => PART.test(n)) && !confirmed)
-    throw new NeedsAttention(`This download has ${main.length} ${format.toUpperCase()} files, so it may be several books`);
+  const found = sets(kind, books).length;
+  if (found > 1 && !confirmed) throw new NeedsAttention(`This download could be ${found} books. Choose the files for this one`);
 
+  const main = books.filter((n) => ext(n) === format);
   const root = dirs[0]!;
-  const extras = names.filter((n) => EXTRAS[kind].test(n) && ext(n) !== format && bookDir(kind, n) === root);
+  const extras = names.filter((n) => EXTRAS[kind].test(n) && !isBook(kind, n) && bookDir(kind, n) === root);
   return { links: [...main, ...extras].map((from) => ({ from, to: path.posix.relative(root, from) })) };
 }
 
@@ -172,9 +199,11 @@ export function linkBook(
     throw new NeedsAttention(`The ${LIBRARY[item.kind]} library folder doesn't exist`);
 
   const target = targetDir(cfg.mediaDir, item);
-  mkdirSync(path.dirname(target), { recursive: true });
-  if (!realpathSync(path.dirname(target)).startsWith(realpathSync(library)))
+  let parent = path.dirname(target);
+  while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
+  if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
+  mkdirSync(path.dirname(target), { recursive: true });
   try {
     mkdirSync(target);
   } catch (e: any) {
@@ -218,25 +247,23 @@ export function scanLibrary(mediaDir: string, kind: Kind): Found[] {
   const root = path.join(mediaDir, LIBRARY[kind]);
   const list = (dir: string) => {
     try {
-      return readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith("."));
+      return visible(dir);
     } catch {
       return [];
     }
   };
-  const hasBook = (dir: string): boolean =>
-    list(dir).some((e) => (e.isFile() ? FORMATS[kind].includes(ext(e.name)) : DISC.test(e.name) && hasBook(path.join(dir, e.name))));
   const found: Found[] = [];
   for (const author of list(root).filter((e) => e.isDirectory())) {
     const authorDir = path.join(root, author.name);
     for (const entry of list(authorDir).filter((e) => e.isDirectory())) {
       const dir = path.join(authorDir, entry.name);
-      if (hasBook(dir)) {
+      if (holdsBook(dir, kind)) {
         found.push({ kind, author: author.name, series: null, seriesNo: null, title: entry.name, path: dir });
         continue;
       }
       for (const book of list(dir).filter((e) => e.isDirectory())) {
         const bookDir = path.join(dir, book.name);
-        if (!hasBook(bookDir)) continue;
+        if (!holdsBook(bookDir, kind)) continue;
         const m = /^(\d+(?:\.\d+)?) - (.+)$/.exec(book.name);
         found.push({
           kind,

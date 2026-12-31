@@ -24,13 +24,17 @@ export class Prowlarr {
     if (!this.#key) throw new Error("Prowlarr isn't connected yet");
     let res: Response;
     try {
-      res = await fetch(this.#url + path, { headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(timeout) });
+      res = await fetch(this.#url + path, { redirect: "error", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(timeout) });
     } catch {
       throw new Error("Couldn't reach Prowlarr");
     }
     if (res.status === 401) throw new Error("Prowlarr refused the API key");
     if (!res.ok) throw new Error(`Prowlarr answered with error ${res.status}`);
-    return res.json();
+    try {
+      return await res.json();
+    } catch {
+      throw new Error("Prowlarr sent an answer Fablarr can't read");
+    }
   }
 
   /** Torrent sites set up in Prowlarr. Prowlarr answers this from its own records, without contacting them. Keeps only the ID, name and state. */
@@ -57,8 +61,10 @@ export class Prowlarr {
     q.append("categories", String(CATEGORY_ID[kind]));
     for (const id of siteIds) q.append("indexerIds", String(id));
     const list: any[] = await this.#get(`/api/v1/search?${q}`, 90_000);
-    return list
-      .filter((r) => r.protocol === "torrent" && siteIds.includes(r.indexerId) && (r.downloadUrl || r.magnetUrl))
+    const ours = list.filter((r) => r.protocol === "torrent" && siteIds.includes(r.indexerId));
+    const usable = ours.filter((r) => this.#throughProwlarr(String(r.downloadUrl || r.magnetUrl)));
+    if (ours.length && !usable.length) throw new Error("Prowlarr's download links don't go through Prowlarr. Check its address in Fablarr's settings");
+    return usable
       .map((r) => ({
         title: String(r.title),
         site: String(r.indexer),
@@ -69,15 +75,18 @@ export class Prowlarr {
       }));
   }
 
+  #throughProwlarr(url: string): boolean {
+    return url.startsWith("magnet:") || (URL.canParse(url) && new URL(url).origin === new URL(this.#url).origin);
+  }
+
   /** Gets the torrent through Prowlarr. Refuses any link that would go straight to a site. */
   async fetchTorrent(url: string): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
     if (url.startsWith("magnet:")) return { magnet: url };
-    const link = new URL(url);
-    if (link.origin !== new URL(this.#url).origin) throw new Error("The download link doesn't go through Prowlarr");
+    if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
     let res: Response;
     try {
-      res = await fetch(link, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
+      res = await fetch(url, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
     } catch {
       throw new Error("Couldn't get the torrent from Prowlarr");
     }
