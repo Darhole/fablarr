@@ -76,6 +76,8 @@ export class Store {
         hash TEXT PRIMARY KEY, kind TEXT NOT NULL, itemId INTEGER, name TEXT NOT NULL,
         status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, note TEXT);
       CREATE TABLE IF NOT EXISTS releases (id INTEGER PRIMARY KEY AUTOINCREMENT, itemId INTEGER NOT NULL, data TEXT NOT NULL);
+      -- Counting each book's results, and finding one book's, without reading every saved result.
+      CREATE INDEX IF NOT EXISTS releasesByItem ON releases (itemId, json_extract(data, '$.verdict'));
       CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, total INTEGER NOT NULL, checkedAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, itemId INTEGER);
