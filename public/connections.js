@@ -8,10 +8,12 @@ const labels = {
   HARDCOVER_API_KEY: "API key (optional)",
 };
 
-function connection(service, title, fields) {
+function connection(service, title, fields, reload) {
   const inputs = {};
   const result = notice("");
   const controls = [];
+  if (service !== "hardcover") controls.push(line("Leave a saved login blank to keep it. Enter it again if you change the address.",
+    service === "prowlarr" && "A new address clears search results and turns off its indexers and automatic search."));
   for (const [name, label] of Object.entries(labels)) {
     if (!name.startsWith(service.toUpperCase() + "_")) continue;
     const { fixed, value, saved } = fields[name];
@@ -59,7 +61,7 @@ function connection(service, title, fields) {
         if (name === "QBIT_USERNAME") input.closest("label").hidden = type === "Deluge";
       }
     };
-    controls.splice(1, 0, hint);
+    controls.splice(2, 0, hint);
     if (inputs.QBIT_CLIENT) inputs.QBIT_CLIENT.onchange = () => {
       for (const [name, input] of Object.entries(inputs)) {
         if (!["QBIT_CLIENT", "QBIT_MEDIA_DIR"].includes(name)) input.value = "";
@@ -76,22 +78,22 @@ function connection(service, title, fields) {
       await api("POST", test ? "/connections/test" : "/connections", data);
       if (test) result.textContent = "Connected to " + title;
       else {
-        await refresh();
+        await reload();
         toast(title + " saved");
       }
     } catch (e) { result.textContent = e.message; }
   }
-  return h("section", { class: "editor" }, h("h3", {}, title), controls,
+  return h("section", { class: "editor" }, h("h2", {}, title), controls,
     h("div", { class: "actions" }, button("Test", () => submit(true)),
       service === "usenet" && fields.USENET_URL.saved && button("Disconnect", async () => {
         if (!confirm("Disconnect the Usenet client? Active jobs will stop updating.")) return;
         await api("POST", "/connections", { service, remove: "yes" });
-        await refresh();
+        await reload();
       }),
       service === "hardcover" && inputs.HARDCOVER_API_KEY && fields.HARDCOVER_API_KEY.saved && button("Remove key", async () => {
         if (!confirm("Remove the saved Hardcover key?")) return;
         await api("POST", "/connections", { service, remove: "yes" });
-        await refresh();
+        await reload();
         toast("Hardcover key removed");
       }),
       Object.keys(inputs).length > 0 && button("Save " + title, () => submit(false), { class: "main" })), result);
@@ -111,19 +113,27 @@ function passwordForm() {
   line("Sign in again after saving."), h("button", {}, "Change password"), result);
 }
 
-export function connections() {
-  const panel = h("section", {}, line("Loading connections…"));
-  api("GET", "/connections").then(({ fields, layout, passwordFixed }) => {
-    panel.replaceChildren(h("h2", {}, "Connections"),
-      line("Leave a saved login blank to keep it. Enter it again if you change the address. Changing Prowlarr’s address clears search results and turns off its indexers and automatic search."),
-      connection("prowlarr", "Prowlarr", fields), connection("qbit", "Torrent client", fields), connection("usenet", "Usenet client", fields),
-      connection("hardcover", "Hardcover", fields), media(layout), h("h2", {}, "Fablarr password"),
-      passwordFixed ? line("Password set in compose.yml") : passwordForm());
-  }).catch(e => panel.replaceChildren(notice(e.message, "warn")));
-  return panel;
+/** The parts of Settings about other programs. Saving one draws only that part again, so edits elsewhere stay. */
+export function connections(prowlarrChanged) {
+  const draw = {
+    media: ({ layout }) => media(layout, () => load("media")),
+    prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
+    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit", "media")),
+    usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => load("usenet")),
+    hardcover: ({ fields }) => connection("hardcover", "Hardcover", fields, () => load("hardcover")),
+    password: ({ passwordFixed }) => h("section", {}, h("h2", {}, "Fablarr password"), passwordFixed ? line("Password set in compose.yml") : passwordForm()),
+  };
+  const panels = Object.fromEntries(Object.keys(draw).map(name => [name, h("div", {}, line("Loading…"))]));
+  async function load(...names) {
+    await refresh(false);
+    const saved = await api("GET", "/connections");
+    for (const name of names) panels[name].replaceChildren(draw[name](saved));
+  }
+  load(...Object.keys(draw)).catch(e => Object.values(panels).forEach(p => p.replaceChildren(notice(e.message, "warn"))));
+  return panels;
 }
 
-function media(layout) {
+function media(layout, reload) {
   const inputs = {};
   const sections = [];
   const mappings = [];
@@ -142,16 +152,16 @@ function media(layout) {
       h("label", {}, "New book folders", fields.naming)));
     mappings.push(input("remote", title + " download folder on the client"));
   }
-  return h("section", { class: "editor" }, h("h2", {}, "Media Management"),
+  return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
     line("Use full paths inside Fablarr. Each library and its downloads must share a filesystem. Saving scans the folders and leaves existing files in place."),
-    sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Torrent client. Override only when the client sees a different path."),
+    sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
     mappings, button("Save folders", async () => {
       const data = {};
       for (const [kind, fields] of Object.entries(inputs))
         data[kind] = Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value]));
       try {
         await api("POST", "/media", data);
-        await refresh();
+        await reload();
         toast("Folders saved");
       } catch (e) { result.textContent = e.message; }
     }, { class: "main" }), result);

@@ -70,6 +70,6 @@ export function directIndexers() {
     return change;
   }
   api("GET", "/indexers").then(all => all.forEach(row)).catch(e => list.replaceChildren(notice(e.message, "warn")));
-  return h("div", {}, h("h3", {}, "Direct indexers"), line("Test checks capabilities even when an indexer is off. The lock still applies."),
+  return h("section", {}, h("h2", {}, "Direct indexers"), line("Test checks capabilities even when an indexer is off. The lock still applies."),
     list, add);
 }

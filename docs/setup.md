@@ -37,10 +37,10 @@ Use a trusted home network. The connection uses plain HTTP. Keep the port off th
    ```
 
 4. Open `http://<server address>:8787`. Paste the code and choose a unique password of at least 12 characters. Sign in with any username and that password. Each restart replaces an unused code.
-5. In **Settings > Connections**, enter each service’s address as seen from Docker. Use **Test**, then the service’s **Save** button before moving on.
-   - **Prowlarr** usually uses `http://prowlarr:9696` on the same Docker network. Paste its API key.
-   - **Torrent client** and **Usenet client** let you [choose your clients](#download-client). If your folders differ from the defaults, save [Media Management](#media-management) first. The client can start importing as soon as you save its login.
-   - **Hardcover** is optional. Paste its catalogue key if you have one. Use **Remove key** to clear a key saved here.
+5. In **Settings**, enter each service’s address as seen from Docker. Use **Test**, then its **Save** button.
+   - **Indexers > Prowlarr** usually uses `http://prowlarr:9696` on the same Docker network. Paste its API key.
+   - **Download Clients** lets you [choose your clients](#download-client). If your folders differ from the defaults, save [Media Management](#media-management) first. The client can start importing as soon as you save its login.
+   - **General > Hardcover** is optional. Paste its catalogue key if you have one. Use **Remove key** to clear a key saved here.
 
 Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, indexer selections and automatic search. Check any folder or category warnings. Fablarr checks the client every 20 seconds. Only the client can confirm it has permission to write downloads.
 
@@ -48,15 +48,15 @@ Existing books in `Author/Title/` or `Author/Series/02 - Title/` appear after th
 
 ## Indexers
 
-Use **Settings > Indexers**. Prowlarr lists both torrents and Usenet. Tick the indexers to use and press **Save changes**. Manage their connections and priorities in Prowlarr.
+Use **Settings > Indexers**. Prowlarr lists both torrents and Usenet. Tick the indexers to use and press **Save indexers**. Manage their connections and priorities in Prowlarr.
 
 For a direct connection, press **Add indexer**. Choose Torznab for torrents or Newznab for Usenet. Give it a name and enter the base address, API path (usually `/api`) and API key separately. Leave the key out of the address. Check the category numbers with your indexer. Audiobooks default to `3030` and ebooks to `7000,7020`. Separate numbers with commas.
 
-Priority runs from 1 to 50 and starts at 25. Lower wins. The minimum for automatic torrent downloads starts at one seeder. Save the indexer. Once [unlocked](#unlock-it), **Test** asks for capabilities even while the indexer is off. To allow searches, **Edit** it, tick **Switched on** and save again. A changed address, API path or type needs the key again and starts off. Editing or removing an indexer clears its saved results. Save each section before editing another.
+Priority runs from 1 to 50 and starts at 25. Lower wins. The minimum for automatic torrent downloads starts at one seeder. Save the indexer. Once [unlocked](#unlock-it), **Test** asks for capabilities even while the indexer is off. To allow searches, **Edit** it, tick **Switched on** and save again. A changed address, API path or type needs the key again and starts off. Editing or removing an indexer clears its saved results.
 
 ## Download client
 
-For Usenet, open **Settings > Connections > Usenet client**. Choose SABnzbd with its full API key or NZBGet with its username and password. Enter the web address including any base path, leaving off `/api` or `/jsonrpc`. Test and save. Configure your Usenet provider in that client.
+For Usenet, open **Settings > Download Clients**. Choose SABnzbd with its full API key or NZBGet with its username and password. Enter the web address including any base path, leaving off `/api` or `/jsonrpc`. Test and save. Configure your Usenet provider in that client.
 
 Create both book categories there. Point them at the matching completed folders under [Media Management](#media-management). Each job needs a separate folder or a single finished file. Keep history until import. If you also use torrents, both clients must see the same download paths. Keep incomplete files elsewhere.
 
@@ -87,7 +87,7 @@ Repeat for the other book type in your chosen client.
 
 ### Torrent clients
 
-For torrents, choose one in **Settings > Connections > Torrent client**. Use the address reachable from the container. The examples use Docker service names. For a client on the Mac running Docker Desktop, replace the service name with `host.docker.internal`.
+For torrents, choose one in **Settings > Download Clients**. Use the address reachable from the container. The examples use Docker service names. For a client on the Mac running Docker Desktop, replace the service name with `host.docker.internal`.
 
 | Client | Example address | Login and matching |
 |---|---|---|
@@ -128,7 +128,7 @@ Press **Save folders** for both sections. Check warnings before unlocking. A dif
 
 ## Change or reset the password
 
-Use **Settings > Fablarr password** with your current password. If you forgot it, run these commands in the install folder on the server. The middle command removes only the saved page password.
+Use **Settings > General** with your current password. If you forgot it, run these commands in the install folder on the server. The middle command removes only the saved page password.
 
 ```sh
 docker compose stop fablarr
@@ -166,7 +166,7 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 1. Check the rules of each indexer you plan to use, including any on automated tools.
 2. Set `TRACKER_ACCESS: "on"` in `compose.yml`. Keep the quotes.
 3. Run `docker compose up -d`.
-4. In Fablarr, open Settings, select [indexers](#indexers) and save. None are ticked at first.
+4. In Fablarr, open Settings > Indexers, tick the [ones to use](#indexers) and save. None are ticked at first.
 5. Leave automatic search off until you've picked a few books yourself and like the results.
 
 If a selected indexer disappears, is disabled or its identity changes in Prowlarr, Fablarr clears the selection and turns automatic search off when it detects the change. Reload Settings, check the list and tick the indexers you trust again.
@@ -191,7 +191,7 @@ To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
    `silo_default` is the usual name of Silo's network. `docker network ls` lists yours.
 
 2. Run `docker compose up -d`.
-3. In Fablarr, open Settings > Requests from other people. Press **Make a key**, then **Copy**. The key stays hidden unless you press **Show**.
+3. In Fablarr, open Settings > Requests. Press **Make a key**, then **Copy**. The key stays hidden unless you press **Show**.
 4. Install [Fablarr for Silo](https://github.com/Darhole/fablarr-silo/blob/main/docs/setup.md), and give it `http://fablarr:8787` and the key.
 
 Keep the request key private. Anyone with it can ask for books as a Silo admin, or see and withdraw other people's requests. It doesn't open Fablarr's own page.
@@ -199,7 +199,7 @@ Keep the request key private. Anyone with it can ask for books as a Silo admin, 
 ### Post requests to Discord
 
 1. In Discord, open the settings of the channel you want and go to Integrations > Webhooks. Make a webhook and copy its URL.
-2. In Fablarr, go to Settings > Discord, just above Connections. Paste the URL and press **Test**. A short message appears in the channel.
+2. In Fablarr, go to Settings > Discord. Paste the URL and press **Test**. A short message appears in the channel.
 3. Choose what to post and press **Save Discord**.
 
 Silo's own webhook can post in the same channel. Everyone who can read the channel sees who asked for what. Anyone with the webhook's URL can post there, so keep it private.

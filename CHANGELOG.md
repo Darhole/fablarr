@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Settings
+
+- Settings is split into tabs: Media Management, Indexers, Download Clients, Searching, Requests, Discord and General. Saving one part leaves unsaved edits in the others alone.
+
 ### Discord
 
 - Settings > Discord posts new, approved, declined and ready book requests to a channel through a webhook. It's off until you add one.

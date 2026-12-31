@@ -78,7 +78,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; m
 .kinds button { min-height: 0; height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--soft); font-size: 14px; }
 .kinds button:hover { color: var(--text); }
 .kinds [aria-pressed=true] { background: var(--tint); color: var(--accent); }
-.key { display: grid; gap: 8px; padding-bottom: 16px; margin-bottom: 12px; border-bottom: 1px solid var(--line); justify-items: start; }
+.key { display: grid; gap: 8px; justify-items: start; }
 .key input { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
 .limit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .limit input { width: 84px; }
@@ -132,7 +132,13 @@ progress { width: 100%; accent-color: var(--accent); height: 8px; }
 .empty .icon { width: 40px; height: 40px; color: var(--accent); stroke-width: 1.2; }
 .preferences { max-width: 760px; }
 .preferences section { padding: 24px 0; border-top: 1px solid var(--line); }
+.preferences > :first-child > section:first-child, .preferences > section:first-child { border: none; padding-top: 0; }
 .preferences h2 { margin: 0 0 8px; }
+.preferences section > button { margin-top: 14px; }
+nav.tabs { flex-flow: row wrap; justify-content: flex-start; gap: 4px; margin-bottom: 28px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+nav.tabs a { padding: 8px 12px; min-width: 0; font-size: 14px; text-decoration: none; color: inherit; }
+nav.tabs a:hover { background: var(--rail); }
+nav.tabs a[aria-current] { color: var(--accent); background: var(--tint); }
 .preferences input[type=text], .editor input { display: block; width: 100%; margin-top: 8px; }
 #problems p { margin: 0 0 20px; padding: 12px 14px; background: var(--tint); color: var(--accent); border-radius: 8px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
 #toast { position: fixed; z-index: 4; bottom: 22px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 12px 18px; background: var(--text); color: var(--bg); border-radius: 8px; overflow-wrap: anywhere; }

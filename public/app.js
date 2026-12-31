@@ -9,7 +9,7 @@ import { assign } from "./choose.js";
 const pages = { library, add, wanted, review, activity, settings };
 const names = { library: "Library", add: "Add a book", wanted: "Wanted", review: "Review", activity: "Activity", settings: "Settings" };
 const page = () => {
-  const name = location.hash.slice(1).split("?")[0];
+  const name = location.hash.slice(1).split(/[?/]/)[0];
   return Object.hasOwn(pages, name) ? name : "library";
 };
 const wantedBooks = () => state.items.filter(i => i.status !== "have");
@@ -126,7 +126,7 @@ function keyRow(key) {
     toast(done);
   };
   if (!key) {
-    box.append(line("To let people ask for books in Silo, make a key and enter it in the Fablarr for Silo plugin."),
+    box.append(h("h2", {}, "Request key"), line("To let people ask for books in Silo, make a key and enter it in the Fablarr for Silo plugin."),
       button("Make a key", change("POST", "Key made")));
     return box;
   }
@@ -143,7 +143,7 @@ function keyRow(key) {
   });
   const sure = (title, text, method, done) => () => openDialog(title, h("p", {}, text),
     h("div", { class: "actions" }, button("Cancel", closeDialog), button(title, change(method, done), { class: "main" })));
-  box.append(h("label", { htmlFor: "request-key" }, "Request key"), field, h("div", { class: "actions" },
+  box.append(h("h2", {}, h("label", { htmlFor: "request-key" }, "Request key")), field, h("div", { class: "actions" },
     button("Copy", () => {
       field.select();
       // The newer way to copy only works on encrypted pages.
@@ -156,59 +156,105 @@ function keyRow(key) {
   return box;
 }
 
-function settings() {
-  const { settings: s, sitesVersion } = state;
-  const sites = h("div", {}, line("Checking Prowlarr…"));
+/** Saves some of the settings. The rest go along as they were last saved, so edits on other tabs wait for their own Save. */
+async function saveSettings(change) {
+  await api("POST", "/settings", { ...state.settings, sitesVersion: state.sitesVersion, ...change });
+  await refresh(false);
+  toast("Settings saved");
+}
+
+function prowlarrIndexers() {
+  const list = h("div", {});
+  let boxes, sitesVersion;
+  const load = async () => {
+    ({ sitesVersion } = state);
+    boxes = null;
+    list.replaceChildren(line("Checking Prowlarr…"));
+    try {
+      boxes = (await api("GET", "/sites")).map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
+      list.replaceChildren(...boxes.map(x => h("div", {},
+        h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent",
+          " · Priority " + x.priority, x.enabled ? "" : " (off in Prowlarr)"),
+        state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
+      if (!boxes.length) list.append(line("No indexers in Prowlarr yet"));
+    } catch (e) { list.replaceChildren(notice(e.message, "warn")); }
+  };
+  const save = button("Save indexers", () => {
+    if (!boxes) throw new Error("The list from Prowlarr hasn’t loaded");
+    return saveSettings({ sitesVersion, identities: Object.fromEntries(boxes.map(b => [b.id, b.identity])),
+      siteIds: boxes.filter(b => b.input.checked).map(b => b.id) });
+  }, { class: "main" });
+  load();
+  return { load, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
+}
+
+function searching() {
+  const s = state.settings;
   const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
     .map(([value, title]) => h("option", { value, selected: s.preference === value }, title)));
   const retention = h("input", { type: "number", min: 0, value: s.retention });
   const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
-  let boxes;
-  api("GET", "/sites").then(list => {
-    boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
-    sites.replaceChildren(...boxes.map(x => h("div", {},
-      h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent",
-        " · Priority " + x.priority, x.enabled ? "" : " (off in Prowlarr)"),
-      state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
-    if (!boxes.length) sites.append(line("No indexers in Prowlarr yet"));
-  }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
-  const requests = h("div", {}, line("Loading…"));
-  let askSettings;
+  return [
+    h("section", {}, h("h2", {}, "Automatic search"),
+      h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
+      line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then your release preference.")),
+    h("section", { class: "editor" }, h("h2", {}, "Release preferences"),
+      h("label", {}, "After matching the book and format", preference),
+      line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
+      h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
+    h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")), line("Separate words with commas."), words),
+    button("Save changes", () => saveSettings({ autoSearch: auto.checked, preference: preference.value,
+      retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
+      ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }), { class: "main" })];
+}
+
+function requests() {
+  const panel = h("div", {}, line("Loading…"));
   api("GET", "/people").then(({ key, settings: a, people }) => {
     const newPeople = h("input", { type: "checkbox", checked: a.newPeople });
     const askFirst = h("input", { type: "checkbox", checked: a.askFirst });
     const maxAsks = h("input", { type: "number", min: 0, value: a.maxAsks, ariaLabel: "Books per person" });
     const askDays = h("input", { type: "number", min: 1, value: a.askDays, ariaLabel: "Days" });
-    askSettings = () => ({ newPeople: newPeople.checked, askFirst: askFirst.checked, maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
-    requests.replaceChildren(keyRow(key), h("label", { class: "check" }, newPeople, "New people may ask for books"),
-      h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
-      h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
-      line("Audiobooks and ebooks count together. Admins have no limit."), ...people.map(personRow));
-  }).catch(e => requests.replaceChildren(h("p", { class: "warn" }, e.message)));
-  return [heading("Settings"), h("div", { class: "preferences" },
-    h("section", {}, h("h2", {}, "Indexers"), line("Fablarr only searches the indexers you select. Set up Prowlarr and your download clients under Connections, further down."), h("h3", {}, "Prowlarr"), sites, directIndexers()),
-    h("section", { class: "editor" }, h("h2", {}, "Release preferences"),
-      h("label", {}, "After matching the book and format", preference),
-      line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
-      h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
-    h("section", {}, h("h2", {}, "Automatic search"),
-      h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
-      line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then your release preference.")),
-    h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")),
-      line("Separate words with commas."), words),
-    h("section", {}, h("h2", {}, "Requests from other people"), requests),
-    button("Save changes", async () => {
-      await api("POST", "/settings", { sitesVersion, autoSearch: auto.checked,
-        preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
-        identities: boxes ? Object.fromEntries(boxes.map(b => [b.id, b.identity])) : s.identities,
-        siteIds: boxes ? boxes.filter(b => b.input.checked).map(b => b.id) : s.siteIds,
-        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
-      if (askSettings) await api("POST", "/ask-settings", askSettings());
-      await refresh(false);
-      toast("Settings saved");
-    }, { class: "main" }), discord(), connections())];
+    panel.replaceChildren(
+      h("section", {}, keyRow(key)),
+      h("section", {}, h("h2", {}, "Limits"),
+        h("label", { class: "check" }, newPeople, "New people may ask for books"),
+        h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
+        h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
+        line("Audiobooks and ebooks count together. Admins have no limit."),
+        button("Save limits", async () => {
+          await api("POST", "/ask-settings", { newPeople: newPeople.checked, askFirst: askFirst.checked,
+            maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
+          toast("Limits saved");
+        }, { class: "main" })),
+      h("section", {}, h("h2", {}, "People"), line("Everyone who has opened Library Card. Changes here save by themselves."), people.map(personRow)));
+  }).catch(e => panel.replaceChildren(notice(e.message, "warn")));
+  return panel;
+}
+
+const tabs = { media: "Media Management", indexers: "Indexers", clients: "Download Clients", searching: "Searching", requests: "Requests", discord: "Discord", general: "General" };
+/** Every tab is drawn at once and one is shown, so changing tabs keeps unsaved edits. */
+function settings() {
+  const sites = prowlarrIndexers();
+  const services = connections(sites.load);
+  const panels = {
+    media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet],
+    searching: searching(), requests: requests(), discord: discord(), general: [services.hardcover, services.password],
+  };
+  return [heading("Settings"),
+    h("nav", { class: "tabs", "aria-label": "Settings" }, Object.entries(tabs).map(([key, name]) => h("a", { href: "#settings/" + key }, name))),
+    ...Object.entries(panels).map(([key, content]) => h("div", { class: "preferences", id: "settings-" + key }, content))];
+}
+function showTab() {
+  const asked = location.hash.split("/")[1];
+  const tab = Object.hasOwn(tabs, asked ?? "") ? asked : "media";
+  for (const a of document.querySelectorAll(".tabs a")) {
+    if (a.hash === "#settings/" + tab) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  for (const panel of document.querySelectorAll(".preferences")) panel.hidden = panel.id !== "settings-" + tab;
 }
 
 const nav = document.querySelector("nav");
@@ -248,6 +294,7 @@ function draw() {
   }
   document.title = names[page()] + " · Fablarr";
   $("page").replaceChildren(...pages[page()]());
+  showTab();
 }
 const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover", discord: "Discord" };
 document.addEventListener("snapshot", ({ detail }) => {
@@ -265,6 +312,7 @@ document.querySelector(".skip").onclick = e => { e.preventDefault(); $("main").f
 addEventListener("hashchange", () => {
   if (!state) return;
   closeDialog();
+  if (page() === "settings" && $("settings-media")) return showTab();
   draw();
   $("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
