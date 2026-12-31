@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
+import { gzipSync } from "node:zlib";
 import { publicMessage } from "./errors.ts";
 import type { App } from "./app.ts";
 import { bookKey } from "./lookup.ts";
@@ -227,13 +228,16 @@ export function createWebServer(app: App): Server {
     throw new Error("Not found");
   }
 
-  function send(res: ServerResponse, status: number, type: string, content: string | Buffer) {
-    res.writeHead(status, { ...HEADERS, "Content-Type": type, ...(status === 401 && { "WWW-Authenticate": 'Basic realm="Fablarr"' }) });
-    res.end(content);
+  function send(req: IncomingMessage, res: ServerResponse, status: number, type: string, content: string | Buffer) {
+    const zip = content.length > 1000 && /\bgzip\b/.test(req.headers["accept-encoding"]?.toString() ?? "");
+    res.writeHead(status, {
+      ...HEADERS, "Content-Type": type, ...(zip && { "Content-Encoding": "gzip" }), ...(status === 401 && { "WWW-Authenticate": 'Basic realm="Fablarr"' }),
+    });
+    res.end(zip ? gzipSync(content) : content);
   }
 
   return createServer(async (req, res) => {
-    const json = (status: number, value: unknown) => send(res, status, "application/json", JSON.stringify(value ?? null));
+    const json = (status: number, value: unknown) => send(req, res, status, "application/json", JSON.stringify(value ?? null));
     try {
       const url = new URL(req.url ?? "/", "http://app");
       const refused = await refuse(req, url);
@@ -242,7 +246,7 @@ export function createWebServer(app: App): Server {
       if (url.pathname.startsWith("/api/")) return json(200, await api(req, url));
       const page = req.method === "GET" ? pageFile(url.pathname) : null;
       if (!page) return json(404, { error: "Not found" });
-      send(res, 200, page.type, readFileSync(page.file));
+      send(req, res, 200, page.type, readFileSync(page.file));
     } catch (e) {
       json(e instanceof Refused ? e.status : 400, { error: publicMessage(e) });
     }
