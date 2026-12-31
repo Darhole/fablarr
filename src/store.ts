@@ -157,9 +157,15 @@ export class Store {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
   }
-  /** Books whose details were never looked up. */
-  withoutDetails(): Item[] {
-    return this.#db.prepare("SELECT * FROM items WHERE json_extract(book, '$.genres') IS NULL ORDER BY id").all().map((r) => this.#item(r));
+  /** Books never looked up come before those missing just a cover or description. */
+  missingDetails() {
+    return this.#db.prepare(`SELECT id, json_extract(book, '$.genres') IS NULL AS bare FROM items
+      WHERE bare OR coalesce(json_extract(book, '$.cover'), '') = '' OR coalesce(json_extract(book, '$.description'), '') = ''
+      ORDER BY bare DESC, id`).all() as { id: number; bare: number }[];
+  }
+  seriesIds(): string[] {
+    return this.#db.prepare("SELECT json_extract(book, '$.seriesId') AS seriesId FROM items WHERE seriesId IS NOT NULL ORDER BY id")
+      .all().map((row) => String(row.seriesId));
   }
   addItem(kind: Kind, book: Omit<Book, "genres"> & Partial<Book>, status: "wanted" | "have", filePath: string | null, now = Date.now()): Item {
     // IDs are never used twice, so work on a removed book can't land on a new one.

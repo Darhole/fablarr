@@ -107,10 +107,10 @@ export class App {
 
   /** Looks up one book that has no details yet, or that's still missing its cover or description. */
   async fillDetails(now = Date.now()): Promise<void> {
-    const due = (i: Item) => (this.#detailsAfter.get(i.id) ?? 0) <= now;
-    const bare = this.store.withoutDetails().find(due);
-    const item = bare ?? this.store.items().find((i) => (!i.cover || !i.description) && due(i));
-    if (!item) return;
+    const next = this.store.missingDetails().find(({ id }) => (this.#detailsAfter.get(id) ?? 0) <= now);
+    if (!next) return;
+    const { bare } = next;
+    const item = this.store.item(next.id);
     this.#detailsAfter.set(item.id, now + (bare ? HOUR : DAY));
     const book = bare ? await this.#findDetails(item) : await this.lookup.fillBlanks(bookOf(item));
     // It may have been changed or removed meanwhile.
@@ -123,7 +123,7 @@ export class App {
   /** Counts the books in one series, and again each month as new ones come out. */
   async countSeries(now = Date.now()): Promise<void> {
     const known = this.store.series();
-    const id = this.store.items().map((i) => i.seriesId).find((s) =>
+    const id = this.store.seriesIds().find((s) =>
       s && (known.get(s)?.checkedAt ?? 0) < now - 30 * DAY && (this.#seriesAfter.get(s) ?? 0) <= now);
     if (!id) return;
     this.#seriesAfter.set(id, now + HOUR);
