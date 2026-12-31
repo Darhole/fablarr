@@ -1,0 +1,16 @@
+# How CodeRabbit reviews pull requests: https://docs.coderabbit.ai/reference/configuration
+tone_instructions: "Use plain, short sentences. The owner isn't a developer. Say what goes wrong for a person using it, then the smallest fix."
+reviews:
+  profile: chill
+  sequence_diagrams: false
+  in_progress_fortune: false
+  path_instructions:
+    - path: "src/**"
+      instructions: >-
+        No packages may be added. Anything that deletes, moves or overwrites files matters most: check crashes, full disks
+        and two actions at once. Every option that can delete files, search or download has to stay off by default. Nothing
+        may search or download while TRACKER_ACCESS is not "on". Keys and download links must not reach the page or the logs.
+    - path: "public/**"
+      instructions: Text goes in through h(), never as HTML. Check keyboard use and phone width.
+    - path: "**/*.md"
+      instructions: Check statements against the code. Readers know Sonarr, but may not be developers.
