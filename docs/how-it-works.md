@@ -17,7 +17,7 @@
 - **Unsure:** words left over, a box set, part of a book, no author or format named, a format other than M4B or EPUB, or your chosen narrator isn't named.
 - **Match:** nothing left to question.
 
-All indexers get the same search terms. Fablarr removes an edition label such as “(Full-Cast Edition)” and tries both names of books it knows under two titles. An upload from a year before the chosen recording came out cannot match when the edition is missing from its title.
+All indexers get the same search terms. Fablarr removes an edition label such as “(Full-Cast Edition)” and tries both names of books it knows under two titles. An upload from a year before the chosen recording came out cannot match, even if the title says “Full Cast”.
 
 Results with the same protocol, title ignoring case and byte count appear once. Lower indexer priority wins that choice. Ranking puts the right book first, then M4B or EPUB, then the protocol preference and most seeders. Priority breaks remaining ties. With no preference, Usenet ranks between 10 and 9 seeders. Automatic choices need a configured client, a known seeder count meeting the minimum for torrents, or a post within any Usenet age limits.
 
@@ -44,7 +44,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **The library.** It never overwrites a book. If the folder exists, it stops and tells you. If an import fails, it removes only the links it just made.
 
-**Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It follows the returned job ID in the queue and history, then checks the finished path before importing.
+**Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If a finished folder is shared or may predate the job, you choose the files in Review.
 
 **What it keeps.** Covers aren't stored; your browser loads them from the book catalogues. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Direct XML replies are limited to 4 MB. Prowlarr results, client lists, NZBs and torrent files are refused past 20 MB, and Node, which runs it, may keep 512 MB in its main memory area. In all it can use somewhat more.
 

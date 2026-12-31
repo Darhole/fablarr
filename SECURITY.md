@@ -20,7 +20,7 @@ This is a hobby project, so there's no promised response time. Only the latest v
 - **Run it as an ordinary account, not root.** It only needs to write to `data` and your two library folders, and to read the downloads.
 - **Check before you share.** Remove setup codes, keys, passwords, tracker links and names from logs and screenshots.
 - **Trust each indexer before enabling it.** A direct indexer receives your key, book titles and authors. Its Test button asks only for capabilities. Use HTTPS and keep request logs private. Changing the address, API path or protocol requires a new key entry and switches the indexer off.
-- **Keep completed downloads separate.** Give each Usenet job its own folder. Fablarr follows client job IDs and reads finished files within the configured download tree. Keep client history until import. It sends NZB contents to the client and refuses XML with DTDs or custom entities.
+- **Keep completed downloads separate.** Give each Usenet job its own folder. Fablarr follows client job IDs and reads finished files within the configured download tree. Keep client history until import. It removes the NZB metadata header before upload. Only the standard NZB 1.1 public declaration is discarded without loading it. Other DTDs and custom entities are refused.
 - **Leave it locked until you need it.** It can't search or download until `TRACKER_ACCESS` is `on`.
 
 [How it works](docs/how-it-works.md) lists what it does to protect your downloads, library and keys.

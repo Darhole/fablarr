@@ -23,7 +23,7 @@ Added books go on the wanted list. If automatic search is on, Fablarr can downlo
 - **Editions** lists the different recordings of an audiobook. Pick one, and only releases that name its first narrator will match.
 - **Details** has everything else: the required narrator, correcting the title, author or series, and removing the book from the list. Removing it never touches any files.
 
-Search leaves out edition labels such as “(Full-Cast Edition)” and tries both titles when it knows a book by two names. If the release omits the edition and its upload year predates the recording, Fablarr rules it out. A missing edition alone otherwise leaves the choice to you.
+Search leaves out edition labels such as “(Full-Cast Edition)” and tries both titles when it knows a book by two names. Fablarr rules out releases uploaded before the chosen edition’s year, even if the title says “Full Cast”. A missing edition alone otherwise leaves the choice to you.
 
 A result without a matching client tells you which client to set up. Usenet posts outside your age limits also show why they cannot download.
 
@@ -51,7 +51,7 @@ Fablarr follows Usenet jobs it sent itself. If a job fails or needs a password, 
 - **Fablarr password** lets you change it with the current one. [Forgot it?](setup.md#change-or-reset-the-password)
 
 - **[Indexers](setup.md#indexers)** lists Prowlarr indexers and lets you add Torznab or Newznab directly. Only enabled indexers are searched. If one fails, check its name here for the problem and any pause.
-- **Release preferences** starts on Prefer torrents. Choose Prefer Usenet or No preference if you like. With no preference, Usenet comes after torrents with at least 10 seeders and before those with fewer. Retention is the oldest post in days and minimum age is the youngest in minutes. Zero disables each limit. An unknown date cannot pass an active limit.
+- **Release preferences** starts on Prefer torrents. Choose Prefer Usenet or No preference if you like. With no preference, Usenet comes after torrents with at least 10 seeders and before those with fewer. Retention is the oldest post in days and minimum age is the youngest in minutes. Zero disables each limit. An unknown date cannot pass an active limit. Fablarr uses the original Usenet post date when available.
 - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
 - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
 - **Requests from other people:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Below that, everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit, which saves by itself.

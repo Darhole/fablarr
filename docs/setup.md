@@ -52,13 +52,40 @@ Use **Settings > Indexers**. Prowlarr lists both torrents and Usenet. Tick the i
 
 For a direct connection, press **Add indexer**. Choose Torznab for torrents or Newznab for Usenet. Give it a name and enter the base address, API path (usually `/api`) and API key separately. Leave the key out of the address. Check the category numbers with your indexer. Audiobooks default to `3030` and ebooks to `7000,7020`. Separate numbers with commas.
 
-Priority runs from 1 to 50 and starts at 25. Lower wins. The minimum for automatic torrent downloads starts at one seeder. Save the indexer, then **Edit** it, tick **Switched on** and save again. Once [unlocked](#unlock-it), **Test** asks for capabilities only. A changed address, API path or type needs the key again and starts off. Editing or removing an indexer clears its saved results. Save each section before editing another.
+Priority runs from 1 to 50 and starts at 25. Lower wins. The minimum for automatic torrent downloads starts at one seeder. Save the indexer. Once [unlocked](#unlock-it), **Test** asks for capabilities even while the indexer is off. To allow searches, **Edit** it, tick **Switched on** and save again. A changed address, API path or type needs the key again and starts off. Editing or removing an indexer clears its saved results. Save each section before editing another.
 
 ## Download client
 
 For Usenet, open **Settings > Connections > Usenet client**. Choose SABnzbd with its full API key or NZBGet with its username and password. Enter the web address including any base path, leaving off `/api` or `/jsonrpc`. Test and save. Configure your Usenet provider in that client.
 
 Create both book categories there. Point them at the matching completed folders under [Media Management](#media-management). Each job needs a separate folder or a single finished file. Keep history until import. If you also use torrents, both clients must see the same download paths. Keep incomplete files elsewhere.
+
+### Usenet folder examples
+
+**Test** checks the connection and login. It cannot check folders or permissions. Keep each job in its own new folder, including after any client sorting. Keep the job name and history until import. Fablarr uses the random prefix in the job name to tell two jobs apart if the client reuses an ID.
+
+Suppose the client mounts your media at `/data` and Fablarr mounts the same files at `/mnt/media`. Enter the left path under Remote Path Mappings and the right path under Media Management for the book type shown.
+
+| Example | Completed folder in the client | Download folder in Fablarr |
+|---|---|---|
+| SABnzbd audiobooks | `/data/Downloads/Audiobooks` | `/mnt/media/Downloads/Audiobooks` |
+| NZBGet ebooks | `/data/Downloads/Ebooks` | `/mnt/media/Downloads/Ebooks` |
+
+- In SABnzbd, set the completed folder to `/data/Downloads`. Create category `Audiobooks` with folder `Audiobooks`. A job finishing in `/data/Downloads/Audiobooks/Job1` appears under `/mnt/media/Downloads/Audiobooks/Job1`. Use `/mnt/media/Audiobooks` for the library.
+- In NZBGet, set the `Ebooks` category destination to `/data/Downloads/Ebooks` and keep job subfolders enabled. A job finishing in `/data/Downloads/Ebooks/Job2` appears under `/mnt/media/Downloads/Ebooks/Job2`. Use `/mnt/media/Ebooks` for the library.
+
+Repeat for the other book type in your chosen client.
+
+### Usenet troubleshooting
+
+| Problem | What to do |
+|---|---|
+| Encrypted or failed job | Check the client’s history and password prompt. Fablarr waits for you. After it finishes, use **Review > Match files**. |
+| Missing history or changed job name | Restore the original history entry and job name if possible, then choose **Match files**. Otherwise check the finished files yourself before ignoring the job. |
+| Several jobs share a folder, or the folder existed already | In **Review > Match files**, select only this book’s files. Change sorting so future jobs finish in separate new folders. |
+| Different disks or mounts | Put each completed folder and its library on one filesystem under one Docker mount. See [Media Management](#media-management). Fablarr cannot copy across disks. |
+
+### Torrent clients
 
 For torrents, choose one in **Settings > Connections > Torrent client**. Use the address reachable from the container. The examples use Docker service names. For a client on the Mac running Docker Desktop, replace the service name with `host.docker.internal`.
 

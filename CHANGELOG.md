@@ -4,8 +4,8 @@
 
 ### Indexers and Usenet
 
-- Existing Prowlarr selections and torrent jobs continue without setup. Add direct Torznab or Newznab connections in [Indexers](docs/setup.md#indexers). New addresses start off.
-- Searches run in parallel, merge duplicate results by priority and pause failing indexers. They leave edition labels out, try known alternate titles and reject older uploads when the recording came out later and the edition is missing.
+- Existing Prowlarr selections and torrent jobs continue without setup. Add direct Torznab or Newznab connections in [Indexers](docs/setup.md#indexers). New addresses start off. Test works while an indexer is off once Fablarr is unlocked.
+- Searches run in parallel, merge duplicate results by priority and pause failing indexers. They leave edition labels out, try known alternate titles and reject older uploads that predate the chosen edition, even when the release names it.
 - Prowlarr can supply Usenet results too. Choose SABnzbd or NZBGet alongside a torrent client. Set a protocol preference, retention and minimum age. Failed or protected jobs need attention. These integrations have only been tested with simulated services.
 
 ### Installation and upgrades

@@ -6,11 +6,11 @@ Run `docker compose logs fablarr` in the install folder. Use the latest code. A 
 
 ## Do I need Prowlarr?
 
-No. In [Settings > Indexers](docs/setup.md#indexers), add a Torznab or Newznab indexer directly. You can use Prowlarr alongside it. A new address starts off, and Test needs both an enabled indexer and an unlocked installation.
+No. In [Settings > Indexers](docs/setup.md#indexers), add a Torznab or Newznab indexer directly. You can use Prowlarr alongside it. A new address starts off, and Test works once Fablarr is unlocked.
 
 ## Why is there no Download button?
 
-The matching client may be missing, or a Usenet post may fall outside your age limits. The reason appears beside the result. For failed or encrypted jobs, check the client and Review. Fablarr leaves the job alone.
+The matching client may be missing, or a Usenet post may fall outside your age limits. The reason appears beside the result. See [Usenet troubleshooting](docs/setup.md#usenet-troubleshooting) for encrypted jobs, missing history, shared folders and disk errors.
 
 ## Can I use two download clients at once?
 
@@ -38,4 +38,4 @@ The lock stops new indexer searches and downloads. Catalogue lookups, library sc
 
 ## Why did Test pass but my book never appeared?
 
-Test checks connectivity. Check [how your client identifies book downloads](docs/using.md#torrents-you-add-yourself), the final save path and the library permissions. See [troubleshooting](docs/setup.md#if-somethings-wrong).
+See the [SABnzbd and NZBGet folder examples](docs/setup.md#usenet-folder-examples). For torrents, check [how your client identifies book downloads](docs/using.md#torrents-you-add-yourself), the final save path and the library permissions. See [troubleshooting](docs/setup.md#if-somethings-wrong).
