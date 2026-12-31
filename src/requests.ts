@@ -31,6 +31,7 @@ export class Requests {
   /** Recent search results by ID, so an app sends back an ID and can't make up a book. */
   #active = new Map<string, number>();
   #recent: { person: string; at: number }[] = [];
+  #changes: { person: string; at: number }[] = [];
   #found = new Map<string, Book>();
 
   constructor(app: App) {
@@ -91,9 +92,27 @@ export class Requests {
     };
   }
 
-  list(person: Person): unknown {
+  list(person: Person, before: string | null): unknown {
+    if (before !== null && !/^[1-9]\d{0,14}$/.test(before)) throw new Refused(400, "Invalid request number");
     const asks = this.#app.store.asks(person.id);
-    return { me: this.#me(person, asks), requests: asks.map((a) => this.#view(a)) };
+    const requests = [];
+    let remaining = 1_900_000; // Leave room for the envelope under Silo's 2 MiB limit.
+    for (const ask of asks) {
+      if (before && ask.id >= Number(before)) continue;
+      const view = this.#view(ask);
+      remaining -= Buffer.byteLength(JSON.stringify(view)) + 1;
+      if (remaining < 0) break;
+      requests.push(view);
+    }
+    return { me: this.#me(person, asks), requests };
+  }
+
+  #checkChanges(person: Person) {
+    const now = Date.now();
+    this.#changes = this.#changes.filter(r => now - r.at < 60_000);
+    if (this.#changes.length >= 240 || this.#changes.filter(r => r.person === person.id).length >= 30)
+      throw new Refused(429, "Too many request changes. Try again in a minute");
+    this.#changes.push({ person: person.id, at: now });
   }
 
   ask(person: Person, bookId: unknown, kind: unknown): unknown {
@@ -111,6 +130,7 @@ export class Requests {
     if (!me.canAsk) throw new Refused(403, "You can't ask for books yet. Ask the server's admin");
     if (!known && me.limit?.left === 0) throw new Refused(409, "You've used all your requests for now");
 
+    this.#checkChanges(person);
     let id: number;
     if (before && known) { // declined once, but on the list now
       id = before.id;
@@ -135,6 +155,7 @@ export class Requests {
     const ask = store.asks(person.id).find((a) => a.id === id);
     if (!ask) throw new Refused(404, "That request isn't there any more");
     if (!this.#view(ask).canWithdraw) throw new Refused(409, "It's too late to withdraw that one");
+    this.#checkChanges(person);
     store.removeAsk(id);
     if (ask.added && ask.itemId !== null) {
       // The book stays for the next person who wants it, and goes once nobody does.

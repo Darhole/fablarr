@@ -159,7 +159,7 @@ export function createWebServer(app: App): Server {
     if (asking && req.headers["x-api-key"] !== store.requestKey()) throw new Refused(401, "Request key changed");
     const person = requests.person(req.headers["x-person-id"], req.headers["x-person-name"], req.headers["x-person-admin"] === "true");
     if (req.method === "GET" && path === "/find") return requests.find(person, url.searchParams.get("q"));
-    if (req.method === "GET" && path === "/requests") return requests.list(person);
+    if (req.method === "GET" && path === "/requests") return requests.list(person, url.searchParams.get("before"));
     if (asking) return requests.ask(person, data?.bookId, data?.kind);
     const id = /^\/requests\/(\d{1,15})$/.exec(path)?.[1];
     if (req.method === "DELETE" && id) return requests.withdraw(person, Number(id));

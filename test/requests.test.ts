@@ -343,3 +343,30 @@ test("a stale approval cannot take ownership of an admin's book", async () => {
   assert.equal((await call(zoe, "DELETE", "/requests/" + request.id)).code, 200);
   assert.equal(app.store.item(owned.id).status, "wanted");
 });
+
+test("repeated requests and withdrawals are limited separately for each profile", async () => {
+  const { call, find } = await asking();
+  const data = { bookId: (await find(zoe))[0].id, kind: "ebook" };
+  for (let i = 0; i < 15; i++) {
+    const { request } = await call(zoe, "POST", "/requests", data);
+    assert.equal((await call(zoe, "DELETE", "/requests/" + request.id)).code, 200);
+  }
+  assert.equal((await call(zoe, "POST", "/requests", data)).code, 429);
+  assert.equal((await call(sam, "POST", "/requests", data)).code, 200);
+});
+
+test("large request lists fit Silo and keep the full quota across pages", async () => {
+  const { app, ask, call } = await asking();
+  const first = await ask(zoe);
+  for (let i = 0; i < 220; i++) {
+    app.store.addAsk({ person: zoe, key: String(i), kind: "ebook", book: book("é".repeat(5000) + i),
+      status: "waiting", itemId: null, added: false, counts: false });
+  }
+  const page = await call(zoe, "GET", "/requests");
+  assert.ok(Buffer.byteLength(JSON.stringify(page)) < 2 ** 21);
+  assert.equal(page.me.limit.left, 9);
+  const next = await call(zoe, "GET", "/requests?before=" + page.requests.at(-1).id);
+  assert.equal(next.requests.at(-1).id, first.request.id);
+  assert.equal(page.requests.length + next.requests.length, 221);
+  assert.equal(next.me.limit.left, 9);
+});
