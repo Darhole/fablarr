@@ -150,7 +150,8 @@ export const nzb = '<nzb><file subject="sample"><groups><group>example</group></
 
 export function fakeUsenet(client: string) {
   const sab = client === "SABnzbd";
-  const jobs: { name: string; labels: string[]; status: string; path: string; body: string; category: string }[] = [];
+  const erased: string[] = [];
+  const jobs: { name: string; par?: string; unpack?: string; deleted?: string; labels: string[]; status: string; path: string; body: string; category: string }[] = [];
   const calls: string[] = [];
   const handler: import("node:http").RequestListener = async (req, res) => {
     const url = new URL(req.url!, "http://local");
@@ -175,16 +176,18 @@ export function fakeUsenet(client: string) {
       const valid = sab ? url.searchParams.get("value") === "job-1" && url.searchParams.get("del_files") === "0"
         : rpc.params[0] === "HistoryDelete" && rpc.params[3][0] === 1;
       if (!valid) return void res.writeHead(400).end();
-      jobs.shift();
+      const job = jobs.shift()!;
+      if (!sab && (job.par === "FAILURE" || job.unpack === "FAILURE" || job.deleted || job.status.startsWith("FAILURE/")))
+        erased.push(job.path);
       return void reply(sab ? { status: true } : true);
     }
     const history = method === "history";
     const slots = jobs.flatMap((j, i) => history !== !!j.status ? [] : [sab ?
       { labels: j.labels, ...(history ? { name: j.name } : { filename: j.name }), nzo_id: "job-" + (i + 1), status: j.status || "Downloading", percentage: "50", storage: j.path } :
-      { NZBName: j.name, NZBID: i + 1, Status: j.status || "DOWNLOADING", FileSizeMB: 2, RemainingSizeMB: 1, DestDir: j.path }]);
+      { ParStatus: j.par ?? "NONE", UnpackStatus: j.unpack ?? "NONE", DeleteStatus: j.deleted ?? "NONE", NZBName: j.name, NZBID: i + 1, Status: j.status || "DOWNLOADING", FileSizeMB: 2, RemainingSizeMB: 1, DestDir: j.path }]);
     reply(sab ? { [method]: { slots } } : slots);
   };
-  return { handler, jobs, calls };
+  return { handler, jobs, calls, erased };
 }
 
 export const newsProwlarr: import("node:http").RequestListener = (req, res) => {

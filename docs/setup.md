@@ -110,7 +110,8 @@ In **Settings > Download Clients**, set seeding for new torrents. **Forever** is
 | Transmission 4 | Unlimited, client rules or ratio. Older installs keep previous client limits until you save here. | After stopping with the ratio met or the client reporting its goal finished |
 | Deluge 2 | Unlimited, client rules or ratio | Leave in client. Fablarr cannot confirm a unique job tag. |
 | rTorrent | Set all limits, including unlimited, in rTorrent | Leave in client. Fablarr cannot confirm why seeding stopped. |
-| SABnzbd and NZBGet | No seeding | Completed history entries and, when blocking failures, failed history entries. Failed files stay. |
+| SABnzbd | No seeding | Completed history and, when blocking failures, failed history. Failed files stay. |
+| NZBGet | No seeding | Successful history only. Failed checks, failed unpacking and deleted jobs stay, even if marked good. |
 
 Removal is off separately for torrents and Usenet. Turning it on keeps downloaded files unless you also tick **Also delete** for that type. This permanently removes the imported originals. Give Fablarr write access to Downloads only if needed. **Forever** prevents torrent cleanup. The Compose lock pauses client cleanup.
 

@@ -736,7 +736,7 @@ export class App {
       const job = jobs.get(d.hash);
       if (job?.failed && this.store.settings().retryUsenet && this.store.sent(d.hash)?.attempt?.itemId === d.itemId) {
         await this.#block(d, false);
-        if (!this.cfg.locked && this.store.rules().usenet && job.history && !job.shared) {
+        if (!this.cfg.locked && this.cfg.usenet.client === "SABnzbd" && this.store.rules().usenet && job.history && !job.shared) {
           const api = usenet(this.cfg);
           let complete = false;
           const fresh = (await api.jobs((_, ok) => complete = ok)).get(d.hash);

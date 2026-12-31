@@ -217,6 +217,16 @@ for (const client of ["SABnzbd", "NZBGet"]) {
     writeFileSync(folder + "/book.epub", "book");
     job.path = "/host/media/Downloads/Ebooks/Finished";
     job.status = client === "SABnzbd" ? "Completed" : "SUCCESS/ALL";
+    if (client === "NZBGet") {
+      job.status = "SUCCESS/GOOD";
+      for (const key of ["par", "unpack", "deleted"] as const) {
+        job[key] = key === "deleted" ? "MANUAL" : "FAILURE";
+        await app.checkDownloads();
+        assert.deepEqual(fake.erased, []);
+        assert.equal(fake.jobs.length, 1);
+        delete job[key];
+      }
+    }
     await app.checkDownloads();
     assert.equal(fake.jobs.length, 0, app.problems.cleanup ?? "");
     assert.equal(statSync(app.store.item(item.id).path + "/book.epub").size, 4);
@@ -230,7 +240,10 @@ for (const client of ["SABnzbd", "NZBGet"]) {
     app.store.saveSettings({ ...app.store.settings(), retryUsenet: true, autoSearch: true });
     await app.searchAndGrab(item.id);
     if (client === "SABnzbd") fake.jobs[0]!.labels = ["ENCRYPTED"];
-    else fake.jobs[0]!.status = "FAILURE/UNPACK";
+    else {
+      await app.saveRules({ ...app.store.rules(), usenet: true });
+      fake.jobs[0]!.status = "FAILURE/UNPACK";
+    }
     await app.checkDownloads();
     assert.equal(app.store.blocks().length, 1);
     assert.equal(fake.jobs.length, 1);

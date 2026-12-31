@@ -131,7 +131,10 @@ export function usenet(cfg: Config) {
         const encrypted = sab ? row.labels?.includes("ENCRYPTED") : status === "WARNING/PASSWORD";
         const failed = sab ? status === "Failed" : finished && !done;
         const progress = sab ? Number(row.percentage) / 100 : 1 - row.RemainingSizeMB / row.FileSizeMB;
-        jobs.set(id, { jobId: sab ? row.nzo_id : row.NZBID, hash: id, hashV1: id, name, savePath, submitted: Number(tag[1]),
+        // NZBGet HistoryDelete can erase the destination even after a manual good mark.
+        const safe = done && ["NONE", "SKIPPED", "SUCCESS"].includes(row.ParStatus) &&
+          ["NONE", "SKIPPED", "SUCCESS"].includes(row.UnpackStatus) && row.DeleteStatus === "NONE";
+        jobs.set(id, { jobId: sab ? row.nzo_id : safe ? row.NZBID : undefined, hash: id, hashV1: id, name, savePath, submitted: Number(tag[1]),
           progress: done ? 1 : Math.max(0, Math.min(0.99, progress || 0)), done: done && !encrypted,
           history: finished, failed: !!(encrypted || (sab ? status === "Failed" : status.startsWith("FAILURE/"))),
           problem: encrypted ? "Encrypted job. Check the password in the Usenet client" : failed ? "Usenet job failed. Check the client history" : null });
