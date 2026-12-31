@@ -394,7 +394,8 @@ export class App {
   }
 
   #saveJudged(item: Item, releases: Release[]): StoredRelease[] {
-    return this.marked(this.store.setReleases(item.id, this.#judged(item, releases)));
+    const saved = this.store.setReleases(item.id, this.#judged(item, releases));
+    return rank(this.marked(saved), item, this.store.settings());
   }
   #judged<T extends Release>(item: Item, releases: T[]) {
     const settings = this.store.settings();
@@ -402,7 +403,8 @@ export class App {
   }
   /** The saved results, judged by today's settings. */
   results(itemId: number): StoredRelease[] {
-    return this.marked(this.#judged(this.store.item(itemId), this.store.releases(itemId)));
+    const item = this.store.item(itemId);
+    return rank(this.marked(this.#judged(item, this.store.releases(itemId))), item, this.store.settings());
   }
 
   // Changing what a book is

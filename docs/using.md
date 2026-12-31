@@ -18,7 +18,7 @@ Deleted books are listed in **Settings > Media Management > Deleting and upgrade
 
 ## Format upgrades
 
-[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. If you stop at MP3, books in MP3 or M4B are left alone. “Better” follows your format order under [Quality](#quality). Only the format counts, not the bitrate.
+[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. If you stop at MP3, books in MP3 or M4B are left alone. “Better” follows your format order under [Quality](#quality), and can include a format you haven't ticked there. Only the format counts, not the bitrate.
 
 With automatic search on, Fablarr looks for upgrades about once a week per book, after wanted books. **Look for an upgrade**, on a book, looks right away and can start a download.
 
@@ -108,7 +108,7 @@ Out of the box, only M4B audiobooks and EPUB ebooks download by themselves. Anyt
 - **Formats:** tick what may download without asking, and use **Move up** to put your favorite at the top. If a download holds the same book in several formats, the highest on your list is imported. Tick **Format not stated** if your indexers often leave it out, but you may then get a format you didn't want.
 - **Smallest and largest size:** a release outside these waits for you. So does one whose size can't be checked, because the indexer didn't give it or the audiobook's length isn't known.
 - **Ideal size:** the closest release goes first, ahead of one with more seeders.
-- **Words:** releases with a word you prefer, such as “dolby atmos”, go first. Releases with a word you avoid wait for you.
+- **Words:** releases with a word you prefer, such as “dolby atmos”, go first. That word or phrase also stops counting as a doubt, so more of them can download by themselves. Releases with a word you avoid wait for you.
 
 Audiobook sizes are in MB per hour, so the same setting suits short and long books. Zero turns a size off.
 

@@ -50,6 +50,11 @@ test("a release that doesn't state its format can be accepted, but not one in a 
   const list = [{ title: "Low Tide Mira West", seeders: 50 }, { title: "Low Tide Mira West LIT", seeders: 50 }, { title: "Low Tide Mira West EPUB", seeders: 2 }];
   assert.equal(order(list, {}, want("ebook")).clear, "2");
   assert.equal(order(list, settings, want("ebook")).clear, "20");
+  for (const more of ["Audiobook", "Unabridged 64kbps", "read by Tom Reyes", "10 hrs"])
+    assert.equal(order([{ title: "Low Tide Mira West " + more, seeders: 50 }], settings, want("ebook")).clear, "", more);
+  const audio = quality({ formats: ["m4b", "unknown"] });
+  for (const more of ["ebook", "e-book"]) assert.equal(order([{ title: "Low Tide Mira West " + more, seeders: 50 }], audio).clear, "", more);
+  assert.equal(order([{ title: "Low Tide Mira West Unabridged Audiobook", seeders: 50 }], audio).clear, "0");
 });
 
 test("sizes outside the limits wait for a person, and the ideal size goes before seeders", () => {
@@ -71,6 +76,8 @@ test("preferred words go first and stop being a doubt, and avoided ones wait for
   const atmos = { title: "Low Tide Mira West M4B (Dolby Atmos)", seeders: 1 };
   assert.deepEqual(order([{ seeders: 90 }, atmos]).reasons, ["", "Extra words: dolby atmos"]);
   assert.equal(order([{ seeders: 90 }, atmos], { preferWords: ["Dolby-Atmos"] }).clear, "10");
+  assert.equal(order([{ title: "Low Tide Mira West Second M4B", seeders: 1 }], { preferWords: ["second edition"] }).clear, "");
+  assert.equal(judge("Low Tide Mira West Book 3 M4B", want("audiobook", { series: "Tidewater", seriesNo: "2" }), { preferWords: ["book 3"] }).verdict, "no");
   const avoided = order([{ title: "Low Tide Mira West read by Tom Reyes M4B", seeders: 90 }, { seeders: 1 }], { avoidWords: ["tom reyes", "Low Tide", "..."] });
   assert.deepEqual([avoided.clear, avoided.reasons[0]], ["1", "Has words you avoid: tom reyes"]);
 });
@@ -84,6 +91,8 @@ test("the poster's name at the end of a Usenet title isn't a doubt", () => {
   assert.equal(verdict("Mira.West-Low.Tide-M4B-WEB-2019-GRPNAME", "usenet", "audiobook"), "match");
   for (const title of ["Mira.West.EPUB.Low.Tide-Returns", "Mira West Low Tide EPUB-Returns", "Mira.West.Low.Tide.Returns.EPUB-GRPNAME", "Mira.West.Low.Tide.EPUB-2"])
     assert.equal(verdict(title, "usenet"), "unsure", title);
+  for (const end of ["Part1", "CD1", "DISC2", "Book2", "VOL2", "v2", "Sample", "SAMPLE", "preview", "Romanian", "UKRAINIAN", "Returns"])
+    assert.equal(verdict(`Mira.West.Low.Tide.2019.EPUB-${end}`, "usenet"), "unsure", end);
   assert.equal(verdict("Mira.West.Low.Tide.EPUB-German", "usenet"), "no");
 });
 

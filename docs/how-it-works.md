@@ -17,7 +17,7 @@
 - **Unsure:** words left over, a box set, part of a book, no author or format named, a format you haven't ticked, a size outside your limits, a word you avoid, or your chosen narrator isn't named.
 - **Match:** nothing left to question.
 
-Usenet titles often look like `Mira.West.Low.Tide.2019.EPUB-NAME`, where the last word is whoever posted it. Fablarr ignores that word for Usenet only.
+Usenet titles often look like `Mira.West.Low.Tide.2019.EPUB-NAME`, where the last word is whoever posted it. Fablarr ignores that word for Usenet only, unless it looks like an ordinary word, a language or a part number.
 
 All indexers get the same search terms. Fablarr removes an edition label such as “(Full-Cast Edition)” and tries both names of books it knows under two titles. An upload from a year before the chosen recording came out cannot match, even if the title says “Full Cast”.
 

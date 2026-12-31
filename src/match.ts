@@ -43,6 +43,14 @@ const OTHER_LANGUAGE = new Set(
     "portuguese por swedish swe danish dan norwegian nor finnish fin hungarian hun czech cze ces japanese jpn chinese chi " +
     "zho korean kor greek gre ell hindi hin arabic ara turkish tur").split(" "),
 );
+/** At the end of a title these say something about the book, so they're never who posted it. */
+const NOT_A_POSTER = new RegExp("^((part|pt|cd|dis[ck]|book|bk|vol|volume|v|chapter|ch|episode|ep)_?\\d*|sample|preview|excerpt|extract|summary|abridged|" +
+  "romanian|bulgarian|ukrainian|catalan|croatian|serbian|slovak|slovenian|lithuanian|latvian|estonian|icelandic|persian|farsi|hebrew|vietnamese|thai|indonesian|malay|tamil|telugu|bengali|urdu|afrikaans|latin|welsh|irish|brazilian|multi)$", "i");
+/** Words that say a release without a format is the other kind of book. */
+const OTHER_KIND = {
+  audiobook: / (e ?books?) /,
+  ebook: / (audio|audiobooks?|unabridged|narrated|narrator|read by|\d*(p\d+)? ?(kbps|kbs|khz|hrs?|hours|mins?|minutes)) /,
+};
 export const BOX_SET_REASON = "Looks like a box set";
 const UNIT = /^(kbps|kbs|kb|khz|hz|h|hr|hrs|hours|min|mins|minutes|mb|gb|mib|gib)$/;
 const NUMBER_WITH_UNIT = /^\d+(p\d+)?(kbps|kbs|kb|k|khz|hz|h|hr|hrs|min|mins|m|mb|gb|mib|gib)$/;
@@ -216,9 +224,12 @@ function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Opti
 
   const seriesNo = want.seriesNo ? withoutZeros(norm(want.seriesNo)) : null;
   // "Mira.West.Low.Tide.2019.EPUB-GROUP" ends with who posted it. Torrents seldom use this form, so there it stays a doubt.
+  // So does an ordinary word, as in "EPUB-Returns".
   const [, before = "", group = ""] = (opts.protocol === "usenet" && /^\S*?([a-z0-9]+)-([a-z]\w*)$/i.exec(releaseTitle.trim())) || [];
-  const posted = /^(e?book|audiobook|retail|web|(19|20)\d\d)$/i.test(before) || NUMBER_WITH_UNIT.test(norm(before)) || FORMATS[want.kind].includes(norm(before));
-  const ignore = new Set([...(opts.ignoreWords ?? []), ...(opts.preferWords ?? []), posted ? `web ${group}` : "", checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
+  const posted = !NOT_A_POSTER.test(group) && !/^[A-Z]?[a-z]+$/.test(group) && (/^(e?book|audiobook|retail|web|(19|20)\d\d)$/i.test(before) || NUMBER_WITH_UNIT.test(norm(before)) || FORMATS[want.kind].includes(norm(before)));
+  const ignore = new Set([...(opts.ignoreWords ?? []), posted ? `web ${group}` : "", checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
+  // Whole phrases only. Numbers stay, as they may be the book's.
+  for (const w of opts.preferWords ?? []) if (!/\d/.test(w)) cut(other, words(w));
   const extra: string[] = [];
   for (let i = 0; i < other.length; i++) {
     const w = other[i]!;
@@ -249,7 +260,7 @@ function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Opti
   if (!opts.anyFormat) {
     // One that only names a format Fablarr can't use, such as LIT, isn't unknown.
     if (!format) {
-      if (!formats.includes(UNKNOWN) || all.some((w) => UNUSABLE.has(w))) reasons.push("Format not stated");
+      if (!formats.includes(UNKNOWN) || all.some((w) => UNUSABLE.has(w)) || OTHER_KIND[want.kind].test(` ${rest.join(" ")} `)) reasons.push("Format not stated");
     } else if (!formats.includes(format)) reasons.push(`Only ${format.toUpperCase()}`);
   }
   if ((smallest || largest) && opts.size !== undefined) {

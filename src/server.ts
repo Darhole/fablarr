@@ -171,8 +171,11 @@ export function createWebServer(app: App): Server {
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
-  const withoutLinks = (id: number, releases: StoredRelease[]) => releases.map(({ url: _url, infoHash: _hash, ...r }) => ({ ...r,
-      wanted: store.settings().quality![store.item(id).kind].formats.includes(r.format ?? UNKNOWN), unavailable: r.reasons.includes(blockedNote) ? blockedNote : app.unavailable(r) }));
+  const withoutLinks = (id: number, releases: StoredRelease[]) => {
+    const { formats } = store.settings().quality![store.item(id).kind];
+    return releases.map(({ url: _url, infoHash: _hash, ...r }) => ({ ...r, wanted: formats.includes(r.format ?? UNKNOWN),
+      unavailable: r.reasons.includes(blockedNote) ? blockedNote : app.unavailable(r) }));
+  };
 
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
     const path = url.pathname.slice(REQUEST_API.length - 1);
