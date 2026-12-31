@@ -190,14 +190,20 @@ function prowlarrIndexers() {
 }
 
 function searching() {
-  const s = state.settings;
-  const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked, id: "auto-search" });
+  const { settings: s, sitesVersion } = state;
+  /** What the box was drawn from. It's only sent if someone changed it, as a new Prowlarr address switches it off elsewhere. */
+  let drawn = { autoSearch: s.autoSearch, sitesVersion };
+  const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
     .map(([value, title]) => h("option", { value, selected: s.preference === value }, title)));
   const retention = h("input", { type: "number", min: 0, value: s.retention });
   const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
-  return [
+  const follow = () => {
+    if (state.sitesVersion !== drawn.sitesVersion) auto.checked = state.settings.autoSearch;
+    drawn = { autoSearch: state.settings.autoSearch, sitesVersion: state.sitesVersion };
+  };
+  const content = [
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
       line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then your release preference.")),
@@ -206,9 +212,14 @@ function searching() {
       line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
       h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")), line("Separate words with commas."), words),
-    button("Save changes", () => saveSettings({ autoSearch: auto.checked, preference: preference.value,
-      retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
-      ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }), { class: "main" })];
+    button("Save changes", async () => {
+      await saveSettings({ ...(auto.checked !== drawn.autoSearch && { autoSearch: auto.checked, sitesVersion: drawn.sitesVersion }),
+        preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
+        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
+      auto.checked = state.settings.autoSearch;
+      follow();
+    }, { class: "main" })];
+  return { content, follow };
 }
 
 function requests() {
@@ -239,13 +250,14 @@ const tabs = { media: "Media Management", indexers: "Indexers", clients: "Downlo
 /** Every tab is drawn at once and one is shown, so changing tabs keeps unsaved edits. */
 function settings() {
   const sites = prowlarrIndexers();
+  const search = searching();
   const services = connections(() => {
-    $("auto-search").checked = state.settings.autoSearch; // a new Prowlarr address switches it off
+    search.follow();
     return sites.load();
   });
   const panels = {
     media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet],
-    searching: searching(), requests: requests(), discord: discord(), general: [services.hardcover, services.password],
+    searching: search.content, requests: requests(), discord: discord(), general: [services.hardcover, services.password],
   };
   return [heading("Settings"),
     h("nav", { class: "tabs", "aria-label": "Settings" }, Object.entries(tabs).map(([key, name]) => h("a", { href: "#settings/" + key }, name))),

@@ -248,8 +248,9 @@ export function createWebServer(app: App): Server {
     if (route === "POST /settings") {
       // Each tab sends only its own settings. The rest stay as they are.
       const chosen: Partial<Settings> = {};
+      if ((data.siteIds !== undefined || data.autoSearch === true) && data.sitesVersion !== app.connections.sitesVersion)
+        throw new Error("Prowlarr may have changed. Reload Settings and check the indexers");
       if (data.siteIds !== undefined) {
-        if (data.sitesVersion !== app.connections.sitesVersion) throw new Error("Prowlarr may have changed. Reload Settings and check the indexers");
         const selected: number[] = Array.isArray(data.siteIds) ? data.siteIds : [];
         const ids = [...new Set(selected.filter(id => Number.isSafeInteger(id) && id > 0))];
         const identities: Record<number, string> = {};

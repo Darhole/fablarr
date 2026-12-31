@@ -153,6 +153,9 @@ test("each tab of Settings saves only its own part, and works while Prowlarr is 
   assert.deepEqual([saved.autoSearch, saved.ignoreWords, saved.retention, saved.siteIds, saved.identities], [false, ["new"], 9, [1], identities]);
   assert.equal(await save({ siteIds: [1], identities, sitesVersion: app.connections.sitesVersion }), 400); // these need checking
   assert.equal(await save({ siteIds: [] }), 400); // from an old page
+  assert.equal(await save({ autoSearch: true, sitesVersion: "old" }), 400);
+  assert.equal(app.store.settings().autoSearch, false);
+  assert.equal(await save({ autoSearch: true, sitesVersion: app.connections.sitesVersion }), 200);
   assert.equal(await save({ siteIds: [], sitesVersion: app.connections.sitesVersion }), 200);
   assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[], ["new"]]);
 });
