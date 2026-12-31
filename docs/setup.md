@@ -299,7 +299,7 @@ Start with **Test** under the affected connection. A successful test checks the 
 | What you see | What to check |
 |---|---|
 | "This address isn't allowed" | You opened it by a name it doesn't know. Add the name to `ALLOWED_HOSTS` |
-| Another program needs to know if Fablarr is running | `http://<server address>:8787/ping` answers without a password, as in Sonarr |
+| Another program needs to know if Fablarr is running | `http://<server address>:8787/ping` answers without a password, as in Sonarr. If you use a name such as `fablarr`, add it to `ALLOWED_HOSTS` |
 | It stops as soon as it starts | Its log says why. Check the data folder permissions and any secret file paths |
 | Fablarr cannot reach a service | Use an address reachable from the container. Docker service names need a shared network. Inside the container, `localhost` points to Fablarr itself. |
 | qBittorrent refuses the login | Check that the Web UI is on. Use a Web UI username and password, or a 5.2+ API key. |

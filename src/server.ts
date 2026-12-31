@@ -120,7 +120,7 @@ export function createWebServer(app: App): Server {
   }
 
   /** Says only that Fablarr is running, without a password, for tools that watch or update it. Sonarr and Radarr have the same. */
-  const isPing = (req: IncomingMessage, url: URL) => req.method === "GET" && url.pathname === "/ping";
+  const isPing = (req: IncomingMessage, url: URL) => /^(GET|HEAD)$/.test(req.method ?? "") && url.pathname === "/ping";
 
   async function refuse(req: IncomingMessage, url: URL): Promise<[number, string] | null> {
     const host = (req.headers.host ?? "").toLowerCase();

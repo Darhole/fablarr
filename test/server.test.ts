@@ -188,7 +188,9 @@ test("ping answers without a password, even before setup, and gives nothing else
     const url = await serveApp(a);
     const res = await fetch(url + "/ping");
     assert.deepEqual([res.status, await res.json()], [200, { status: "OK" }]);
+    assert.equal((await fetch(url + "/ping", { method: "HEAD" })).status, 200);
     assert.notEqual((await fetch(url + "/ping", { method: "POST" })).status, 200);
+    assert.notEqual((await fetch(url + "/api/state", { method: "HEAD" })).status, 200);
     for (const p of ["/ping/", "/api/ping", "/api/state"]) assert.ok((await fetch(url + p)).status >= 400, p);
   }
   const url = await serveApp(app);
