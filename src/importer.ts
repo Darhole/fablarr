@@ -180,7 +180,7 @@ interface Link {
 }
 
 /** Chooses which files of a torrent make up the book. */
-export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): { links: Link[] } {
+export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): Link[] {
   const names = files.filter((f) => f.wanted).map((f) => f.name);
   for (const n of names)
     if (n.startsWith("/") || n.split("/").includes("..")) throw new NeedsAttention("The torrent has an unsafe file path");
@@ -214,7 +214,7 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
     if (!taken.has(to.toLowerCase())) links.push({ from, to });
     taken.add(to.toLowerCase());
   }
-  return { links };
+  return links;
 }
 
 /** Finds a download's file on this app's side, from the path qBittorrent gives. */
@@ -240,8 +240,7 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Links the files into a new folder. Undoes only its own links if anything fails. */
 export function linkBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false): string {
-  const { links } = planFiles(item.kind, files, confirmed);
-  const sources = links.map((l) => ({ from: source(savePath, l.from, cfg), to: l.to }));
+  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(savePath, l.from, cfg), to: l.to }));
   const library = path.join(cfg.mediaDir, LIBRARY[item.kind]);
   if (!statSync(library, { throwIfNoEntry: false })?.isDirectory())
     throw new NeedsAttention(`The ${LIBRARY[item.kind]} library folder doesn't exist`);

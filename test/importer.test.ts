@@ -69,8 +69,8 @@ test("a leading The doesn't split a series over two folders", () => {
   assert.equal(path.relative(cfg.mediaDir, targetDir(cfg.mediaDir, item)), "Audiobooks/Mira J. Holloway/The Tidewater/02 - The Glass Harbor");
 });
 
-const from = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).links.map((l) => l.from);
-const to = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).links.map((l) => l.to);
+const from = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).map((l) => l.from);
+const to = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).map((l) => l.to);
 const groups = (kind: Kind, names: string[]) => groupFiles(kind, names.map(file)).map((g) => g.files.join("+")).sort();
 const asksAbout = (books: number, kind: Kind, names: string[], confirmed = false) =>
   assert.throws(() => planFiles(kind, names.map(file), confirmed), new RegExp(`could be ${books} books`), names.join());
