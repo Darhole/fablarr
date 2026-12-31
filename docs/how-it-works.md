@@ -45,7 +45,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Privacy.** Download and tracker links are kept out of the page. Unexpected errors are shown without their details.
 
-**The page.** The latest setup code from the server log is required to create the first password. Other APIs and background tasks wait. The page checks a password on every request. Fablarr saves a salted scrypt hash and remembers a verified sign-in with a temporary key in memory. Wrong guesses are slowed down. Text from other services is never treated as code.
+**The page.** When Compose supplies no password and none is saved, the first visit requires the latest setup code from the server log. Other APIs and background tasks wait until setup finishes. The page checks a password on every request. Fablarr saves a salted scrypt hash and remembers a verified sign-in with a temporary key in memory. Wrong guesses are slowed down. Text from other services is never treated as code.
 
 **Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Each profile can run two catalogue lookups at once and 30 a minute. Up to six profiles can look up books at once, with 120 lookups a minute in all. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
 
@@ -79,6 +79,8 @@ Covers load in your browser straight from the last four.
 | `src/requests.ts` | What other people ask for, and their limits |
 | `src/server.ts` | The page's API, the request API, the password, and checks on what comes in |
 | `src/http.ts`, `src/errors.ts` | Limits on what's read, and which errors people may see |
+| `public/setup.html`, `public/setup.js` | First visit, setup code and password |
+| `public/connections.js` | Service tests, logins, media folders, remote paths and password changes |
 | `public/library.js` | The library, categories and filters |
 | `public/books.js` | Adding, book details and the wanted list |
 | `public/choose.js` | Choosing a version, an edition or files |

@@ -21,11 +21,31 @@ Copy the example Compose file, set your account, folders and network, then start
 
 Choose qBittorrent, Transmission 4, Deluge 2 or rTorrent. [Configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks, even on different disks. Each library and its downloads must share a filesystem. The three newer client integrations have been tested with simulated responses only.
 
+<details>
+<summary>See the setup screens</summary>
+
+**First visit** — Get the one-time code from the container log.
+
+![Setup code and new password fields](docs/images/first-run.png)
+
+**Download client** — This example uses qBittorrent in Docker.
+
+![Client selector, address, login options and media root](docs/images/download-client.png)
+
+**Media Management** — These paths match the [two-disk example](docs/setup.md#media-management).
+
+![Separate library, download and remote paths for audiobooks and ebooks](docs/images/media-management.png)
+
+</details>
+
 ## Guides
 
 - [Set it up](docs/setup.md): install, settings, updating, backups and unlocking
 - [Use it](docs/using.md): each page, and what to do when it asks you something
 - [How it works](docs/how-it-works.md): the rules it follows, its safety limits, and a map of the code
+- [Frequently asked questions](FAQ.md)
+- [Changes and upgrade notes](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Try it first
 

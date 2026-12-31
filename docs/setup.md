@@ -157,7 +157,7 @@ Keep the request key private. Anyone with it can ask for books as a Silo admin, 
 
 ## Update and back up
 
-Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and `secrets` separately.
+Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and any secret files separately. The database backup does not include your books.
 
 ```sh
 mkdir -p backups
@@ -170,11 +170,21 @@ Fablarr updates its records when it starts. To go back, stop it, move the whole 
 
 ## If something's wrong
 
+Start with **Test** under the affected connection. A successful test checks the login and service. It does not check folder permissions, labels or hard links.
+
 | What you see | What to check |
 |---|---|
 | "This address isn't allowed" | You opened it by a name it doesn't know. Add the name to `ALLOWED_HOSTS` |
 | It stops as soon as it starts | Its log says why. Check the data folder permissions and any secret file paths |
-| "Couldn't reach Prowlarr" or "qBittorrent" | The address, and that the container is on the same network as Prowlarr |
-| "The download isn't in the media folder" | Check the client media root and Remote Path Mappings |
+| Fablarr cannot reach a service | Use an address reachable from the container. Docker service names need a shared network. Inside the container, `localhost` points to Fablarr itself. |
+| qBittorrent refuses the login | Check that the Web UI is on. Use a Web UI username and password, or a 5.2+ API key. |
+| Transmission refuses the connection | Check the RPC username and password, the full `/transmission/rpc` path and the server’s allowed hosts and addresses. Allow only the network or host that needs access. |
+| Deluge refuses the password or reports no connection | Use the Web UI password and the `/json` path. Open the Web UI and connect it to the intended daemon. |
+| rTorrent refuses the request | Check the proxy’s HTTP Basic login and XML-RPC path, usually `/RPC2`. Keep the raw SCGI socket private. |
+| Test works but a job is missing from Activity | Check the [client’s category, label or save folder](#download-client), then allow 20 seconds. For Deluge, the job’s save path must match the configured download folder exactly. |
+| rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
+| "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
+| Import fails with `EXDEV` | Mount the common parent of the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. |
+| Import fails with `EACCES` or `EPERM` | Check the Compose account, source file ownership and library write access. Some systems restrict hard links to files owned by another account. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
 | "Prowlarr is set to redirect for this site" | Turn off Redirect for that site in Prowlarr |

@@ -1,0 +1,33 @@
+# Fablarr FAQ
+
+## Where do I find the setup code?
+
+Run `docker compose logs fablarr` in the install folder. Use the latest code. A restart replaces an unused code. If the browser already asks for a username and password, use any username and the existing password. See [password recovery](docs/setup.md#change-or-reset-the-password) if you forgot it.
+
+## Can I use two download clients at once?
+
+Fablarr follows one client at a time. Choose qBittorrent, Transmission 4, Deluge 2 or rTorrent. The three alternatives to qBittorrent have only been tested with simulated responses. Finish active jobs before [switching clients](docs/setup.md#download-client).
+
+## Why is a setting greyed out?
+
+Compose values and their `_FILE` forms take priority. A qBittorrent address or login in Compose also fixes the client choice. To manage it in the page, remove the corresponding settings from Compose, recreate the container and enter the login in Settings.
+
+## Can I keep my existing folder names?
+
+Yes. Set one library and one download folder for each book type. Choose a naming style for new imports. Saving scans the folders and leaves existing files in place. See [Media Management](docs/setup.md#media-management).
+
+## Can audiobooks and ebooks live on different disks?
+
+Yes. Each library needs to share a filesystem and Docker mount with its own downloads. Fablarr only makes hard links. If the client and Fablarr see the same files under different paths, set [Remote Path Mappings](docs/setup.md#remote-path-mappings).
+
+## Will editing a library book affect seeding?
+
+An in-place edit changes the same file the client is seeding. Make a separate copy for edits and keep [independent backups](SECURITY.md#run-it-safely).
+
+## Why can I see books while downloads are locked?
+
+The lock stops new torrent searches and downloads. Catalogue lookups, library scans and imports of completed jobs still work. Automatic search starts off. [Unlocking](docs/setup.md#unlock-it) still leaves you in control of which sites Fablarr can search.
+
+## Why did Test pass but my book never appeared?
+
+Test checks connectivity. Check the job’s category or label, its final save folder and the library permissions. Deluge matches the save folder alone. See [troubleshooting](docs/setup.md#if-somethings-wrong).
