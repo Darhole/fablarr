@@ -1,0 +1,86 @@
+# How it works
+
+## From wanted to library
+
+1. A book goes on the wanted list.
+2. Fablarr asks Prowlarr to search the ticked sites, first for title and author, then for the title alone if nothing came back.
+3. Each result is judged as a match, unsure or no.
+4. The best match goes to qBittorrent, through Prowlarr, and is set to seed without limit.
+5. Every 20 seconds Fablarr reads qBittorrent's list. When a download finishes, its files are hard-linked into the library.
+
+## How a release is judged
+
+`src/match.ts` reads the release title and takes away everything it can explain: the title, author, series and number, narrator, format, year and quality.
+
+- **No:** a different title or series number, abridged, in another language, or the wrong kind of book.
+- **Unsure:** words left over, a box set, part of a book, no author or format named, a format other than M4B or EPUB, or your chosen narrator isn't named.
+- **Match:** nothing left to question.
+
+Among matches, the most seeders wins. A release with no seeders is never chosen automatically.
+
+## Where books go
+
+```
+Audiobooks/Author/Series/02 - Title/
+Audiobooks/Author/Title/              (no series)
+```
+
+Ebooks use the same layout in `Ebooks/`. An existing folder is reused when only the spelling differs, such as "J.K." and "J. K.". Discs become `Disc 1`, `Disc 2` and so on.
+
+If a download could be more than one book, Fablarr asks rather than guesses.
+
+## Safety limits
+
+**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't search, fetch a torrent or add one. This is checked separately in the app, in the Prowlarr code and in the qBittorrent code, and the page can't change it. While locked it still reads qBittorrent's list and imports finished books.
+
+**Downloads.** It can only list and add torrents. There is no code to pause, move, rename or delete one, and files are linked, never changed.
+
+**The library.** It never overwrites a book. If the folder exists, it stops and tells you. If an import fails, it removes only the links it just made.
+
+**Sites.** It never contacts one directly. Every search and torrent goes through Prowlarr, and links or redirects that lead elsewhere are refused.
+
+**Privacy.** Download and tracker links never reach the page. Unexpected errors are shown without their contents.
+
+**The page.** A password is needed from other devices, wrong guesses are slowed down, and other websites can't use it through your browser. Text from other services is never treated as code.
+
+**Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
+
+## What it talks to
+
+| Service | For | What it's sent |
+|---|---|---|
+| Prowlarr | Searching and fetching torrents | Title and author |
+| qBittorrent | Adding and following downloads | The torrent |
+| Audible | Titles, series, narrators, covers | Your search, or a book's title, author or ID |
+| Hardcover | Missing series, and books without an audiobook | The same |
+| Open Library | Books the others don't have | The same |
+| Apple Books | Missing covers and descriptions | The same |
+
+Covers load in your browser straight from the last four.
+
+## The code
+
+| File | What it does |
+|---|---|
+| `src/main.ts`, `src/config.ts` | Starting up, and settings |
+| `src/app.ts` | Ties it together: adding, searching, downloading, following and importing |
+| `src/match.ts` | Judges releases and puts them in order |
+| `src/importer.ts` | Works out which files are the book, and links them |
+| `src/lookup.ts`, `src/hardcover.ts` | Book details |
+| `src/prowlarr.ts`, `src/qbit.ts`, `src/torrent.ts` | Prowlarr, qBittorrent and torrent files |
+| `src/store.ts` | Its records, in one SQLite file |
+| `src/requests.ts` | What other people ask for, and their limits |
+| `src/server.ts` | The page's API, the request API, the password, and checks on what comes in |
+| `src/http.ts`, `src/errors.ts` | Limits on what's read, and which errors people may see |
+| `public/library.js` | The library, categories and filters |
+| `public/books.js` | Adding, book details and the wanted list |
+| `public/choose.js` | Choosing a version, an edition or files |
+| `public/app.js`, `public/ui.js` | The other pages, and shared buttons and dialogs |
+
+## Tests
+
+```sh
+npm test
+```
+
+They use pretend services and temporary folders, and never go online. `test/setup.ts` and `test/fakes.ts` hold the shared parts. The rest are grouped by topic.

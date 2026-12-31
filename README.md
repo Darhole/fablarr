@@ -1,69 +1,36 @@
 # Fablarr
 
-Like Sonarr and Radarr, but for audiobooks and ebooks. It keeps a wanted list, searches through Prowlarr, downloads with qBittorrent and hard-links finished books into the library.
+Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr, downloads them with qBittorrent and puts them in your library, while the downloads keep seeding.
 
-It has no packages to install: it runs on Node 24 or newer as it is.
+![The library](docs/images/library.png)
 
-## How it picks a release
+## What it does
 
-1. It has to be the right book: title, author, series number, English and unabridged.
-2. Then the preferred format: M4B for audiobooks, EPUB for ebooks.
-3. Then the most seeders.
+- **Library:** browse by author, series, narrator or genre, with search, filters, and a list of the books missing from each series.
+- **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
+- **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
+- **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
+- **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person.
+- **By hand too:** torrents you add to qBittorrent yourself are matched to your list.
 
-Anything the release title doesn't settle, such as a box set or an unexpected word, waits for you to choose.
+It works on phones and computers, in light and dark. It has no packages to install and no build step: only Node 24 or newer, or Docker.
 
-## Safety
+## Guides
 
-- **It starts locked.** It can't search, fetch a torrent or add one to qBittorrent until the server sets `TRACKER_ACCESS=on`. The web page can't unlock it. While locked it still reads qBittorrent's list and imports finished books.
-- It never moves, renames, edits or deletes a download, and torrents it adds seed without limit.
-- It never overwrites a book. If the folder exists, it stops and tells you.
-- It only searches the Prowlarr sites you tick in Settings. None are ticked at first, and automatic search starts switched off.
-- It talks to Prowlarr and qBittorrent, plus Audible, Hardcover, Open Library and Apple Books for book details, and nothing else. Covers load in your browser from those last four.
+- [Set it up](docs/setup.md): install, settings, updating, backups and unlocking
+- [Use it](docs/using.md): each page, and what to do when it asks you something
+- [How it works](docs/how-it-works.md): the rules it follows, its safety limits, and a map of the code
 
-## Try it
+## Try it first
 
-`npm run demo` starts it at http://127.0.0.1:8799 with a pretend Prowlarr and qBittorrent in a temporary folder. `npm test` runs the tests.
+```sh
+npm run demo
+```
 
-## Run it
+Open http://127.0.0.1:8799. The demo uses made-up books, a pretend Prowlarr and qBittorrent, and a temporary folder, so nothing is really downloaded. Looking up real books on the Add page does go online.
 
-See [compose.example.yml](compose.example.yml). Other devices on the network open it at `http://<address>:8787`. The connection isn't encrypted, so don't open that port to the internet.
+## It starts locked
 
-## Requests from other people
+A new install can't search or download anything until you set `TRACKER_ACCESS` to `on`. Even then, it only searches the sites you tick in Settings, and automatic search stays off until you turn it on. See [Unlock it](docs/setup.md#unlock-it).
 
-[Fablarr for Silo](https://github.com/Darhole/fablarr-silo) lets people ask for books inside Silo. Its API.md describes the calls. Asking only adds a book to the wanted list. In Settings you choose who may ask, how many books each person gets, and whether requests wait for you in Review. By default everyone may ask, for 10 books every 7 days.
-
-## Settings
-
-Set these as environment variables. For a secret, use `NAME_FILE` to give the path of a file that holds it.
-
-| Name | Default | Meaning |
-|---|---|---|
-| `TRACKER_ACCESS` | off | `on` allows searching and downloading. Anything else keeps the lock on |
-| `PROWLARR_URL` | `http://prowlarr:9696` | |
-| `PROWLARR_API_KEY` | | |
-| `QBIT_URL` | `http://host.docker.internal:8080` | |
-| `QBIT_API_KEY` | | qBittorrent 5.2 or newer. Otherwise use the next two |
-| `QBIT_USERNAME`, `QBIT_PASSWORD` | | |
-| `HARDCOVER_API_KEY` | | Optional. Fills in series, mostly for ebooks. A key with only `read:catalog` is enough |
-| `MEDIA_DIR` | `/mnt/media` | Holds `Downloads`, `Audiobooks` and `Ebooks`, all on one disk |
-| `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The same folder as qBittorrent sees it |
-| `DATA_DIR` | `/config` | Where it keeps its records |
-| `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
-| `ALLOWED_HOSTS` | | Extra names you open it with. IP addresses, `localhost` and `.local` names always work |
-| `APP_PASSWORD` | | Asks for this password, with any username. Needed before other devices can open it |
-| `REQUEST_KEY` | | Lets another app, such as Fablarr for Silo, ask for books on people's behalf. It opens nothing else. Without it, no app can ask |
-
-qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by hand are picked up too.
-
-## The code
-
-| File | What it does |
-|---|---|
-| `src/match.ts` | Decides whether a release is the right book, and picks one |
-| `src/importer.ts` | Hard-links books into the library |
-| `src/prowlarr.ts`, `src/qbit.ts`, `src/lookup.ts`, `src/hardcover.ts` | Talk to the other services |
-| `src/app.ts` | Ties it together |
-| `src/requests.ts` | Lets another app ask for books, with limits for each person |
-| `src/store.ts`, `src/server.ts` | Records, and the web page's API |
-| `public/library.js`, `books.js`, `choose.js` | The library, book details, and choosing a version, edition or files |
-| `public/app.js`, `ui.js` | The other pages, and shared buttons and dialogs |
+You're responsible for following the rules of every site you use it with, including any on automated tools.
