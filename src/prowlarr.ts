@@ -46,13 +46,16 @@ export class Prowlarr {
       .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable) }));
   }
 
-  /** Searches only the sites that are switched on. With none, it refuses: Prowlarr reads an empty list as "all sites". */
-  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[]): Promise<Release[]> {
+  /**
+   * Searches only the sites that are switched on. With none, it refuses: Prowlarr reads an empty list as "all sites".
+   * If nothing turns up it tries once more, as long as that's still `allowed`.
+   */
+  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[], allowed = () => true): Promise<Release[]> {
     if (this.#locked) throw new Locked();
     const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
     const title = plain(item.title.split(":")[0]!);
     let found = await this.#query(`${title} ${plain(item.authors[0] ?? "")}`.trim(), item.kind, sites);
-    if (!found.length) found = await this.#query(title, item.kind, sites);
+    if (!found.length && allowed()) found = await this.#query(title, item.kind, sites);
     return found;
   }
 

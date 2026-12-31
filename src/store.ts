@@ -192,6 +192,8 @@ export class Store {
     this.#db
       .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ?, format = ?, size = ? WHERE id = ?")
       .run(i.status, i.path, i.note, i.lastSearch, i.wantNarrator, i.format, i.size, id);
+    // Nobody chooses a version of a book that's here, and a big library's old results would take hundreds of megabytes.
+    if (change.status === "have") this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(id);
   }
   updateBook(id: number, book: Book): void {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);

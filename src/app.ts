@@ -146,10 +146,10 @@ export class App {
     return this.#oneAtATime(() => this.#search(this.store.item(itemId)));
   }
 
-  async #search(item: Item): Promise<StoredRelease[]> {
+  async #search(item: Item, allowed?: () => boolean): Promise<StoredRelease[]> {
     if (this.cfg.locked) throw new Locked();
     const sites = () => this.store.settings().siteIds;
-    const found = await this.prowlarr.search(item, sites).catch((e) => {
+    const found = await this.prowlarr.search(item, sites, allowed).catch((e) => {
       if (sites().length) this.problems.prowlarr = message(e);
       throw e;
     });
@@ -269,7 +269,7 @@ export class App {
         if (!allowed() || item.status !== "wanted" || (item.lastSearch ?? 0) >= automaticAt - DAY) return false;
       } else checkStillNeeded(item);
 
-      const releases = await this.#search(item);
+      const releases = await this.#search(item, allowed);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored").map((d) => d.name));
       const matches = clearMatches(releases);
       for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {

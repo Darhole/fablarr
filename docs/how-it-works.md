@@ -39,6 +39,8 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Sites.** It never contacts one directly. Searches and torrent files go through Prowlarr, and links or redirects to other websites are refused. If a site gives a magnet link, qBittorrent gets that.
 
+**What it keeps.** Covers aren't stored; your browser loads them from the book sites. A book's search results go once it's in the library or off the list, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Answers from other services are refused past 20 MB, and memory for its own data is capped at 512 MB.
+
 **Privacy.** Download and tracker links are kept out of the page. Unexpected errors are shown without their details.
 
 **The page.** A password is needed from other devices, wrong guesses are slowed down, and other websites can't use it through your browser. Text from other services is never treated as code.

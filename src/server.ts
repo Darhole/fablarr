@@ -116,10 +116,8 @@ export function createWebServer(app: App): Server {
     if (url.pathname.startsWith(REQUEST_API)) return keyProblem(req);
     const wrong = await passwordProblem(req);
     if (wrong) return wrong;
-    if (req.method !== "GET") {
-      if (req.headers.origin && new URL(req.headers.origin).host !== host) return [403, "Request from another site"];
-      if (!req.headers["content-type"]?.startsWith("application/json")) return [415, "Expected JSON"];
-    }
+    if (req.headers.origin && new URL(req.headers.origin).host !== host) return [403, "Request from another site"];
+    if (req.method !== "GET" && !req.headers["content-type"]?.startsWith("application/json")) return [415, "Expected JSON"];
     return null;
   }
 

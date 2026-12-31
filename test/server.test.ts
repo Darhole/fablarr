@@ -18,6 +18,7 @@ test("the web API is guarded and never shows links or secrets", async () => {
   assert.equal(await (await fetch(`${url}/api/sites`)).text(), '[{"id":1,"name":"Example Books","enabled":true},{"id":2,"name":"Another Library","enabled":true}]');
   assert.doesNotMatch(await (await fetch(`${url}/api/state`)).text(), /SECRET|test-key|"pw"/);
   assert.equal((await post("/api/scan", {}, { origin: "http://evil.example" })).status, 403);
+  assert.equal((await fetch(`${url}/api/people`, { headers: { origin: "http://evil.example" } })).status, 403);
   assert.equal((await fetch(`${url}/api/scan`, { method: "POST", body: "{}" })).status, 415);
   assert.equal((await post("/api/items", { kind: "audiobook", book: { ...harbor, authors: [] } })).status, 400);
   const covers = ["data:image/svg+xml," + "x".repeat(900), "http://plain.invalid/x.jpg", "https://img.invalid/x.jpg"];

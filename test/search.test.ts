@@ -30,6 +30,7 @@ test("searches, downloads the best match and imports it", async () => {
   const done = app.store.item(item.id);
   assert.equal(done.status, "have", done.note ?? "");
   assert.equal(statSync(path.join(done.path!, "many.m4b")).nlink, 2);
+  assert.equal(app.store.releases(item.id).length, 0); // the other versions aren't kept
   // Only these calls exist: nothing can pause, move or delete a torrent.
   assert.deepEqual([...new Set(qbit.paths)].sort(), ["/api/v2/auth/login", "/api/v2/torrents/add", "/api/v2/torrents/files", "/api/v2/torrents/info"]);
 });
@@ -145,6 +146,17 @@ test("switching a site off stops the second try of a search", async () => {
   const { app, settings } = await setup(() => { asked++; settings({ siteIds: [] }); return []; });
   await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id), /No sites/);
   assert.equal(asked, 1);
+});
+
+test("switching automatic search off stops its second try, but not one you asked for", async () => {
+  let asked = 0;
+  const { app, settings } = await setup(() => { asked++; settings({ autoSearch: false }); return []; });
+  const item = app.add("audiobook", book("Low Tide"));
+  settings({ autoSearch: true });
+  await app.autoSearch();
+  assert.equal(asked, 1);
+  await app.search(item.id);
+  assert.equal(asked, 3);
 });
 
 test("switching automatic search off also stops one that's waiting", async () => {
