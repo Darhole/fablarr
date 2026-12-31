@@ -17,6 +17,8 @@ export interface Book {
   runtimeMin: number | null;
   publisher: string | null;
   language: string | null;
+  /** The catalogue says there's a recording. */
+  recorded?: boolean;
 }
 
 export type ItemStatus = "wanted" | "downloading" | "attention" | "have";

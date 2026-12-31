@@ -248,3 +248,12 @@ test("the owner makes, changes and turns off the key on the page", async () => {
   await own("DELETE", "/request-key");
   assert.deepEqual([await check(second), app.store.requestKey()], [401, null]);
 });
+
+test("says which kinds each result suits", async () => {
+  const { find, ask } = await asking([
+    { ...book("Low Tide"), recorded: true }, { ...book("Salt Year"), recorded: false },
+    { ...book("Low Tide (Full-Cast Edition)"), recorded: true }, { ...book("Half Moon"), recorded: false },
+  ]);
+  await ask(zoe, 3); // a book on the list as an audiobook must exist as one
+  assert.deepEqual((await find(zoe)).map((b: any) => b.kinds), [["audiobook", "ebook"], ["ebook"], ["audiobook"], ["audiobook", "ebook"]]);
+});

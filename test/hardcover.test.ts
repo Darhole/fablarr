@@ -6,7 +6,7 @@ import { book, serve } from "./setup.ts";
 
 const by = (name: string, contribution: string | null = null) => ({ contribution, author: { name } });
 const doc = {
-  id: "7", title: "Low Tide", release_year: 2020, compilation: false, contributions: [by("Mira Holloway"), by("Ana Poe", "Translator")],
+  id: "7", title: "Low Tide", release_year: 2020, compilation: false, has_audiobook: true, contributions: [by("Mira Holloway"), by("Ana Poe", "Translator")],
   featured_series: { position: 1.5, series: { id: 42, name: "Tidewater" } }, image: { url: "https://img.invalid/7.jpg" },
 };
 let status = 200;
@@ -25,6 +25,7 @@ test("reads books and series", async () => {
   const found = await h.find("low tide");
   assert.equal(found.length, 1);
   assert.deepEqual([found[0]!.authors, found[0]!.series, found[0]!.seriesNo, found[0]!.seriesId], [["Mira Holloway"], "Tidewater", "1.5", "hardcover:42"]);
+  assert.equal(found[0]!.recorded, true);
   const [b] = await h.series(42);
   assert.deepEqual([b!.seriesNo, b!.cover], ["1", null]);
 });

@@ -10,6 +10,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const SEARCHES_KEPT = 3000;
 /** For the book lookups, then their backup. Silo gives up on a page after 10 seconds. */
 const WAITS = [5000, 1500] as const;
+/** Editions that only exist as recordings. The book itself is a separate result. */
+const ONLY_HEARD = /\bfull[- ]cast\b|\bdramati[sz]ed\b/i;
 const OFF_THE_LIST = "It was taken off the list";
 
 /** Says no, with the HTTP status to answer. */
@@ -60,10 +62,11 @@ export class Requests {
         this.#found.set(id, book);
         if (this.#found.size > SEARCHES_KEPT) this.#found.delete(this.#found.keys().next().value!);
         const { title, subtitle, authors, narrators, series, seriesNo, year, cover } = book;
-        return {
-          id, title, subtitle, authors, narrators, series, seriesNo, year, cover,
-          audiobook: this.#where(asks, "audiobook", book), ebook: this.#where(asks, "ebook", book),
-        };
+        const audiobook = this.#where(asks, "audiobook", book), ebook = this.#where(asks, "ebook", book);
+        const kinds: Kind[] = [];
+        if (book.recorded || audiobook) kinds.push("audiobook");
+        if (!ONLY_HEARD.test(title) || ebook) kinds.push("ebook");
+        return { id, title, subtitle, authors, narrators, series, seriesNo, year, cover, kinds, audiobook, ebook };
       }),
     };
   }

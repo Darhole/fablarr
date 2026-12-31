@@ -105,5 +105,6 @@ function book(d: any, cover: unknown, series: any, position: unknown): Book {
     genres: (d.genres ?? d.cached_tags?.Genre?.map((g: any) => g.tag) ?? []).slice(0, 5).map(String),
     description: plainText(d.description),
     runtimeMin: d.audio_seconds ? Math.round(d.audio_seconds / 60) : null,
+    recorded: d.has_audiobook === true,
   };
 }

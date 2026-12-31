@@ -99,7 +99,7 @@ To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
    `silo_default` is the usual name of Silo's network. `docker network ls` lists yours.
 
 2. Run `docker compose up -d`.
-3. In Fablarr, open Settings > Requests from other people. Press **Make a key**, then **Copy**.
+3. In Fablarr, open Settings > Requests from other people. Press **Make a key**, then **Copy**. The key stays hidden unless you press **Show**.
 4. Install [Fablarr for Silo](https://github.com/Darhole/fablarr-silo/blob/main/docs/setup.md), and give it `http://fablarr:8787` and the key.
 
 Keep the request key private. Anyone with it can ask for books as a Silo admin, or see and withdraw other people's requests. It doesn't open Fablarr's own page.

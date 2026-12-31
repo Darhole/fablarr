@@ -120,7 +120,17 @@ function keyRow(key) {
       button("Make a key", change("POST", "Key made")));
     return box;
   }
-  const field = h("input", { type: "text", value: key, readOnly: true, id: "request-key", onfocus: () => field.select() });
+  // Dots, so it isn't seen over a shoulder or in a screenshot. Copying gives the key either way.
+  const dots = "•".repeat(32);
+  const field = h("input", { type: "text", value: dots, readOnly: true, id: "request-key", onfocus: () => field.select(), oncopy: (e) => {
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", key);
+  } });
+  const show = button("Show", () => {
+    const hidden = field.value === dots;
+    field.value = hidden ? key : dots;
+    show.textContent = hidden ? "Hide" : "Show";
+  });
   const sure = (title, text, method, done) => () => openDialog(title, h("p", {}, text),
     h("div", { class: "actions" }, button("Cancel", closeDialog), button(title, change(method, done), { class: "main" })));
   box.append(h("label", { htmlFor: "request-key" }, "Request key"), field, h("div", { class: "actions" },
@@ -129,6 +139,7 @@ function keyRow(key) {
       // The newer way to copy only works on encrypted pages.
       toast(document.execCommand("copy") ? "Key copied" : "Press Command or Ctrl and C to copy it");
     }),
+    show,
     button("Make a new key", sure("Make a new key", "The old key stops working at once. Enter the new one in the Fablarr for Silo plugin.", "POST", "New key made")),
     button("Turn off", sure("Turn off", "Nobody can ask for books until you make a new key. Requests so far are kept.", "DELETE", "Requests from other apps are off"))),
   line("Enter this in the Fablarr for Silo plugin. Keep it private."));

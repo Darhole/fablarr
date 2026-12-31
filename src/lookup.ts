@@ -165,6 +165,7 @@ export function fromAudible(products: any[] = [], seriesId?: string): Book[] {
         runtimeMin: Number(p.runtime_length_min) || null,
         publisher: p.publisher_name ? String(p.publisher_name) : null,
         language: "English",
+        recorded: true,
       };
     })
     .filter((b) => b.authors.length);
