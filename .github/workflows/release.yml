@@ -1,0 +1,75 @@
+# Makes a release from a tag such as v1.2.3: tests it, builds the image for Intel, AMD and ARM, scans it, then publishes it.
+# Started by hand, it does everything except publish.
+name: Release
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+permissions: { contents: read }
+env:
+  IMAGE: ghcr.io/darhole/fablarr
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the release page
+      packages: write # the image
+      id-token: write # proof of where the image was built
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Check the version and find its notes
+        run: |
+          version=$(jq -r .version package.json)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # The part of CHANGELOG.md under "## 1.2.3".
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag isn't v$version, the version in package.json"; exit 1; }
+            [ -s notes.md ] || { echo "::error::CHANGELOG.md has nothing under ## $version"; exit 1; }
+          fi
+      - name: Build both images
+        run: |
+          docker buildx create --use
+          for arch in amd64 arm64; do
+            docker buildx build --platform linux/$arch -t fablarr:$arch --output type=docker,dest=$arch.tar .
+          done
+      - name: Start each one, locked
+        run: |
+          docker run --rm --privileged tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64 # so this computer can run it
+          for arch in amd64 arm64; do
+            docker load -q -i $arch.tar | tail -1
+            docker run -d --name $arch --platform linux/$arch -e APP_PASSWORD=test --tmpfs /config:mode=1777 --tmpfs /mnt/media:mode=1777 -p 8787:8787 fablarr:$arch
+            curl -fsS -u :test --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8787/api/state | grep -q '"locked":true' || { docker logs $arch; exit 1; }
+            docker rm -f $arch
+          done
+      - name: Look for known problems in them
+        run: |
+          for arch in amd64 arm64; do
+            docker run --rm -v "$PWD:/w:ro" ghcr.io/anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+              docker-archive:/w/$arch.tar --only-fixed --fail-on high
+          done
+      - name: Publish the image
+        id: publish
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 --push --metadata-file built.json \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.licenses=AGPL-3.0-or-later \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+          echo "digest=$(jq -r '."containerimage.digest"' built.json)" >> "$GITHUB_OUTPUT"
+      - name: Prove where it was built
+        if: github.ref_type == 'tag' && !github.event.repository.private # GitHub only offers this to public projects
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-name: "${{ env.IMAGE }}", subject-digest: "${{ steps.publish.outputs.digest }}", push-to-registry: true }
+      - name: Make the release page
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Fablarr $VERSION" --notes-file notes.md --verify-tag

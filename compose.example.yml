@@ -1,6 +1,6 @@
 services:
   fablarr:
-    build: .
+    image: ghcr.io/darhole/fablarr:latest
     container_name: fablarr
     restart: unless-stopped
     user: "501:20" # the account that owns the media folder
