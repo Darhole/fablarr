@@ -54,7 +54,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Each profile can run two catalogue lookups at once and 30 a minute. Up to six profiles can look up books at once, with 120 lookups a minute in all. Asking only adds a book to the wanted list, and what the app gets back never names releases, protocols, indexers or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
 
-**Discord.** Off until you save a webhook. A post holds the book's title, author, year and cover address, the type, and the names of the people who asked. A declined request's reason stays private. Only the webhook's number and token are kept, so posts can only go to Discord, and the page never gets them back. Posts can't ping anyone.
+**Discord.** Off until you save a webhook. A declined request's reason stays private. Only the webhook's number and token are kept, so posts can only go to Discord, and the page never gets them back. Posts can't ping anyone.
 
 ## What it talks to
 
@@ -66,8 +66,9 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 | Hardcover | Missing series and more books, if you gave it a key | Your search or a series ID |
 | Open Library | More books | Your search |
 | Apple Books | Missing covers and descriptions, and searches that find little | Your search, or a title and author |
+| Discord | Posts about requests, if you gave it a webhook | The book's title, author, year, type and cover address, and who asked |
 
-Covers load in your browser straight from the last four.
+Covers load in your browser straight from Audible, Hardcover, Open Library and Apple Books. Discord fetches the covers in its posts itself.
 
 ## The code
 

@@ -336,8 +336,8 @@ export class Store {
   }
 
   /** Discord posts that haven't been sent yet. */
-  addPost(body: string, now = Date.now()): void {
-    this.#db.prepare("INSERT INTO posts (at, body) VALUES (?, ?)").run(now, body);
+  addPost(body: string): void {
+    this.#db.prepare("INSERT INTO posts (at, body) VALUES (?, ?)").run(Date.now(), body);
   }
   nextPost(): { id: number; body: string } | undefined {
     return this.#db.prepare("SELECT id, body FROM posts ORDER BY id LIMIT 1").get() as any;
@@ -345,7 +345,7 @@ export class Store {
   removePost(id: number): void {
     this.#db.prepare("DELETE FROM posts WHERE id = ?").run(id);
   }
-  forgetPosts(before: number): void {
+  forgetPosts(before = Infinity): void {
     this.#db.prepare("DELETE FROM posts WHERE at < ?").run(before);
   }
 

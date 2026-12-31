@@ -97,6 +97,9 @@ test("a post waits out trouble, and one Discord refuses doesn't hold up the rest
   assert.match(app.discord.problem!, /pause/);
   await app.discord.work(Date.now() + 50_000);
   assert.equal(posts.length, 1); // still waiting
+  app.discord.save(null, all);
+  await app.discord.work(Date.now() + 50_000);
+  assert.equal(posts.length, 1); // saving doesn't cut the pause short
   Object.assign(answer, { status: 404, headers: {} });
   await app.discord.work(Date.now() + 61_000);
   assert.match(app.discord.problem!, /Make a new one/);
@@ -108,6 +111,21 @@ test("a post waits out trouble, and one Discord refuses doesn't hold up the rest
   answer.status = 204;
   await app.discord.work();
   assert.equal(posts.length, 4);
+});
+
+test("a new webhook gets nothing meant for the old one, nor books that were ready before", async () => {
+  const { app, ask, answer, posts } = await talking([harbor, book("Low Tide")]);
+  await ask("a:1", "Zoe");
+  app.store.updateItem(app.store.items()[0]!.id, { status: "have" });
+  app.discord.save(URL_, all); // before the background check notices the book
+  answer.status = 500;
+  await ask("a:1", "Zoe", 1);
+  const sending = app.discord.work();
+  app.discord.save(URL_.replace("123", "456"), all);
+  await sending;
+  answer.status = 204;
+  await app.discord.work();
+  assert.deepEqual(posts.map((p) => p.path.includes("456")), [false]);
 });
 
 test("a post is given up after a day, and removing the webhook drops what's waiting", async () => {
@@ -125,9 +143,9 @@ test("a post is given up after a day, and removing the webhook drops what's wait
 
 test("names and titles can't format, link or ping", () => {
   const ask = { book: book("[Free](https://example.org) *Tide*", { cover: "http://example.org/x.png" }), kind: "ebook" as const, status: "approved" as const };
-  const body: any = post("asked", ask, ["<@123> _me_", "x".repeat(500)]);
-  assert.equal(body.embeds[0].title, "\\[Free\\](https://example.org) \\*Tide\\*");
-  assert.match(body.embeds[0].fields[1].value, /^\\<@123\\> \\_me\\_/);
+  const body: any = post("asked", ask, ["<@123> _me_ https://example.org", "x".repeat(500)]);
+  assert.equal(body.embeds[0].title, "\\[Free\\](https:\u200b//example.org) \\*Tide\\*");
+  assert.match(body.embeds[0].fields[1].value, /^\\<@123\\> \\_me\\_ https:\u200b\/\/example/);
   assert.ok(body.embeds[0].fields[1].value.length < 1024);
   assert.equal(body.embeds[0].thumbnail, undefined);
 });

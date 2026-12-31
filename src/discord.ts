@@ -32,7 +32,7 @@ export function webhook(value: unknown): string {
 
 const clip = (text: string, max: number) => ([...text].length > max ? [...text].slice(0, max - 1).join("") + "…" : text);
 /** Names and titles are shown as they are, not as Discord formatting or links. */
-const plain = (text: string, max = 200) => clip(text, max).replace(/[\\*_~`|[\]<>]/g, "\\$&");
+const plain = (text: string, max = 200) => clip(text, max).replace(/[\\*_~`|[\]<>]/g, "\\$&").replaceAll("://", ":\u200b//");
 
 export function post(event: Event, { book, kind, status }: Pick<StoredAsk, "book" | "kind" | "status">, names: string[], at = Date.now()) {
   const [heading, color] = EVENTS[event];
@@ -73,6 +73,8 @@ export class Discord {
   #url: string;
   #after = 0;
   #failures = 0;
+  /** Discord asked for a pause, which saving Settings mustn't cut short. */
+  #limited = false;
   problem: string | null = null;
 
   constructor(url: string, store: Store) {
@@ -100,9 +102,15 @@ export class Discord {
   }
 
   save(value: unknown, events: Record<Event, boolean>): void {
-    const hook = value ? webhook(value) : this.#store.discord().hook;
+    const old = this.#store.discord().hook;
+    const hook = value ? webhook(value) : old;
     if (!hook) throw new Error("Paste a webhook address first");
-    this.#store.saveDiscord({ hook, events });
+    this.#store.together(() => {
+      this.#findReady(); // under the old settings, so earlier books aren't news to the new ones
+      if (hook !== old) this.#store.forgetPosts(); // they were meant for the other channel
+      this.#store.saveDiscord({ hook, events });
+    });
+    if (hook === old && this.#limited) return;
     this.#after = this.#failures = 0;
     this.problem = null;
   }
@@ -119,12 +127,14 @@ export class Discord {
     if (hook && events[event]) this.#store.addPost(JSON.stringify(post(event, ask, names)));
   }
 
+  /** Looked for here rather than on import, as a book can also turn up in a folder scan. */
+  #findReady(): void {
+    for (const asks of this.#store.newlyReady()) this.tell("ready", asks[0]!, asks.map((a) => a.name));
+  }
+
   /** Sends what's waiting, oldest first. After a problem it tries again for a day, less and less often. */
   async work(now = Date.now()): Promise<void> {
-    this.#store.together(() => {
-      // Looked for here rather than on import, as a book can also turn up in a folder scan.
-      for (const asks of this.#store.newlyReady()) this.tell("ready", asks[0]!, asks.map((a) => a.name));
-    });
+    this.#store.together(() => this.#findReady());
     this.#store.forgetPosts(now - DAY);
     if (now < this.#after) return;
     for (let next; (next = this.#store.nextPost());) {
@@ -134,9 +144,11 @@ export class Discord {
         await this.#send(hook, next.body);
         this.problem = null;
         this.#failures = 0;
+        this.#limited = false;
       } catch (e) {
         if (hook !== this.#store.discord().hook) return; // it was changed meanwhile
         this.problem = publicMessage(e);
+        this.#limited = e instanceof Trouble && e.status === 429;
         if (!(e instanceof Trouble && e.status === 400)) {
           this.#after = Date.now() + Math.max(e instanceof Trouble ? e.wait : 0, Math.min(3600, 5 * 2 ** this.#failures++) * 1000);
           return;
