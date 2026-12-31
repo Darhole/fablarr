@@ -13,6 +13,7 @@ export interface Config {
   /** Media folder as this app sees it, and as qBittorrent sees it. */
   mediaDir: string;
   qbitMediaDir: string;
+  /** Extra names it may be opened with. Addresses, localhost and .local names always work. */
   allowedHosts: string[];
   password: string;
   prowlarr: { url: string; apiKey: string };
@@ -29,7 +30,7 @@ export function loadConfig(): Config {
     dataDir: read("DATA_DIR", "/config"),
     mediaDir,
     qbitMediaDir: read("QBIT_MEDIA_DIR", mediaDir),
-    allowedHosts: read("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",").map((h) => h.trim().toLowerCase()),
+    allowedHosts: read("ALLOWED_HOSTS").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
     password: read("APP_PASSWORD"),
     prowlarr: { url: read("PROWLARR_URL", "http://prowlarr:9696"), apiKey: read("PROWLARR_API_KEY") },
     qbit: {

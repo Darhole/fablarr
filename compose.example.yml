@@ -1,0 +1,29 @@
+services:
+  fablarr:
+    build: .
+    container_name: fablarr
+    restart: unless-stopped
+    user: "501:20" # the account that owns the media folder
+    ports: ["8787:8787"]
+    environment:
+      PROWLARR_URL: http://prowlarr:9696
+      PROWLARR_API_KEY_FILE: /run/secrets/prowlarr_api_key
+      QBIT_URL: http://host.docker.internal:8080
+      QBIT_API_KEY_FILE: /run/secrets/qbit_api_key
+      QBIT_MEDIA_DIR: /path/to/media # the same folder, as qBittorrent sees it
+      APP_PASSWORD_FILE: /run/secrets/fablarr_password
+    secrets: [prowlarr_api_key, qbit_api_key, fablarr_password]
+    volumes:
+      - ./data:/config
+      - /path/to/media:/mnt/media
+
+# Put it on the same network as Prowlarr.
+networks:
+  default:
+    name: arr_default
+    external: true
+
+secrets:
+  prowlarr_api_key: { file: ./secrets/prowlarr_api_key }
+  qbit_api_key: { file: ./secrets/qbit_api_key }
+  fablarr_password: { file: ./secrets/fablarr_password }

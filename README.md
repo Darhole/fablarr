@@ -1,4 +1,4 @@
-# Books
+# Fablarr
 
 Like Sonarr and Radarr, but for audiobooks and ebooks. It keeps a wanted list, searches through Prowlarr, downloads with qBittorrent and hard-links finished books into the library.
 
@@ -23,6 +23,10 @@ Anything the release title doesn't settle, such as a box set or an unexpected wo
 
 `npm run demo` starts it at http://127.0.0.1:8799 with a pretend Prowlarr and qBittorrent in a temporary folder. `npm test` runs the tests.
 
+## Run it
+
+See [compose.example.yml](compose.example.yml). Other devices on the network open it at `http://<address>:8787`. The connection isn't encrypted, so don't open that port to the internet.
+
 ## Settings
 
 Set these as environment variables. For a secret, use `NAME_FILE` to give the path of a file that holds it.
@@ -37,9 +41,9 @@ Set these as environment variables. For a secret, use `NAME_FILE` to give the pa
 | `MEDIA_DIR` | `/mnt/media` | Holds `Downloads`, `Audiobooks` and `Ebooks`, all on one disk |
 | `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The same folder as qBittorrent sees it |
 | `DATA_DIR` | `/config` | Where it keeps its records |
-| `BIND`, `PORT` | `127.0.0.1`, `8787` | |
-| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Names and addresses you open it with |
-| `APP_PASSWORD` | | Asks for this password, with any username |
+| `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
+| `ALLOWED_HOSTS` | | Extra names you open it with. IP addresses, `localhost` and `.local` names always work |
+| `APP_PASSWORD` | | Asks for this password, with any username. Needed before other devices can open it |
 
 qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by hand are picked up too.
 

@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Config } from "../src/config.ts";
 import { infoHash } from "../src/torrent.ts";
 
-export const tempDir = () => mkdtempSync(path.join(tmpdir(), "books-"));
+export const tempDir = () => mkdtempSync(path.join(tmpdir(), "fablarr-"));
 
 export function listen(server: Server): Promise<string> {
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
@@ -112,7 +112,7 @@ export function testConfig(over: Partial<Config> = {}): Config {
   const mediaDir = tempDir();
   for (const d of ["Downloads/Audiobooks", "Downloads/Ebooks", "Audiobooks", "Ebooks"]) mkdirSync(path.join(mediaDir, d), { recursive: true });
   return {
-    port: 0, bind: "127.0.0.1", dataDir: tempDir(), mediaDir, qbitMediaDir: "/host/media", allowedHosts: ["127.0.0.1", "localhost"], password: "",
+    port: 0, bind: "127.0.0.1", dataDir: tempDir(), mediaDir, qbitMediaDir: "/host/media", allowedHosts: [], password: "",
     prowlarr: { url: "http://127.0.0.1:1", apiKey: "test-key" }, qbit: { url: "http://127.0.0.1:1", apiKey: "", username: "u", password: "pw" },
     audibleUrl: "http://127.0.0.1:1", openLibraryUrl: "http://127.0.0.1:1", ...over,
   };

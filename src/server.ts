@@ -2,6 +2,7 @@
 import { timingSafeEqual, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { isIP } from "node:net";
 import type { App } from "./app.ts";
 import type { Book, Kind } from "./types.ts";
 
@@ -51,9 +52,13 @@ export function createWebServer(app: App): Server {
   const { store } = app;
   const digest = (s: string) => createHash("sha256").update(s).digest();
 
+  /** Other names are refused, so a website can't point its own name at this app and use it through your browser. */
+  const knownHost = (name: string) =>
+    isIP(name.replace(/^\[|\]$/g, "")) > 0 || name === "localhost" || name.endsWith(".local") || app.cfg.allowedHosts.includes(name);
+
   function refuse(req: IncomingMessage): [number, string] | null {
     const host = (req.headers.host ?? "").toLowerCase();
-    if (!app.cfg.allowedHosts.includes(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
+    if (!knownHost(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
     if (app.cfg.password) {
       const given = Buffer.from(/^Basic (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "", "base64").toString();
       if (!timingSafeEqual(digest(given.slice(given.indexOf(":") + 1)), digest(app.cfg.password))) return [401, "Password needed"];
@@ -109,7 +114,7 @@ export function createWebServer(app: App): Server {
   }
 
   function send(res: ServerResponse, status: number, type: string, content: string | Buffer) {
-    res.writeHead(status, { ...HEADERS, "Content-Type": type, ...(status === 401 && { "WWW-Authenticate": 'Basic realm="Books"' }) });
+    res.writeHead(status, { ...HEADERS, "Content-Type": type, ...(status === 401 && { "WWW-Authenticate": 'Basic realm="Fablarr"' }) });
     res.end(content);
   }
 

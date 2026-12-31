@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import path from "node:path";
 import { after, test } from "node:test";
 import { App } from "../src/app.ts";
@@ -153,8 +154,9 @@ test("the web API is guarded and never shows links or secrets", async () => {
   assert.equal((await fetch(`${url}/api/scan`, { method: "POST", body: "{}" })).status, 415);
   assert.equal((await post("/api/items", { kind: "audiobook", book: { ...harbor, authors: [] } })).status, 400);
   app.cfg.allowedHosts = ["books.home"];
-  assert.equal((await fetch(`${url}/api/state`)).status, 403);
-  app.cfg.allowedHosts = ["127.0.0.1"];
+  const status = (host: string) => new Promise((r) => get(`${url}/api/state`, { headers: { host } }, (res) => r(res.resume().statusCode)));
+  for (const h of ["192.168.1.50:8787", "[fe80::1]:8787", "mini.local:8787", "localhost", "books.home"]) assert.equal(await status(h), 200, h);
+  for (const h of ["evil.example", "192.168.1.50.evil.example", "local"]) assert.equal(await status(h), 403, h);
   app.cfg.password = "letmein";
   assert.equal((await fetch(url)).status, 401);
   assert.equal((await fetch(url, { headers: { authorization: `Basic ${btoa("x:letmein")}` } })).status, 200);
