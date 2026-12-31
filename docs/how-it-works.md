@@ -31,15 +31,15 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 ## Safety limits
 
-**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't search, fetch a torrent or add one. This is checked separately in the app, in the Prowlarr code and in the qBittorrent code, and the page can't change it. While locked it still reads qBittorrent's list and imports finished books.
+**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't search torrent sites, fetch a torrent or add one to qBittorrent. This is checked separately in the app, in the Prowlarr code and in the qBittorrent code, and the page can't change it. While locked it still reads qBittorrent's list and imports finished books.
 
-**Downloads.** It can only list and add torrents. There is no code to pause, move, rename or delete one, and files are linked, never changed.
+**Downloads.** It can only list and add torrents. There is no code to pause, move, rename or delete one. A hard link is the same file under a second name, so if you edit a book in the library yourself, the download changes too.
 
 **The library.** It never overwrites a book. If the folder exists, it stops and tells you. If an import fails, it removes only the links it just made.
 
-**Sites.** It never contacts one directly. Every search and torrent goes through Prowlarr, and links or redirects that lead elsewhere are refused.
+**Sites.** It never contacts one directly. Searches and torrent files go through Prowlarr, and links or redirects to other websites are refused. If a site gives a magnet link, qBittorrent gets that.
 
-**Privacy.** Download and tracker links never reach the page. Unexpected errors are shown without their contents.
+**Privacy.** Download and tracker links are kept out of the page. Unexpected errors are shown without their details.
 
 **The page.** A password is needed from other devices, wrong guesses are slowed down, and other websites can't use it through your browser. Text from other services is never treated as code.
 
@@ -51,10 +51,10 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 |---|---|---|
 | Prowlarr | Searching and fetching torrents | Title and author |
 | qBittorrent | Adding and following downloads | The torrent |
-| Audible | Titles, series, narrators, covers | Your search, or a book's title, author or ID |
-| Hardcover | Missing series, and books without an audiobook | The same |
-| Open Library | Books the others don't have | The same |
-| Apple Books | Missing covers and descriptions | The same |
+| Audible | Book details, series and recordings | Your search, a title and author, or a book or series ID |
+| Hardcover | Missing series and more books, if you gave it a key | Your search or a series ID |
+| Open Library | More books | Your search |
+| Apple Books | Missing covers and descriptions, and searches that find little | Your search, or a title and author |
 
 Covers load in your browser straight from the last four.
 
