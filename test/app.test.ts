@@ -115,7 +115,7 @@ test("while locked, nothing can search, fetch or add a torrent", async () => {
   await assert.rejects(locked.grab(release!.id), /locked/);
   await locked.autoSearch(Date.now() + 48 * 60 * 60 * 1000);
   // Each part refuses by itself too.
-  await assert.rejects(locked.prowlarr.search(item, [1]), /locked/);
+  await assert.rejects(locked.prowlarr.search(item, () => [1]), /locked/);
   await assert.rejects(locked.prowlarr.fetchTorrent(`${prowlarr.url}/1/download?file=x`), /locked/);
   await assert.rejects(locked.qbit.add({ magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }, "Audiobooks", "/x"), /locked/);
   await locked.checkDownloads();

@@ -40,10 +40,35 @@ export class Store {
     this.#addColumn("items", "format", "TEXT");
     this.#addColumn("items", "size", "INTEGER");
     this.#addColumn("history", "itemId", "INTEGER");
-    for (const item of this.items()) this.#db.prepare("UPDATE items SET key = ? WHERE id = ?").run(bookKey(item), item.id);
+    this.#upgrade();
     // A grab that was cut off leaves a book with no download behind it.
     this.#db.exec(`UPDATE items SET status = 'wanted', note = NULL WHERE status = 'downloading'
       AND id NOT IN (SELECT itemId FROM downloads WHERE status = 'downloading' AND itemId IS NOT NULL)`);
+  }
+
+  /** All or nothing, so a problem can't leave the records half changed. */
+  #upgrade(): void {
+    this.#db.exec("BEGIN");
+    try {
+      // Keys are worked out afresh. If two books would now share one, both stay and the later one gets its own.
+      const used = new Set<string>();
+      const keys = this.items().map((item) => {
+        const key = bookKey(item);
+        const own = used.has(`${item.kind} ${key}`) ? `${key}|${item.id}` : key;
+        used.add(`${item.kind} ${own}`);
+        return [own, item.id] as const;
+      });
+      this.#db.exec("UPDATE items SET key = 'upgrading ' || id");
+      for (const [key, id] of keys) this.#db.prepare("UPDATE items SET key = ? WHERE id = ?").run(key, id);
+      // The highest ID ever used, from every place that remembers one.
+      this.#db.exec(`INSERT OR REPLACE INTO settings VALUES ('lastItemId', (SELECT COALESCE(MAX(id), 0) FROM (
+        SELECT id FROM items UNION ALL SELECT itemId FROM history UNION ALL SELECT itemId FROM downloads UNION ALL SELECT itemId FROM releases
+        UNION ALL SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'lastItemId')))`);
+      this.#db.exec("COMMIT");
+    } catch (e) {
+      this.#db.exec("ROLLBACK");
+      throw e;
+    }
   }
 
   /** Brings a file made by an earlier version up to date. */
@@ -75,8 +100,8 @@ export class Store {
   }
   addItem(kind: Kind, book: Omit<Book, "genres"> & Partial<Book>, status: "wanted" | "have", filePath: string | null, now = Date.now()): Item {
     // IDs are never used twice, so work on a removed book can't land on a new one.
-    const last: any = this.#db.prepare("SELECT MAX((SELECT COALESCE(MAX(id), 0) FROM items), (SELECT COALESCE(MAX(CAST(value AS INTEGER)), 0) FROM settings WHERE key = 'lastItemId')) AS id").get();
-    const id = last.id + 1;
+    const last: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'lastItemId'").get();
+    const id = Number(last.value) + 1;
     this.#db
       .prepare("INSERT INTO items (id, kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, kind, bookKey(book), JSON.stringify(book), status, filePath, now);

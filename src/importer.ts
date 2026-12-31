@@ -71,15 +71,28 @@ const bookDir = (kind: Kind, n: string) => {
   return (kind === "audiobook" && DISC.test(name)) || FORMATS[kind].includes(name.toLowerCase()) ? path.posix.dirname(dir) : dir;
 };
 const isBook = (kind: Kind, n: string) => FORMATS[kind].includes(ext(n));
-const stem = (n: string) => norm(path.posix.basename(n).replace(/\.[^.]+$/, ""));
+const ANY_PART = /\b(part|pt|disc|disk|cd)[ ._-]*\d+(\s*of\s*\d+)?|\b\d+\s*of\s*\d+/gi;
+/** A file's name without its format or part number: "Low Tide Part 2 (PDF).pdf" is "low tide". */
+const stem = (n: string) => {
+  const words = norm(path.posix.basename(n).replace(/\.[^.]+$/, "").replace(ANY_PART, " ")).split(" ");
+  return words.filter((w) => !FORMATS.audiobook.includes(w) && !FORMATS.ebook.includes(w)).join(" ");
+};
 const bestFormat = (kind: Kind, names: string[]) => FORMATS[kind].find((x) => names.some((n) => ext(n) === x));
 
 /** Splits the book files of one folder into sets that could each be a book. */
 function sets(kind: Kind, names: string[]): string[][] {
   const by = (key: (n: string) => string) => [...Map.groupBy(names, key).values()];
-  // The same name in several formats is one ebook. Audio is one book per format, except separate M4B files.
+  // The same name in several formats, or as numbered parts, is one book.
   if (kind === "ebook") return by(stem).map((same) => same.filter((n) => ext(n) === bestFormat(kind, same)));
-  return by(ext).flatMap((same) => (ext(same[0]!) === "m4b" && !same.every((n) => PART.test(n)) ? same.map((n) => [n]) : [same]));
+  // Audio in one format is one book, except M4B, where each file is usually a whole book.
+  const best = bestFormat(kind, names);
+  const known = new Set(names.filter((n) => ext(n) === best).map(stem));
+  return by(ext)
+    .filter((same) => ext(same[0]!) === best || !same.every((n) => known.has(stem(n))))
+    .flatMap((same) => {
+      if (ext(same[0]!) !== "m4b") return [same];
+      return [...Map.groupBy(same, stem).values()].flatMap((parts) => (parts.every((n) => PART.test(n)) ? [parts] : parts.map((n) => [n])));
+    });
 }
 
 /** Splits a download into what look like separate books, for a person to pick from. */
@@ -145,13 +158,22 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
   // Every book file counts here, whatever its format, so a second book is never quietly left out.
   const dirs = [...new Set(books.map((n) => bookDir(kind, n)))];
   if (dirs.length > 1) throw new NeedsAttention("This download holds several books");
-  const found = sets(kind, books).length;
-  if (found > 1 && !confirmed) throw new NeedsAttention(`This download could be ${found} books. Choose the files for this one`);
+  const found = sets(kind, books);
+  // Several files can be confirmed as one book, but only in one format. Otherwise some would be left out.
+  if (found.length > 1 && (!confirmed || found.some((set) => ext(set[0]!) !== format)))
+    throw new NeedsAttention(`This download could be ${found.length} books. Choose the files for this one`);
 
-  const main = books.filter((n) => ext(n) === format);
+  const main = found.flat();
   const root = dirs[0]!;
   const extras = names.filter((n) => EXTRAS[kind].test(n) && !isBook(kind, n) && bookDir(kind, n) === root);
-  return { links: [...main, ...extras].map((from) => ({ from, to: path.posix.relative(root, from) })) };
+  // Folders named after a format are left out, as Silo and the scan below don't look inside them.
+  const links = [...main, ...extras].map((from) => {
+    const [first, ...rest] = path.posix.relative(root, from).split("/");
+    return { from, to: rest.length && FORMATS[kind].includes(first!.toLowerCase()) ? rest.join("/") : [first, ...rest].join("/") };
+  });
+  // Each format's folder may have its own cover. The first is enough.
+  const taken = new Set(links.slice(0, main.length).map((l) => l.to.toLowerCase()));
+  return { links: links.filter((l, i) => i < main.length || (!taken.has(l.to.toLowerCase()) && taken.add(l.to.toLowerCase()))) };
 }
 
 /** Turns a path as qBittorrent sees it into the same file as this app sees it. */

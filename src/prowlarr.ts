@@ -45,18 +45,19 @@ export class Prowlarr {
       .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable) }));
   }
 
-  /** Searches only the sites given. With none, it refuses: Prowlarr reads an empty list as "all sites". */
-  async search(item: Pick<Item, "kind" | "title" | "authors">, siteIds: number[]): Promise<Release[]> {
+  /** Searches only the sites that are switched on. With none, it refuses: Prowlarr reads an empty list as "all sites". */
+  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[]): Promise<Release[]> {
     if (this.#locked) throw new Locked();
-    if (!siteIds.length) throw new Error("No sites are switched on in Settings");
     const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
     const title = plain(item.title.split(":")[0]!);
-    let found = await this.#query(`${title} ${plain(item.authors[0] ?? "")}`.trim(), item.kind, siteIds);
-    if (!found.length) found = await this.#query(title, item.kind, siteIds);
+    let found = await this.#query(`${title} ${plain(item.authors[0] ?? "")}`.trim(), item.kind, sites);
+    if (!found.length) found = await this.#query(title, item.kind, sites);
     return found;
   }
 
-  async #query(query: string, kind: Kind, siteIds: number[]): Promise<Release[]> {
+  async #query(query: string, kind: Kind, sites: () => number[]): Promise<Release[]> {
+    const siteIds = sites(); // read each time, as one may just have been switched off
+    if (!siteIds.length) throw new Error("No sites are switched on in Settings");
     const q = new URLSearchParams({ query, type: "search", limit: "100" });
     q.append("categories", String(CATEGORY_ID[kind]));
     for (const id of siteIds) q.append("indexerIds", String(id));

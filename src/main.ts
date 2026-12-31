@@ -1,5 +1,6 @@
 import { App } from "./app.ts";
 import { loadConfig } from "./config.ts";
+import { publicMessage } from "./errors.ts";
 import { createWebServer } from "./server.ts";
 
 const cfg = loadConfig();
@@ -13,7 +14,7 @@ createWebServer(app).listen(cfg.port, cfg.bind, () => console.log(`Fablarr is on
 
 async function every(seconds: number, job: () => Promise<void>) {
   for (;;) {
-    await job().catch((e) => console.error(e instanceof Error ? e.message : e));
+    await job().catch((e) => console.error(publicMessage(e)));
     await new Promise((r) => setTimeout(r, seconds * 1000));
   }
 }

@@ -59,4 +59,5 @@ qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by h
 | `src/prowlarr.ts`, `src/qbit.ts`, `src/lookup.ts`, `src/hardcover.ts` | Talk to the other services |
 | `src/app.ts` | Ties it together |
 | `src/store.ts`, `src/server.ts` | Records, and the web page's API |
-| `public/` | The web page |
+| `public/library.js`, `books.js`, `choose.js` | The library, book details, and choosing a version, edition or files |
+| `public/app.js`, `ui.js` | The other pages, and shared buttons and dialogs |

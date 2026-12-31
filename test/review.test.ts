@@ -57,7 +57,7 @@ test("2: redirects are never followed, so keys stay put", async () => {
   const url = await serve((_q, r) => { r.writeHead(302, { location: elsewhere }); r.end(); });
   const p = new Prowlarr({ url, apiKey: "k" }, false);
   await assert.rejects(p.sites());
-  await assert.rejects(p.search({ kind: "ebook", title: "x", authors: ["y"] }, [1]));
+  await assert.rejects(p.search({ kind: "ebook", title: "x", authors: ["y"] }, () => [1]));
   await assert.rejects(new QBit({ url, apiKey: "k", username: "", password: "" }, false).list("Ebooks"));
   assert.equal(reached, 0);
 });
@@ -154,7 +154,7 @@ test("9: two books can't claim one download", async () => {
   const { app } = await setup((q) => [{ title: `${q} M4B`, seeders: 5, file: "same.m4b" }]);
   const [one, two] = ["Low Tide", "High Tide"].map((t) => app.add("audiobook", book(t)));
   await app.searchAndGrab(one!.id);
-  await assert.rejects(app.searchAndGrab(two!.id), /already being used for Low Tide/);
+  await assert.rejects(app.searchAndGrab(two!.id), /already used for Low Tide/);
   assert.deepEqual([one, two].map((i) => app.store.item(i!.id).status), ["downloading", "wanted"]);
 });
 
@@ -221,4 +221,156 @@ test("a grab that was cut off goes back to wanted", () => {
   first.store.close();
   assert.equal(new App(cfg).store.item(item.id).status, "wanted");
   assert.ok(existsSync(cfg.mediaDir));
+});
+
+// Second review.
+
+const oldDatabase = (dataDir: string, rows: [id: number, title: string][]) => {
+  const db = new DatabaseSync(path.join(dataDir, "fablarr.db"));
+  db.exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, book TEXT NOT NULL, wantNarrator TEXT, status TEXT NOT NULL,
+    path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER, UNIQUE (kind, key))`);
+  for (const [id, title] of rows) db.prepare("INSERT INTO items VALUES (?, 'audiobook', ?, ?, NULL, 'wanted', NULL, NULL, 1, NULL)").run(id, `old ${id}`, JSON.stringify(book(title)));
+  db.close();
+};
+
+test("upgrade: books whose keys now agree are both kept, and IDs aren't used again", () => {
+  const cfg = testConfig();
+  oldDatabase(cfg.dataDir, [[3, "Tidewater: First Light"], [7, "Tidewater - First Light"], [9, "Low Tide"]]);
+  const first = new App(cfg);
+  assert.deepEqual(first.store.items().map((i) => i.id), [3, 7, 9]);
+  first.store.removeItem(9);
+  assert.equal(first.add("audiobook", book("High Tide")).id, 10);
+  first.store.close();
+  assert.equal(new App(cfg).store.items().length, 3);
+});
+
+test("ignoring wins over a discovery or a failure still on its way", async () => {
+  const { app, cfg, qbit } = await setup();
+  const t = { hash: "e".repeat(40), name: "Low Tide - Mira West", category: "Audiobooks", save_path: "/host/media/Downloads/Audiobooks", progress: 0, state: "downloading", files: [] };
+  qbit.torrents.push(t);
+  await app.checkDownloads();
+  const item = app.add("audiobook", book("Low Tide"));
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["L/l.m4b"]);
+  const files = app.qbit.files.bind(app.qbit);
+  app.qbit.files = async (h) => { const list = await files(h); app.ignore(t.hash); return list; };
+  await app.checkDownloads();
+  assert.deepEqual([app.store.download(t.hash)!.status, app.store.item(item.id).status], ["ignored", "wanted"]);
+
+  app.qbit.files = files;
+  await app.searchAndGrab(item.id);
+  const own = qbit.torrents[1]!;
+  finish(own, cfg.mediaDir, cfg.qbitMediaDir, ["M/m.m4b"]);
+  app.qbit.files = async () => { app.ignore(own.hash); throw new Error("gone"); };
+  await app.checkDownloads();
+  assert.deepEqual([app.store.download(own.hash)!.status, app.store.item(item.id).status], ["ignored", "wanted"]);
+});
+
+test("a finished download can't be grabbed again for another book", async () => {
+  const { app, cfg, qbit } = await setup((q) => [{ title: `${q} M4B`, seeders: 5, file: "same.m4b" }]);
+  const [one, two] = ["Low Tide", "High Tide"].map((t) => app.add("audiobook", book(t)));
+  await app.searchAndGrab(one!.id);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["S/same.m4b"]);
+  await app.checkDownloads();
+  await assert.rejects(app.searchAndGrab(two!.id), /already used for Low Tide/);
+  assert.deepEqual([one, two].map((i) => app.store.item(i!.id).status), ["have", "wanted"]);
+});
+
+test("confirming files never drops one of them", async () => {
+  const mixed = [file("Set/Alpha.m4b"), file("Set/Beta.mp3")];
+  assert.throws(() => planFiles("audiobook", mixed, true), /could be 2 books/);
+  const { app, cfg, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const t = { hash: "f".repeat(40), name: "Set", category: "Audiobooks", save_path: "/host/media/Downloads/Audiobooks", progress: 0, state: "downloading", files: [] };
+  qbit.torrents.push(t);
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, mixed.map((f) => f.name));
+  await app.checkDownloads();
+  for (const files of [undefined, mixed.map((f) => f.name)]) await assert.rejects(app.assign(t.hash, item.id, files), /could be 2 books/);
+  assert.deepEqual([app.store.download(t.hash)!.status, app.store.item(item.id).status], ["unmatched", "wanted"]);
+  await app.assign(t.hash, item.id, ["Set/Beta.mp3"]);
+  assert.deepEqual(readdirSync(app.store.item(item.id).path!), ["Beta.mp3"]);
+});
+
+test("a broken Hardcover answer isn't quoted", async () => {
+  const { Hardcover } = await import("../src/hardcover.ts");
+  const h = new Hardcover({ url: await serve((_q, r) => r.end("MARKER {")), apiKey: "k" });
+  await assert.rejects(h.find("x"));
+  assert.equal(h.problem, "It sent an answer Fablarr can't read");
+});
+
+test("switching a site off stops the second try of a search", async () => {
+  let asked = 0;
+  const { app } = await setup(() => { asked++; app.store.saveSettings({ autoSearch: false, siteIds: [], ignoreWords: [] }); return []; });
+  await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id), /No sites/);
+  assert.equal(asked, 1);
+});
+
+test("a book in format folders goes in as one plain book", () => {
+  const cfg = testConfig();
+  const names = ["Low/EPUB/Low.epub", "Low/PDF/Low.pdf", "Low/EPUB/cover.jpg", "Low/PDF/cover.jpg"];
+  for (const n of names) {
+    const f = path.join(cfg.mediaDir, "Downloads/Ebooks", n);
+    mkdirSync(path.dirname(f), { recursive: true });
+    writeFileSync(f, n);
+  }
+  const app = new App(cfg);
+  const dir = linkBook({ kind: "ebook", ...book("Low Tide") }, "/host/media/Downloads/Ebooks", names.map(file), cfg);
+  assert.deepEqual(readdirSync(dir).sort(), ["Low.epub", "cover.jpg"]);
+  app.scan();
+  assert.deepEqual(app.store.items().map((i) => [i.title, i.format]), [["Low Tide", "epub"]]);
+});
+
+test("an old download can't undo a book that arrived another way", async () => {
+  const { app, cfg, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const t = { hash: "a".repeat(40), name: "Low Tide - Mira West", category: "Audiobooks", save_path: "/host/media/Downloads/Audiobooks", progress: 0, state: "downloading", files: [] };
+  qbit.torrents.push(t);
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["C/One/1.m4b", "C/Two/2.m4b"]);
+  await app.checkDownloads();
+  assert.equal(app.store.item(item.id).status, "attention");
+  await app.searchAndGrab(item.id);
+  finish(qbit.torrents[1]!, cfg.mediaDir, cfg.qbitMediaDir, ["L/l.m4b"]);
+  await app.checkDownloads();
+  app.ignore(t.hash);
+  assert.equal(app.store.item(item.id).status, "have");
+});
+
+test("a copy found during a grab stops it", async () => {
+  const { app, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const list = app.qbit.list.bind(app.qbit);
+  app.qbit.list = async (c) => { app.store.updateItem(item.id, { status: "have", path: "/x" }); return list(c); };
+  await assert.rejects(app.searchAndGrab(item.id), /changed while/);
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status, app.store.downloads().length], [0, "have", 0]);
+});
+
+test("believable titles are judged as a person would", () => {
+  const cases: [Partial<Wanted>, string, string][] = [
+    [{ title: "Low Tide - Book 2" }, "Low Tide - Mira West - M4B", "unsure"],
+    [{ title: "Low Tide - A Ghost Story" }, "Low Tide - Mira West - M4B", "unsure"],
+    [{ title: "Low Tide: A LitRPG/Gamelit Adventure" }, "Low Tide - Mira West - M4B", "match"],
+    [{ title: "Low Tide: A Harbor Novel" }, "Low Tide - Mira West - M4B", "match"],
+    [{ title: "Tidewater", series: "Tidewater", seriesNo: "2" }, "Tidewater 32 - Mira West M4B", "unsure"],
+    [{ title: "Tidewater", series: "Tidewater", seriesNo: "1" }, "Tidewater 01 - Tidewater - Mira West M4B", "match"],
+    [{ title: "Tidewater", series: "Tidewater", seriesNo: "1" }, "Tidewater - Mira West [M4B 64kbps]", "match"],
+    [{ wantNarrator: "Mira West" }, "Low Tide Mira West read by Mira West M4B", "match"],
+    [{ wantNarrator: "Mira West" }, "Low Tide Mira West M4B", "unsure"],
+    [{ wantNarrator: "Jo Reed", narrators: ["Sam Reed"] }, "Low Tide Mira West read by Sam Reed M4B", "unsure"],
+    [{ wantNarrator: "Jo Reed" }, "Low Tide Mira West read by Jo Reed M4B", "match"],
+    [{ wantNarrator: "Jo Reed" }, "Low Tide - Mira West (Reed) M4B", "match"],
+    [{ wantNarrator: "Jo Reed", narrators: ["Jo Reed"] }, "Low Tide - Mira West - Jo Reed M4B", "match"],
+    [{ series: "Tides", seriesNo: "2" }, "Low Tide Mira West [Audio Book 2021] M4B", "match"],
+  ];
+  for (const [want, title, verdict] of cases) {
+    const j = judge(title, { kind: "audiobook", ...book("Low Tide"), wantNarrator: null, ...want });
+    assert.equal(j.verdict, verdict, `${want.title ?? "Low Tide"} / ${title}: ${j.reasons.join("; ")}`);
+  }
+});
+
+test("ordinary downloads of one book aren't questioned", () => {
+  const links = (kind: "audiobook" | "ebook", ...names: string[]) => planFiles(kind, names.map(file)).links.map((l) => l.from);
+  assert.deepEqual(links("audiobook", "Low Tide.m4b", "Low Tide.mp3"), ["Low Tide.m4b"]);
+  assert.equal(links("ebook", "Low Tide Part 1.epub", "Low Tide Part 2.epub").length, 2);
+  assert.deepEqual(links("ebook", "Low Tide.epub", "Low Tide (PDF).pdf"), ["Low Tide.epub"]);
+  assert.equal(links("audiobook", "L/Low Tide Part 1.m4b", "L/Low Tide Part 2.m4b").length, 2);
+  assert.throws(() => links("audiobook", "L/Alpha Part 1.m4b", "L/Alpha Part 2.m4b", "L/Beta Part 1.m4b", "L/Beta Part 2.m4b"), /could be 2 books/);
 });
