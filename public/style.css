@@ -80,6 +80,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; m
 .kinds [aria-pressed=true] { background: var(--tint); color: var(--accent); }
 .key { display: grid; gap: 8px; justify-items: start; }
 .key input { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
+.formats .bar { margin: 0; min-height: 44px; }
 .limit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .limit input { width: 84px; }
 .person { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; padding: 8px 0; border-top: 1px solid var(--line); margin-top: 8px; }

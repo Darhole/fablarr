@@ -5,7 +5,7 @@ import { fileNames, render, safeName, type Named } from "./naming.ts";
 import type { Store } from "./store.ts";
 import path from "node:path";
 import { folders, realFolder, type Folders } from "./media.ts";
-import { FORMATS, norm, withoutZeros } from "./match.ts";
+import { FORMATS, formatOrder, norm, withoutZeros } from "./match.ts";
 import type { TorrentFile } from "./download.ts";
 import type { Kind } from "./types.ts";
 
@@ -78,12 +78,12 @@ const partOf = (n: string) => (withoutExt(n).match(ANY_PART) ?? []).map((p) => p
 const bookNo = (n: string) => /\b(?:book|bk|volume|vol)[ ._#-]*(\d+)/i.exec(withoutExt(n))?.[1]?.replace(/^0+/, "") ?? "";
 
 /** Splits the book files of one folder into sets that plainly belong together, so each could be a book. */
-function sets(kind: Kind, names: string[]): string[][] {
+function sets(kind: Kind, names: string[], order: string[]): string[][] {
   // A format is only left out when a better one has every one of its files.
   const id = (n: string) => `${path.posix.dirname(place(kind, n).to)}|${stem(n)}|${partOf(n)}`;
   const kept: string[][] = [];
   const known: Set<string>[] = [];
-  for (const format of FORMATS[kind]) {
+  for (const format of order) {
     const same = names.filter((n) => ext(n) === format);
     const ids = new Set(same.map(id));
     if (!same.length || known.some((better) => ids.isSubsetOf(better))) continue;
@@ -99,7 +99,7 @@ function sets(kind: Kind, names: string[]): string[][] {
   });
 }
 /** The sets in each folder of a download. */
-const setsByFolder = (kind: Kind, names: string[]) => groupBy(names, (n) => place(kind, n).key).map((here) => sets(kind, here));
+const setsByFolder = (kind: Kind, names: string[], order: string[]) => groupBy(names, (n) => place(kind, n).key).map((here) => sets(kind, here, order));
 
 export interface Group {
   name: string;
@@ -109,10 +109,10 @@ export interface Group {
 }
 
 /** Splits a download into what look like separate books, for a person to pick from. */
-export function groupFiles(kind: Kind, files: TorrentFile[]): Group[] {
+export function groupFiles(kind: Kind, files: TorrentFile[], order = FORMATS[kind]): Group[] {
   const names = files.filter((f) => f.wanted && isBook(kind, f.name)).map((f) => f.name);
   const sizes = new Map(files.map((f) => [f.name, f.size]));
-  return setsByFolder(kind, names).flat().map((set) => {
+  return setsByFolder(kind, names, order).flat().map((set) => {
     const first = set[0]!;
     const { root } = place(kind, first);
     return {
@@ -173,7 +173,7 @@ interface Link {
 }
 
 /** Chooses which files of a torrent make up the book. */
-export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): Link[] {
+export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false, order = FORMATS[kind]): Link[] {
   const names = files.filter((f) => f.wanted).map((f) => f.name);
   for (const n of names)
     if (n.startsWith("/") || n.split("/").includes("..")) throw new NeedsAttention("The torrent has an unsafe file path");
@@ -181,7 +181,7 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
   if (!books.length) throw new NeedsAttention(`No ${kind} files in this download`);
 
   // Every book file counts here, whatever its format, so a second book is never quietly left out.
-  const folders = setsByFolder(kind, books);
+  const folders = setsByFolder(kind, books, order);
   const found = folders.flat();
   // A person can say that several files are one book, but only in one format. Otherwise some would be left out.
   const oneFormat = new Set(found.map((set) => ext(set[0]!))).size === 1;
@@ -245,7 +245,7 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
   protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => string | void = () => {}, beside?: string, store?: Store) {
   const sizes = new Map(files.map(f => [f.name, f.size]));
-  const plan = planFiles(item.kind, files, confirmed);
+  const plan = planFiles(item.kind, files, confirmed, formatOrder(item.kind, store?.settings() ?? {}));
   const main = plan.filter(f => isBook(item.kind, f.to));
   const settings = folders(cfg, item.kind);
   item = { ...item, format: ext(main[0]!.to) };

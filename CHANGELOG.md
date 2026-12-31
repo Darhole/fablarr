@@ -1,5 +1,12 @@
 # Fablarr changes
 
+## 1.1.0
+
+- **Quality settings:** choose which formats download by themselves and in what order, set size limits and an ideal size, and list words to prefer or avoid. They start out as M4B and EPUB only, with no size limits or words.
+- **Better Usenet choices:** Usenet has no seeders, so equal releases are now ranked by how often they were grabbed, then by age and size. The results show the grabs.
+- **Usenet titles:** the poster's name at the end of a title no longer stops a clear match, so more Usenet books can download by themselves.
+- **Format upgrades** only fetch formats ticked under Quality. Before, an OGG book could be replaced by an MP3 on the way to an M4B.
+
 ## 1.0.0
 
 The first release.

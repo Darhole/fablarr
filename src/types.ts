@@ -63,6 +63,8 @@ export interface Release {
   size: number;
   /** Null when the site doesn't say. */
   seeders: number | null;
+  /** How many times it was downloaded through the indexer, if it says. */
+  grabs?: number | null;
   /** When it was uploaded, if the site says. */
   published?: number | null;
   url: string;
@@ -73,4 +75,25 @@ export interface Judgement {
   verdict: Verdict;
   format: string | null;
   reasons: string[];
+}
+
+/** What someone wants for audiobooks or for ebooks. */
+export interface Quality {
+  /** What may download without asking, best first. "unknown" is a release that doesn't say. */
+  formats: string[];
+  /** In MB per hour for audiobooks and MB for ebooks. 0 is no limit or no preference. */
+  smallest: number;
+  ideal: number;
+  largest: number;
+}
+/** The settings that decide between releases. */
+export interface Choosing {
+  preference?: "torrent" | "usenet" | "none";
+  quality?: Record<Kind, Quality>;
+  /** Words in release titles that mean nothing, such as "freeleech". */
+  ignoreWords?: string[];
+  /** Releases with these go first. */
+  preferWords?: string[];
+  /** Releases with these wait for a person. */
+  avoidWords?: string[];
 }

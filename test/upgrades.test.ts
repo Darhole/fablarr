@@ -32,11 +32,11 @@ async function library(original = title.replace("M4B", "MP3")) {
 
 test("upgrades require a better format, clear edition, language and narrator", async () => {
   const { item } = await library();
-  assert.equal(improvement(item, title)?.format, "m4b");
+  assert.equal(improvement(item, title, {})?.format, "m4b");
   for (const bad of ["MP3", "FLAC", "M4B MP3", "M4B German", "M4B Abridged", "M4B Part 1", "M4B Full Cast"])
-    assert.ok(!improvement(item, title.replace("M4B", bad)), bad);
-  for (const missing of ["Tom Reyes", "English", "2019"]) assert.ok(!improvement(item, title.replace(missing, "")));
-  assert.ok(!improvement(item, title.replace("2019", "2020")));
+    assert.ok(!improvement(item, title.replace("M4B", bad), {}), bad);
+  for (const missing of ["Tom Reyes", "English", "2019"]) assert.ok(!improvement(item, title.replace(missing, ""), {}));
+  assert.ok(!improvement(item, title.replace("2019", "2020"), {}));
 });
 
 test("the library and requests stay available while a verified upgrade replaces only the book folder", async () => {

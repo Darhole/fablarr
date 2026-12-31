@@ -16,7 +16,7 @@ import { Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
-import { FORMATS, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
+import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
 import { Prowlarr, searchTerms, type Site } from "./prowlarr.ts";
 import { finishedFiles, usenet } from "./usenet.ts";
@@ -394,8 +394,17 @@ export class App {
   }
 
   #saveJudged(item: Item, releases: Release[]): StoredRelease[] {
-    const { ignoreWords, preference } = this.store.settings();
-    return this.marked(this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords, published: r.published }) })), preference)));
+    const saved = this.store.setReleases(item.id, this.#judged(item, releases));
+    return rank(this.marked(saved), item, this.store.settings());
+  }
+  #judged<T extends Release>(item: Item, releases: T[]) {
+    const settings = this.store.settings();
+    return rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ...settings, ...r }) })), item, settings);
+  }
+  /** The saved results, judged by today's settings. */
+  results(itemId: number): StoredRelease[] {
+    const item = this.store.item(itemId);
+    return rank(this.marked(this.#judged(item, this.store.releases(itemId))), item, this.store.settings());
   }
 
   // Changing what a book is
@@ -484,6 +493,7 @@ export class App {
     if (tracking && this.store.tries(item.id) >= 3) throw new Error(retryLimit);
     const direct = this.store.direct().find(d => d.id === release.siteId);
     if (allowed && !allowed()) throw new Error("Searching was switched off");
+    if (allowed && !this.#stillClear(release, !!upgrade)) throw new UsedBefore("It no longer matches your settings");
     // Claimed first, so the book can't be changed while the torrent is on its way.
     const settings = this.store.rules();
     if (release.protocol !== "usenet") rules(settings, this.cfg.client);
@@ -499,6 +509,7 @@ export class App {
         if (direct) this.checkDirect(direct);
         this.store.release(release.id);
         if ((allowed && !allowed()) || (!direct && !this.store.settings().siteIds.includes(release.siteId))) throw new Error("Searching was switched off");
+        if (allowed && !this.#stillClear(release, !!upgrade)) throw new UsedBefore("It no longer matches your settings");
       };
       const recheck = async () => {
         check();
@@ -555,6 +566,14 @@ export class App {
     this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
   }
 
+  /** Settings can change while a release is on its way, so one the app chose is judged again before it's sent. */
+  #stillClear(release: StoredRelease, upgrade: boolean): boolean {
+    const item = this.store.item(release.itemId);
+    const settings = this.store.settings();
+    const match = upgrade ? improvement(item, release.title, settings, release) : judge(release.title, item, { ...settings, ...release });
+    return !!match && clearMatches([{ ...release, ...match }], item, settings).length > 0;
+  }
+
   /** Stops if the book was removed or turned up in the library while waiting. */
   #stillClaimed(itemId: number, upgrade: boolean): void {
     if (this.store.item(itemId).status !== (upgrade ? "have" : "downloading")) throw new Error("This book changed while its download was being fetched");
@@ -575,7 +594,7 @@ export class App {
 
       const releases = await this.#search(item, allowed);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored" && d.note !== blockedNote).map((d) => d.name));
-      const matches = clearMatches(releases, this.store.settings().preference).filter(r => !this.unavailable(r));
+      const matches = clearMatches(releases, item, this.store.settings()).filter(r => !this.unavailable(r));
       for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {
         if (!allowed()) return false;
         try {
@@ -606,11 +625,11 @@ export class App {
       const releases = await this.#search(item, allowed);
       const blocks = this.store.blocks();
       const choices = releases.flatMap(r => {
-        const match = improvement(item, r.title, r.published);
+        const match = improvement(item, r.title, this.store.settings(), r);
         return match && !blocked(r, blocks) && !this.unavailable(r) ? [{ ...r, ...match }] : [];
       });
-      const order = FORMATS[item.kind];
-      const picks = clearMatches(choices, this.store.settings().preference)
+      const order = formatOrder(item.kind, this.store.settings());
+      const picks = clearMatches(choices, item, this.store.settings())
         .sort((a, b) => order.indexOf(a.format!) - order.indexOf(b.format!));
       for (const pick of picks.slice(0, 3)) {
         try {
@@ -696,14 +715,14 @@ export class App {
     const ignored = new Set(this.store.downloads().filter(x => x.status === "ignored" && x.note !== blockedNote).map(x => x.name));
     const tried = new Set<string>();
     const tryMatches = async (results: StoredRelease[]) => {
-      const { ignoreWords, preference } = this.store.settings();
+      const settings = this.store.settings();
       const blocks = this.store.blocks();
       const matches = results.flatMap(r => {
         if (blocked(r, blocks) || this.unavailable(r) || ignored.has(r.title) || tried.has(r.url)) return [];
-        const match = upgrading ? improvement(item, r.title, r.published) : judge(r.title, item, { ignoreWords, published: r.published });
+        const match = upgrading ? improvement(item, r.title, settings, r) : judge(r.title, item, { ...settings, ...r });
         return match ? [{ ...r, ...match }] : [];
       });
-      for (const pick of clearMatches(matches, preference)) {
+      for (const pick of clearMatches(matches, item, settings)) {
         if (!allowed() || tried.size >= 3) break;
         tried.add(pick.url);
         try {
@@ -807,10 +826,10 @@ export class App {
       const files = t.done ? await this.downloader.files(t.hash) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg, this.store);
-      const { ignoreWords } = this.store.settings();
+      const { ignoreWords, preferWords } = this.store.settings();
       const fits = this.store
         .items("wanted")
-        .filter((i) => i.lastSearch !== -1 && i.kind === kind && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
+        .filter((i) => i.lastSearch !== -1 && i.kind === kind && judge(t.name, i, { ignoreWords, preferWords, anyFormat: true }).verdict === "match");
       const item = !old && fits.length === 1 && !this.store.blocks().some(b => b.key === t.hashV1) ? fits[0]! : null;
       const before = d;
       d = {
@@ -866,7 +885,7 @@ export class App {
       const item = this.store.item(d.itemId);
       const upgrade = this.store.sent(hash)?.upgrade;
       if (upgrade && (picked || !upgradable(this.cfg, item, this.store) || upgrade.itemId !== item.id ||
-          improvement(item, d.name)?.format !== upgrade.format)) throw new Error("Upgrade settings or edition changed");
+          improvement(item, d.name, this.store.settings())?.format !== upgrade.format)) throw new Error("Upgrade settings or edition changed");
       if (!upgrade && item.status === "have") {
         this.store.saveDownload({ ...d, itemId: null, status: "ignored", progress: 1, note: null });
         this.store.log(`${item.title} was already in the library, so its download was left alone`, item.id);
@@ -896,7 +915,7 @@ export class App {
           else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
         };
         if (upgrade) {
-          if (bookFacts(target, item.kind).format !== upgrade.format || improvement(latest, d.name)?.format !== upgrade.format ||
+          if (bookFacts(target, item.kind).format !== upgrade.format || improvement(latest, d.name, this.store.settings())?.format !== upgrade.format ||
               bookFacts(item.path!, item.kind).format !== item.format)
             throw new Error("The actual format or edition doesn't match this upgrade");
           recycle(this.cfg, this.store, latest, upgrade.token, () => {
@@ -950,7 +969,7 @@ export class App {
     const d = this.store.download(hash);
     const t = d && (await this.#job(d.kind, hash));
     if (!t) throw new Error("That download isn't in the download client");
-    return { groups: groupFiles(d.kind, await this.#files(d.kind, t, true)) };
+    return { groups: groupFiles(d.kind, await this.#files(d.kind, t, true), formatOrder(d.kind, this.store.settings())) };
   }
 
   /** A person says which book a download is, and which of its files if it holds several. */
@@ -964,7 +983,7 @@ export class App {
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
         const all = await this.#files(d.kind, t, !!files);
-        planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true);
+        planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true, formatOrder(d.kind, this.store.settings()));
       }
       // Everything is checked before anything changes.
       const item = this.store.item(itemId);

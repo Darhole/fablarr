@@ -69,13 +69,12 @@ export function choose(item) {
       const minutes = Math.max(0, Math.floor((Date.now() - date) / 60000));
       return minutes < 60 ? minutes + " min old" : minutes < 1440 ? Math.floor(minutes / 60) + " hr old" : count(Math.floor(minutes / 1440), "day") + " old";
     };
-    const other = (r) => Number(r.format !== "m4b" && r.format !== "epub");
     const seeded = releases.filter(r => !r.unavailable && (r.protocol === "usenet" || r.seeders >= (r.minimum ?? 1)));
-    // A release in another format is only recommended if none that might be right has the preferred one.
-    const preferred = seeded.some((release) => release.verdict === "unsure" && !other(release));
+    // A release in another format is only recommended if none that might be right has a chosen one.
+    const preferred = seeded.some((release) => release.verdict === "unsure" && release.wanted);
     // Most releases leave the edition out, so that alone doesn't count against one.
     const recommended = seeded.find((release) => release.verdict === "match") ??
-      seeded.find((release) => !other(release) && release.reasons.length === 1 && release.reasons[0].startsWith("Doesn't say it's the ")) ??
+      seeded.find((release) => release.wanted && release.reasons.length === 1 && release.reasons[0].startsWith("Doesn't say it's the ")) ??
       (preferred ? null : seeded.find((release) => release.reasons.join() === `Only ${release.format?.toUpperCase()}`));
     const row = (release) => h("li", { class: "choice-row" },
       h("div", { class: "grow" },
@@ -83,7 +82,7 @@ export function choose(item) {
           release === recommended && h("span", { class: "choice-recommended" }, "Recommended")),
         h("strong", {}, release.title),
         line(release.format?.toUpperCase() || "Unknown format", release.site,
-          release.size > 0 && size(release.size), release.protocol === "usenet" ? "Usenet · " + age(release.published) : release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder"),
+          release.size > 0 && size(release.size), release.protocol === "usenet" ? "Usenet · " + age(release.published) + (release.grabs === null || release.grabs === undefined ? "" : " · " + count(release.grabs, "grab")) : release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder"),
           release.published && "Uploaded " + new Date(release.published).toLocaleDateString([], { month: "short", year: "numeric" })),
         h("p", { class: release.verdict === "match" ? "soft" : "warn" },
           release.reasons.length ? release.reasons.join(" · ") : "The title and author match this book.")),

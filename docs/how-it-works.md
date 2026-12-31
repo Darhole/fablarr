@@ -14,12 +14,27 @@
 `src/match.ts` reads the release title and takes away everything it can explain: the title, author, series and number, narrator, format, year and quality.
 
 - **No:** a different title or series number, abridged, in another language, or the wrong kind of book.
-- **Unsure:** words left over, a box set, part of a book, no author or format named, a format other than M4B or EPUB, or your chosen narrator isn't named.
+- **Unsure:** words left over, a box set, part of a book, no author named, no format named (unless you allow that), a format you haven't ticked, a size outside your limits, a word you avoid, or your chosen narrator isn't named.
 - **Match:** nothing left to question.
+
+Usenet titles often look like `Mira.West.Low.Tide.2019.EPUB-NAME`, where the last word is whoever posted it. Fablarr ignores that word for Usenet only, unless it looks like an ordinary word, a language or a part number.
 
 All indexers get the same search terms. Fablarr removes an edition label such as “(Full-Cast Edition)” and tries both names of books it knows under two titles. An upload from a year before the chosen recording came out cannot match, even if the title says “Full Cast”.
 
-Results with the same protocol, title ignoring case and byte count appear once. Lower indexer priority wins that choice. Ranking puts the right book first, then M4B or EPUB, then the protocol preference and most seeders. Priority breaks remaining ties. With no preference, Usenet ranks between 10 and 9 seeders. Automatic choices need a configured client, a known seeder count meeting the minimum for torrents, or a post within any Usenet age limits.
+Results with the same protocol, title ignoring case and byte count appear once. Lower indexer priority wins that choice.
+
+Ranking goes down this list until something separates two releases:
+
+1. How well it matches the book.
+2. Your format order. Formats you haven't ticked count as equal.
+3. How many of your preferred words it has.
+4. Your torrent or Usenet preference.
+5. How close it is to your ideal size, in steps, so being within about a fifth counts as exact.
+6. Most seeders. With no torrent or Usenet preference, Usenet ranks between 10 and 9 seeders.
+7. Lowest indexer priority.
+8. For Usenet only: most grabs, then newest, then largest. A grab is one download through the indexer. Grabs and age go in steps (1 to 9, 10 to 99 and so on), so small differences don't decide.
+
+Automatic choices need a configured client, a known seeder count meeting the minimum for torrents, or a post within any Usenet age limits.
 
 Each indexer has a separate timeout. Direct calls to one origin start at least two seconds apart. After repeated failures or a rate limit, the delay grows up to an hour, longer if Retry-After requires it. These pauses last until their time runs out or Fablarr restarts. There is no RSS polling.
 

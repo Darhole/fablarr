@@ -1,15 +1,35 @@
 // Decides whether a release is the book we want, then picks the best one.
-// Rank by verdict, preferred format, protocol and seeders, then indexer priority.
+// Rank by verdict, format, preferred words, protocol, ideal size and seeders, then indexer priority.
+// Usenet has no seeders, so there the indexer's download count, age and size break the ties.
 // Anything the title doesn't clearly settle is "unsure" and left to a person.
-import type { Item, Judgement, Kind, Release } from "./types.ts";
+import type { Choosing, Item, Judgement, Kind, Quality, Release } from "./types.ts";
 
 export const FORMATS: Record<Kind, string[]> = {
   audiobook: ["m4b", "mp3", "m4a", "flac", "opus", "ogg", "aac"],
   ebook: ["epub", "azw3", "mobi", "azw", "pdf", "fb2", "cbz", "cbr"],
 };
 
+export const UNKNOWN = "unknown";
+export const DEFAULT_QUALITY: Record<Kind, Quality> = {
+  audiobook: { formats: ["m4b"], smallest: 0, ideal: 0, largest: 0 },
+  ebook: { formats: ["epub"], smallest: 0, ideal: 0, largest: 0 },
+};
+const qualityOf = (kind: Kind, settings: Choosing) => (settings.quality ?? DEFAULT_QUALITY)[kind];
+/** Every format, best first: the chosen ones, then the rest in the usual order. */
+export function formatOrder(kind: Kind, settings: Choosing): string[] {
+  const chosen = qualityOf(kind, settings).formats.filter((f) => f !== UNKNOWN);
+  return [...chosen, ...FORMATS[kind].filter((f) => !chosen.includes(f))];
+}
+/** MB per hour for audiobooks and MB for ebooks, or null if it can't be known. */
+function sizeOf(size: number, want: Pick<Item, "kind"> & { runtimeMin?: number | null }): number | null {
+  if (!(size > 0)) return null;
+  if (want.kind === "ebook") return size / 1e6;
+  return want.runtimeMin ? size / 1e6 / (want.runtimeMin / 60) : null;
+}
+
 /** Formats a release may name beside a better one. By themselves they count as "Format not stated". */
 const OTHER_FORMATS = "lit lrf prc pdb rtf txt doc docx djvu htmlz aax aaxc wma wav alac";
+const UNUSABLE = new Set(OTHER_FORMATS.split(" "));
 const NOISE = new Set(
   ("a an the and by of read narrated narrator written author audiobook audiobooks audio book books novel ebook ebooks " +
     "unabridged eng english en series vol volume bk no number chapterized chaptered chapters kbps khz vbr cbr " + OTHER_FORMATS + " " +
@@ -23,6 +43,15 @@ const OTHER_LANGUAGE = new Set(
     "portuguese por swedish swe danish dan norwegian nor finnish fin hungarian hun czech cze ces japanese jpn chinese chi " +
     "zho korean kor greek gre ell hindi hin arabic ara turkish tur").split(" "),
 );
+/** At the end of a title these say something about the book, so they're never who posted it. */
+const NOT_A_POSTER = new RegExp("^([a-z]{2}|[a-z]\\d+|(parts?|pt|cds?|dvd|dis[ck]s?|tape|side|books?|bk|vols?|volumes?|no|nr|chapters?|ch|episodes?|ep|series|v|samples?|previews?|excerpts?)_?" +
+  "(\\d.*|one|two|three|four|five|six|seven|eight|nine|ten|[ivx]+|[a-d])?|extract|summary|abridged|" +
+  "romanian|bulgarian|ukrainian|catalan|croatian|serbian|slovak|slovenian|lithuanian|latvian|estonian|icelandic|persian|farsi|hebrew|vietnamese|thai|indonesian|malay|tamil|telugu|bengali|urdu|afrikaans|latin|welsh|irish|brazilian|multi)$", "i");
+/** Words that say a release without a format is the other kind of book. */
+const OTHER_KIND = {
+  audiobook: / (e ?books?) /,
+  ebook: / (audio|audiobooks?|unabridged|narrated|narrator|read by|vbr|chapterized|chaptered|\d*(p\d+)? ?(kbps|kbs|khz|hrs?|hours|mins?|minutes)|\d+(p\d+)? ?(kb|k|hz|h|m)) /,
+};
 export const BOX_SET_REASON = "Looks like a box set";
 const UNIT = /^(kbps|kbs|kb|khz|hz|h|hr|hrs|hours|min|mins|minutes|mb|gb|mib|gib)$/;
 const NUMBER_WITH_UNIT = /^\d+(p\d+)?(kbps|kbs|kb|k|khz|hz|h|hr|hrs|min|mins|m|mb|gb|mib|gib)$/;
@@ -40,10 +69,15 @@ export function norm(text: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
+/** Writes "Un-Abridged" and "Audio Book" the usual way. */
+const usual = (text: string) => text.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook");
 const words = (text: string) => norm(text).split(" ").filter(Boolean);
 /** The words, both as "carls" and as "carl s", since releases write apostrophes either way. */
 const spellings = (text: string) => [words(text), words(text.replace(/['’‘`]/g, " "))];
 export const withoutZeros = (number: string) => number.replace(/^0+(?=\d)/, "");
+
+/** Whether a title's words include a word or phrase. */
+const has = (tokens: string[], phrase: string) => norm(phrase) !== "" && ` ${tokens.join(" ")} `.includes(` ${norm(usual(phrase))} `);
 
 /** Removes every occurrence of a phrase, or puts one word in its place. Returns whether it was there. */
 function cut(tokens: string[], phrase: string[], marker?: string): boolean {
@@ -119,11 +153,14 @@ function narratorNamed(all: string[], tokens: string[], narrator: string, author
 export type Wanted = Pick<
   Item,
   "kind" | "title" | "subtitle" | "authors" | "narrators" | "series" | "seriesNo" | "wantNarrator"
-> & { year?: number | null };
+> & { year?: number | null; runtimeMin?: number | null };
 
-interface Options {
-  ignoreWords?: string[];
+interface Options extends Choosing {
+  /** Leaves out what someone prefers, for finding which book something is. */
   anyFormat?: boolean;
+  /** Left out for something already downloaded. */
+  size?: number;
+  protocol?: Release["protocol"];
   /** When the release was uploaded. */
   published?: number | null;
 }
@@ -135,8 +172,8 @@ export function judge(releaseTitle: string, want: Wanted, opts: Options = {}): J
 }
 
 function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Options): Judgement {
-  const all = words(releaseTitle.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook"));
-  const format = FORMATS[want.kind].find((f) => all.includes(f)) ?? null; // the best one it names
+  const all = words(usual(releaseTitle));
+  const format = formatOrder(want.kind, opts).find((f) => all.includes(f)) ?? null; // the best one it names
   const no = (reason: string): Judgement => ({ verdict: "no", format, reasons: [reason] });
 
   const rest = [...all];
@@ -189,7 +226,16 @@ function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Opti
   if (!fullTitle) reasons.push(`"${afterColon}" isn't named`);
 
   const seriesNo = want.seriesNo ? withoutZeros(norm(want.seriesNo)) : null;
-  const ignore = new Set([...(opts.ignoreWords ?? []), checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
+  // "Mira.West.Low.Tide.2019.EPUB-GROUP" ends with who posted it. Torrents seldom use this form, so there it stays a doubt.
+  // So does an ordinary word, as in "EPUB-Returns".
+  const [, before = "", group = ""] = (opts.protocol === "usenet" && /^\S*?([a-z0-9]+)-([a-z]\w*)$/i.exec(releaseTitle.trim())) || [];
+  const posted = !group.split("_").some((part) => NOT_A_POSTER.test(part)) && !/^[A-Z]?[a-z]+$/.test(group) && (/^(e?book|audiobook|retail|web|(19|20)\d\d)$/i.test(before) || NUMBER_WITH_UNIT.test(norm(before)) || FORMATS[want.kind].includes(norm(before)));
+  const poster = posted ? words(group) : [];
+  if (poster.length && other.slice(-poster.length).join() === poster.join()) other.splice(-poster.length);
+  const ignore = new Set([...(opts.ignoreWords ?? []), posted ? "web" : "", checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
+  // Whole phrases only, leaving a word that means nothing so a number keeps its neighbors.
+  // Numbers and their labels stay, as they may be the book's.
+  for (const w of opts.preferWords ?? []) if (!/\d|\b(books?|bk|vol|volumes?|no|number|part|series)\b/i.test(w)) cut(other, words(usual(w)), "audiobook");
   const extra: string[] = [];
   for (let i = 0; i < other.length; i++) {
     const w = other[i]!;
@@ -216,24 +262,59 @@ function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Opti
   if (extra.length) reasons.push(`Extra words: ${extra.slice(0, 6).join(" ").replace(/(\d)p(\d)/g, "$1.$2")}`);
   if (!authorNamed) reasons.push("Author not named");
   if (want.wantNarrator && !narratorNamed(all, rest, want.wantNarrator, want.authors)) reasons.push("Your narrator isn't named");
+  const { formats, smallest, largest } = qualityOf(want.kind, opts);
   if (!opts.anyFormat) {
-    if (!format) reasons.push("Format not stated");
-    else if (format !== FORMATS[want.kind][0]) reasons.push(`Only ${format.toUpperCase()}`);
+    // One that only names a format Fablarr can't use, such as LIT, isn't unknown.
+    if (!format) {
+      if (!formats.includes(UNKNOWN) || all.some((w) => UNUSABLE.has(w)) || OTHER_KIND[want.kind].test(` ${rest.join(" ")} `)) reasons.push("Format not stated");
+    } else if (!formats.includes(format)) reasons.push(`Only ${format.toUpperCase()}`);
   }
+  if ((smallest || largest) && opts.size !== undefined) {
+    const size = sizeOf(opts.size, want);
+    if (size === null) reasons.push("Can't check its size against your limits");
+    else if (size < smallest) reasons.push("Smaller than your limit");
+    else if (largest && size > largest) reasons.push("Larger than your limit");
+  }
+  const avoided = (opts.avoidWords ?? []).filter((w) => has(rest, w));
+  if (avoided.length) reasons.push(`Has words you avoid: ${avoided.join(", ")}`);
   return { verdict: reasons.length ? "unsure" : "match", format, reasons };
 }
 
 const ORDER = { match: 0, unsure: 1, no: 2 };
 
-export function rank<T extends Release & Judgement>(releases: T[], preference = "torrent"): T[] {
-  const seeders = (r: T) => r.protocol === "usenet"
-    ? preference === "none" ? 9.5 : preference === "usenet" ? Number.MAX_VALUE : -1
-    : r.seeders ?? 0.5; // unknown is better than none
-  const other = (r: T) => Number(r.format !== "m4b" && r.format !== "epub"); // the first choice of each kind
-  return [...releases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || other(a) - other(b) || seeders(b) - seeders(a) || (a.priority ?? 25) - (b.priority ?? 25));
+/** Sorts by the first number, then by the second where that's equal, and so on. Lower is better. */
+function compare(a: number[], b: number[]): number {
+  const at = a.findIndex((n, i) => n !== b[i]);
+  return at < 0 ? 0 : a[at]! < b[at]! ? -1 : 1;
+}
+/** 1 to 9 is one step, 10 to 99 the next, so small differences don't decide. */
+const steps = (n: number) => (n >= 1 ? Math.floor(Math.log10(n)) + 1 : 0);
+
+type Sized = Pick<Item, "kind"> & { runtimeMin?: number | null };
+export function rank<T extends Release & Judgement>(releases: T[], item: Sized, settings: Choosing = {}, now = Date.now()): T[] {
+  const { formats, ideal } = qualityOf(item.kind, settings);
+  const { preference = "torrent", preferWords = [] } = settings;
+  const place = (r: T): number[] => {
+    const news = r.protocol === "usenet";
+    const format = formats.indexOf(r.format ?? UNKNOWN);
+    const title = words(usual(r.title));
+    const size = ideal ? sizeOf(r.size, item) : null;
+    return [
+      ORDER[r.verdict],
+      format < 0 ? formats.length : format,
+      -preferWords.filter((w) => has(title, w)).length,
+      preference === "none" ? 0 : Number(news !== (preference === "usenet")),
+      // Within a fifth or so of the ideal size is as good as exact.
+      !ideal ? 0 : size === null ? Infinity : Math.round(Math.abs(Math.log2(size / ideal)) * 2),
+      news ? -9.5 : -(r.seeders ?? 0.5), // unknown is better than none
+      r.priority ?? 25,
+      ...(news ? [-steps(r.grabs ?? 0), r.published ? steps((now - r.published) / 86_400_000) : Infinity, -r.size] : [0, 0, 0]),
+    ];
+  };
+  return releases.map((r) => ({ r, at: place(r) })).sort((a, b) => compare(a.at, b.at)).map(({ r }) => r);
 }
 
 /** The releases that can be downloaded without asking, best first. */
-export function clearMatches<T extends Release & Judgement>(releases: T[], preference = "torrent"): T[] {
-  return rank(releases, preference).filter((r) => r.verdict === "match" && !r.password && (r.protocol === "usenet" || r.seeders !== null && r.seeders >= (r.minimum ?? 1)));
+export function clearMatches<T extends Release & Judgement>(releases: T[], item: Sized, settings: Choosing = {}): T[] {
+  return rank(releases, item, settings).filter((r) => r.verdict === "match" && !r.password && (r.protocol === "usenet" || r.seeders !== null && r.seeders >= (r.minimum ?? 1)));
 }

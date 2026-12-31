@@ -18,7 +18,7 @@ Deleted books are listed in **Settings > Media Management > Deleting and upgrade
 
 ## Format upgrades
 
-[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. If you stop at MP3, books in MP3 or M4B are left alone. Only the format counts, not the bitrate.
+[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. With the usual order, stopping at MP3 leaves books in MP3 or M4B alone. “Better” follows your format order under [Quality](#quality), and only formats ticked there are fetched. Only the format counts, not the bitrate.
 
 With automatic search on, Fablarr looks for upgrades about once a week per book, after wanted books. **Look for an upgrade**, on a book, looks right away and can start a download.
 
@@ -43,7 +43,7 @@ Added books go on the wanted list. If automatic search is on, Fablarr can downlo
 ## Wanted
 
 - **Get best match** searches and downloads the best clear match. If nothing is clear, it leaves the choice to you.
-- **Find versions** searches and shows every result with its format, size, torrent seeders or Usenet age, and anything doubtful about it. After that the button says **Choose version** and opens the saved results. **Search again** refreshes them. "Seeders unknown" means the indexer didn't give a count.
+- **Find versions** searches and shows every result with its format, size, torrent seeders or Usenet age and grabs, and anything doubtful about it. After that the button says **Choose version** and opens the saved results. **Search again** refreshes them. "Seeders unknown" means the indexer didn't give a count. Grabs are how many times a Usenet post was downloaded through that indexer, if it says.
 - **Editions** lists the different recordings of an audiobook. Pick one, and only releases that name its first narrator will match.
 - **Details** has everything else: the required narrator, correcting the title, author or series, and removing the book from the list. Removing it never touches any files.
 
@@ -91,6 +91,7 @@ Each part has its own **Save** button. What you've typed on one stays while you 
 - **[Media Management](setup.md#media-management):** folders, naming, categories or labels and client paths for each book type, how finished downloads are imported, and [deleting and upgrades](setup.md#recycle-bins-and-format-upgrades).
 - **[Indexers](setup.md#indexers):** Prowlarr's address, which of its indexers to search, and Torznab or Newznab indexers you add directly. If one fails, check its name here for the problem and any pause.
 - **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
+- **[Quality](#quality):** which formats, sizes and words you prefer.
 - **Searching:**
   - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
   - **Release preferences** starts on Prefer torrents. With No preference, a torrent with 10 or more seeders beats Usenet, and Usenet beats a torrent with fewer. Retention is the oldest a post may be, in days. Minimum age is the youngest, in minutes. Zero turns a limit off. With a limit on, posts without a date are ruled out.
@@ -99,6 +100,21 @@ Each part has its own **Save** button. What you've typed on one stays while you 
 - **Requests:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit.
 - **Discord:** posts new, approved, declined and ready requests to a channel. You choose which. Approved and declined are posted when you press the button, and name the person whose request it was. If Discord can't be reached, Fablarr keeps trying for a day. [How to set it up](setup.md#post-requests-to-discord).
 - **General:** the optional Hardcover key, Fablarr's password and its version. [Forgot it?](setup.md#change-or-reset-the-password)
+
+### Quality
+
+![Formats and sizes for audiobooks](images/quality.png)
+
+Out of the box, only M4B audiobooks and EPUB ebooks download by themselves. Anything else waits for you. You can change that for audiobooks and ebooks separately:
+
+- **Formats:** tick what may download without asking, and use **Move up** to put your favorite at the top. If a download holds the same book in several formats, the highest on your list is imported. Tick **Format not stated** if your indexers often leave it out, but you may then get a format you didn't want.
+- **Smallest and largest size:** a release outside these waits for you. So does one whose size can't be checked, because the indexer didn't give it or the audiobook's length isn't known.
+- **Ideal size:** the closest release goes first, ahead of one with more seeders.
+- **Words:** releases with a word you prefer, such as “dolby atmos”, go first. That word or phrase also stops counting as a doubt, so more of them can download by themselves. Releases with a word you avoid wait for you.
+
+Audiobook sizes are in MB per hour, so the same setting suits short and long books. Zero turns a size off.
+
+Usenet has no seeders, so Fablarr goes by how often a post was grabbed, then how new it is. [The full order](how-it-works.md#how-a-release-is-judged) covers both.
 
 ## Requests from other people
 

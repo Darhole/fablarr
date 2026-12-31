@@ -1,7 +1,7 @@
 import { examples } from "./naming.ts";
 import { blockedNote } from "./failures.ts";
 import { upgradable } from "./upgrades.ts";
-import { FORMATS, rank } from "./match.ts";
+import { FORMATS, UNKNOWN } from "./match.ts";
 // The web page and the small API behind it.
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import type { App } from "./app.ts";
 import { bookKey, kindsOf } from "./lookup.ts";
 import { Refused, Requests } from "./requests.ts";
 import type { Settings, StoredRelease } from "./store.ts";
-import type { Book, Kind } from "./types.ts";
+import type { Book, Kind, Quality } from "./types.ts";
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
@@ -61,6 +61,17 @@ const kind = (v: unknown): Kind => {
   if (v !== "audiobook" && v !== "ebook") throw new Error("Choose audiobook or ebook");
   return v;
 };
+
+const ALL_FORMATS = { audiobook: [...FORMATS.audiobook, UNKNOWN], ebook: [...FORMATS.ebook, UNKNOWN] };
+function qualityFor(kind: Kind, all: any): Quality {
+  const formats = strings(all?.[kind]?.formats);
+  if (!formats.length) throw new Error(`Tick at least one ${kind} format`);
+  if (new Set(formats).size !== formats.length || !formats.every((f) => ALL_FORMATS[kind].includes(f))) throw new Error("Choose formats from the list");
+  const [smallest, ideal, largest] = ["smallest", "ideal", "largest"].map((k) => whole(all[kind][k], 0, 1_000_000)) as [number, number, number];
+  if (largest && smallest > largest) throw new Error(`The smallest ${kind} size is larger than the largest`);
+  if (ideal && (ideal < smallest || largest && ideal > largest)) throw new Error(`The ideal ${kind} size is outside your limits`);
+  return { formats, smallest, ideal, largest };
+}
 
 function book(v: any): Book {
   // A cover that can't be used is left out rather than refusing the book.
@@ -160,8 +171,11 @@ export function createWebServer(app: App): Server {
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
-  const withoutLinks = (releases: StoredRelease[]) => rank(releases, store.settings().preference)
-    .map(({ url: _url, infoHash: _hash, ...r }) => ({ ...r, unavailable: r.reasons.includes(blockedNote) ? blockedNote : app.unavailable(r) }));
+  const withoutLinks = (id: number, releases: StoredRelease[]) => {
+    const { formats } = store.settings().quality![store.item(id).kind];
+    return releases.map(({ url: _url, infoHash: _hash, ...r }) => ({ ...r, wanted: formats.includes(r.format ?? UNKNOWN),
+      unavailable: r.reasons.includes(blockedNote) ? blockedNote : app.unavailable(r) }));
+  };
 
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
     const path = url.pathname.slice(REQUEST_API.length - 1);
@@ -192,7 +206,7 @@ export function createWebServer(app: App): Server {
       // The page asks every few seconds and says what it already has, so a long list is only put together again once something changes.
       const version = digest(JSON.stringify([started, store.revision(), locked, problems, app.indexers.problems])).toString("hex");
       if (url.searchParams.get("have") === version) return null;
-      return { version, indexerProblems: app.indexers.problems, sitesVersion: app.connections.sitesVersion, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
+      return { version, indexerProblems: app.indexers.problems, sitesVersion: app.connections.sitesVersion, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), formats: ALL_FORMATS, asks: requests.waiting(), locked, problems };
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
@@ -214,7 +228,7 @@ export function createWebServer(app: App): Server {
       const item = store.item(id);
       return { ...item, upgrade: upgradable(app.cfg, item, store), deleteBooks: app.cfg.layout?.deleteBooks === true, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
     }
-    if (route === "GET /items/<id>/releases") return withoutLinks(app.marked(store.releases(id)));
+    if (route === "GET /items/<id>/releases") return withoutLinks(id, app.results(id));
     if (route === "GET /items/<id>/editions") return app.lookup.editions(store.item(id));
     if (route === "GET /downloads/<id>/files") return app.contents(key);
 
@@ -287,7 +301,7 @@ export function createWebServer(app: App): Server {
         Object.assign(chosen, { siteIds: ids, identities });
       }
       const saved = store.settings();
-      const { preference, retention, minimumAge, autoSearch, ignoreWords, retryTorrent, retryUsenet, stalledHours } = { ...saved, ...data };
+      const { preference, retention, minimumAge, autoSearch, ignoreWords, preferWords, avoidWords, quality, retryTorrent, retryUsenet, stalledHours } = { ...saved, ...data };
       store.saveSettings({
         ...saved, ...chosen,
         preference: preference === "usenet" || preference === "none" ? preference : "torrent",
@@ -296,7 +310,8 @@ export function createWebServer(app: App): Server {
         retryTorrent: retryTorrent === true, retryUsenet: retryUsenet === true,
         stalledHours: whole(stalledHours ?? 0, 0, 87600),
         autoSearch: autoSearch === true,
-        ignoreWords: strings(ignoreWords),
+        ignoreWords: strings(ignoreWords), preferWords: strings(preferWords), avoidWords: strings(avoidWords),
+        quality: { audiobook: qualityFor("audiobook", quality), ebook: qualityFor("ebook", quality) },
       });
       return store.settings();
     }
@@ -305,7 +320,7 @@ export function createWebServer(app: App): Server {
         newPeople: data.newPeople === true, askFirst: data.askFirst === true,
         maxAsks: whole(data.maxAsks, 0, 1000), askDays: whole(data.askDays, 1, 365),
       });
-    if (route === "POST /items/<id>/search") return withoutLinks(await app.search(id));
+    if (route === "POST /items/<id>/search") return withoutLinks(id, await app.search(id));
     if (route === "POST /items/<id>/auto") return { grabbed: await app.searchAndGrab(id) };
     if (route === "POST /items/<id>/narrator") return app.setNarrator(id, optional(data.narrator, 200));
     if (route === "POST /items/<id>/edition") return app.setEdition(id, book(data.book));

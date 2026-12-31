@@ -179,7 +179,7 @@ function media(layout, bin, formats, reload) {
     binHints.hidden = !shown.size;
     upgradeHint.hidden = !Object.values(inputs).some(fields => fields.upgrade.checked);
   }
-  const upgradeHint = line("Needs a recycle bin, where the previous version goes. Upgrades need a clear English match with the same year and, for audiobooks, the same narrators. Automatic search checks weekly, after wanted books.");
+  const upgradeHint = line("Needs a recycle bin, where the previous version goes. Upgrades need a format ticked under Quality and a clear English match with the same year and, for audiobooks, the same narrators. Automatic search checks weekly, after wanted books.");
   const binHints = h("div", {}, line("Create each bin on its library disk, outside libraries and Downloads. If a book's download is hard linked, deleting the book frees no space until the download is gone too."),
     line("Expired books are permanently removed. A changed book or a folder Fablarr cannot verify stays in place."));
   const result = notice("");
