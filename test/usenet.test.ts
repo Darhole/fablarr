@@ -186,3 +186,20 @@ for (const mode of ["shared", "pre-existing"]) test(mode + " job folders require
   await app.assign(hash, item.id, ["Finished/sample.epub"]);
   assert.equal(app.store.item(item.id).status, "have");
 });
+
+for (const mode of ["shared", "pre-existing"]) test("a single " + mode + " file isn't taken for the job's own", async () => {
+  const { app, item, fake, cfg } = await news("NZBGet");
+  const file = cfg.mediaDir + "/Downloads/Ebooks/other.epub";
+  if (mode === "pre-existing") writeFileSync(file, "another book");
+  await app.searchAndGrab(item.id);
+  const job = fake.jobs[0]!;
+  job.path = "/host/media/Downloads/Ebooks/other.epub";
+  job.status = "SUCCESS/ALL";
+  if (mode === "shared") {
+    writeFileSync(file, "another book");
+    fake.jobs.push({ ...job, name: "Other job" });
+  }
+  await app.checkDownloads();
+  assert.equal(app.store.item(item.id).status, "attention");
+  assert.match(app.store.item(item.id).note!, /Match files/);
+});

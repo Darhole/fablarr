@@ -148,3 +148,18 @@ test("clearing one source leaves the other source's choices intact", async () =>
   app.store.saveDirect(d, true);
   assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [1]);
 });
+
+test("a second try looks at Prowlarr's list again", async (t) => {
+  let asked = 0, on = true;
+  const { app } = await setup(() => {
+    asked++;
+    on = false; // switched off in Prowlarr during the first try, which took a while
+    const later = Date.now() + 5000;
+    t.mock.method(Date, "now", () => later);
+    return [];
+  });
+  const sites = await app.prowlarr.sites();
+  app.prowlarr.sites = async () => sites.map((s) => ({ ...s, enabled: on }));
+  await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id));
+  assert.equal(asked, 1);
+});

@@ -143,10 +143,10 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = fa
   const local = path.join(downloads, relative);
   realFolder(cfg.mediaDir, path.dirname(local));
   const root = lstatSync(local);
-  if (!chosen && root.isDirectory()) {
-    if (job.shared) throw new Error("Several jobs share this folder. In Review, choose Match files and select only this book");
+  if (!chosen) {
+    if (job.shared) throw new Error("Several jobs share these files. In Review, choose Match files and select only this book");
     if (!job.submitted || !(Math.floor(root.birthtimeMs) > job.submitted))
-      throw new Error("This folder may predate the job. In Review, choose Match files and select only this book");
+      throw new Error("These files may be older than the job. In Review, choose Match files and select only this book");
   }
   const files: TorrentFile[] = [];
   let count = 0;

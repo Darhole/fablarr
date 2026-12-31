@@ -187,8 +187,7 @@ function settings() {
       line("Audiobooks and ebooks count together. Admins have no limit."), ...people.map(personRow));
   }).catch(e => requests.replaceChildren(h("p", { class: "warn" }, e.message)));
   return [heading("Settings"), h("div", { class: "preferences" },
-    connections(),
-    h("section", {}, h("h2", {}, "Indexers"), line("Fablarr only searches the indexers you select."), h("h3", {}, "Prowlarr"), sites, directIndexers()),
+    h("section", {}, h("h2", {}, "Indexers"), line("Fablarr only searches the indexers you select. Set up Prowlarr and your download clients under Connections, further down."), h("h3", {}, "Prowlarr"), sites, directIndexers()),
     h("section", { class: "editor" }, h("h2", {}, "Release preferences"),
       h("label", {}, "After matching the book and format", preference),
       line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
@@ -208,7 +207,7 @@ function settings() {
       if (askSettings) await api("POST", "/ask-settings", askSettings());
       await refresh(false);
       toast("Settings saved");
-    }, { class: "main" }))];
+    }, { class: "main" }), connections())];
 }
 
 const nav = document.querySelector("nav");
