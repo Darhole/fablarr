@@ -14,7 +14,7 @@ The matching client may be missing, or a Usenet post may fall outside your age l
 
 ## Can I use two download clients at once?
 
-Yes. Choose one torrent client and one Usenet client. Fablarr sends torrents to qBittorrent, Transmission 4, Deluge 2 or rTorrent and NZBs to SABnzbd or NZBGet. Both clients need to see the same completed folders under the same paths. Only qBittorrent has been tried with a real client. Finish active jobs before [switching clients](docs/setup.md#download-client).
+Yes. Choose one torrent client and one Usenet client. Both clients need to see the same completed folders under the same paths. Only qBittorrent has been tried with a real client. Finish active jobs before [switching clients](docs/setup.md#download-client).
 
 ## Why is a setting greyed out?
 
@@ -42,11 +42,11 @@ Stop Fablarr before inspecting it. A folder containing `.fablarr-incomplete` is 
 
 ## Why did deleting a book free no space?
 
-The folder moves to the recycle bin. The original hard-linked download still seeds and takes up space even after the bin entry expires. The storage is released only when the last link goes away. See [deleting and restoring](docs/using.md#delete-and-restore-books).
+The folder moves to the recycle bin. A hard-linked download still uses the space, even after the bin entry expires. It's freed once the download is gone too. See [deleting and restoring](docs/using.md#delete-and-restore-books).
 
 ## Why did Fablarr skip an upgrade?
 
-Books found by a library scan have no saved edition evidence. For imported books, check the original download name, the stopping format and the recycle bin. Fablarr needs an unambiguous book folder, a clear match, an English language label, the same year and the same narrators for audio. It skips ambiguous results and keeps the old version if the finished format differs from the advertised one.
+It only upgrades when it's sure which edition you have and that the new one is the same. Books it found in a scan, instead of importing them itself, have no record of that. Both download names must say English, the same year and, for audiobooks, the same narrators. See [Format upgrades](docs/using.md#format-upgrades).
 
 ## Can I undo a block?
 

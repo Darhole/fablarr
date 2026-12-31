@@ -40,11 +40,11 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't test a direct indexer, search indexers, fetch a torrent or NZB or add a job to a client. This is checked separately in the app, in the Prowlarr code and in each client adapter, and the page can't change it. While locked it still reads the client's list and imports finished books.
 
-**Imports and cleanup.** A marker hides incomplete copies from scans. Fablarr syncs copies before recording the import. File checks use names, size and timestamps across restarts, plus device and inode numbers during a transfer. Cleanup checks the job identity, library copy and other jobs sharing the files. See [client limits](setup.md#seeding-and-cleanup).
+**Imports and cleanup.** A marker hides incomplete copies from scans. Fablarr waits until a copy is safely on the disk before it records the import. It recognizes files by name, size and times, and by file number too while it works on them. Before cleaning up, it checks that the job is its own, that the library has the book and that no other job uses the files. See [client limits](setup.md#seeding-and-cleanup).
 
-**Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). The database commits each change and clears its plan together. Startup reverses unfinished moves before scanning. Expiry records the contents before deleting files so it can verify what remains after an interruption.
+**Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). If it's interrupted, it puts things back the next time it starts. If emptying the bin is interrupted, it checks what's left before carrying on.
 
-**[Failed downloads](using.md#failed-downloads).** The torrent block key is its info hash. A fingerprint of the download link also identifies a saved result when the indexer omits the hash. An unfamiliar link may only reveal the blocked hash when Fablarr reads the torrent, before it sends anything to the client. For Usenet the key comes from indexer number, title and size. A rolling 24-hour download count survives restarts.
+**[Failed downloads](using.md#failed-downloads).** A blocked torrent is known by its info hash, which Fablarr checks again before sending anything to the client. A blocked Usenet post is known by its indexer, title and size.
 
 **Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If finished files are shared by several jobs or may be older than the job, you choose the files in Review.
 
@@ -108,4 +108,4 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 npm test
 ```
 
-They use pretend services and temporary folders, and never go online. `test/setup.ts` and `test/fakes.ts` hold the shared parts. The rest are grouped by topic.
+They use pretend services and temporary folders, and never go online. `test/setup.ts` and `test/fakes.ts` hold the shared parts. The rest are grouped by topic. GitHub runs them on every change to `main`, along with checks for types, leaked secrets and whether the container starts.

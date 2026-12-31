@@ -12,15 +12,17 @@ When Fablarr recognizes a series, **Show missing books** lists the audiobooks an
 
 [Set up a recycle bin](setup.md#recycle-bins-and-format-upgrades) and enable deletion first. Open a library book and press **Delete files**. Check the title, folder, file count and size. Choose **Recycle and return to Wanted** to pause automatic search for this book until you search by hand, or **Recycle and leave the list**. A hard-linked download keeps seeding and using space.
 
-In **Settings > Media Management > Recycle bin**, press **Restore** to return a book to its original folder. An occupied folder or another copy on the list stops the restore. A warning beside a bin entry identifies a problem with that book. Other entries can still expire. To go back to a version from before an upgrade, recycle the replacement first. Check retention before doing this. If Fablarr cannot verify the contents or finds another book, a link or an unexpected subfolder, check the files by hand.
+In **Settings > Media Management > Recycle bin**, press **Restore** to return a book to its original folder. An occupied folder or another copy on the list stops the restore. A warning beside a bin entry identifies a problem with that book. Other entries can still expire. To go back to a version from before an upgrade, recycle the replacement first. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
 
 ## Format upgrades
 
-Enable upgrades separately for each type in **Media Management**. The order in **Stop upgrading at** runs from best to last. For example, choosing MP3 means an MP3 or M4B needs no upgrade. A different bitrate alone never qualifies.
+[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. If you stop at MP3, books in MP3 or M4B are left alone. Only the format counts, not the bitrate.
 
-On an eligible book, **Look for an upgrade** can start a download. Automatic search checks eligible books about once a week, after wanted books. With automatic search off, checks are manual. The release must clearly name a better format, English, the matching year and all known narrators for audio. The original download name must also identify the edition, format, year, English language and narrators. Books found by a scan or imported before Fablarr saved this information stay as they are.
+With automatic search on, Fablarr looks for upgrades about once a week per book, after wanted books. **Look for an upgrade**, on a book, looks right away and can start a download.
 
-The current book stays available throughout. Fablarr checks the new files first, moves the old folder to the recycle bin and puts the new version at the original path. The old download stays in the client. A successful upgrade leaves requests and ready notifications unchanged.
+Fablarr only upgrades when it's sure it's the same edition. The new release has to name a better format, English, the same year and, for audiobooks, the same narrators. So does the download your book came from. Books it found in a scan have no record of that, so they stay as they are.
+
+Your book stays where it is until the new one has been checked. Then the old folder goes to the recycle bin and the new version takes its place. The old download stays in the client. A successful upgrade leaves requests and ready notifications unchanged.
 
 ## Rename existing books
 
@@ -60,9 +62,17 @@ A result without a matching client tells you which client to set up. Usenet post
 
 ## Failed downloads
 
-Under **Settings > Searching**, enable failed torrents, failed or encrypted Usenet jobs, or a separate number of hours without torrent progress. These start off. Only active downloading counts toward the timer. It starts over when Fablarr restarts. If the download disk disappears or several active torrents report errors at once, check the disk before retrying. rTorrent does not supply a reliable failure flag here. You can use the no-progress option or choose **Block and try another** on a job Fablarr sent.
+By default, a failed download waits for you in Review. Under **Settings > Searching** you can have Fablarr block that release and try the next one. Choose any of these:
 
-With automatic search on, Fablarr tries saved clear matches first, then searches if needed. With it off, a block waits for you. **Block and try another** explicitly allows a new search and download. The usual lock, enabled indexers, minimum seeders and Usenet limits still apply. After three downloads for one book in 24 hours, check Review. Failed jobs stay in the client by default. An automatic retry of an upgrade waits for the regular schedule behind Wanted. With Usenet removal enabled, Fablarr can remove an unshared failed SABnzbd history entry. Failed NZBGet jobs stay in history. It keeps failed files, queued jobs and failed torrents. A failed torrent has no verified seeding goal.
+- **Torrents the client reports as errored.** rTorrent doesn't report this reliably, so use the next one there.
+- **Also block torrents with no progress,** after the hours you set. Only time spent downloading counts, and it starts over when Fablarr restarts.
+- **Failed or encrypted Usenet jobs.**
+
+What happens next depends on [automatic search](#settings). When it's on, Fablarr picks the next clear match, from the results it has or a new search. When it's off, it blocks the release and waits for you. **Block and try another**, on a download Fablarr sent, does it right away. It needs the matching option above to be on.
+
+- A book gets three downloads in 24 hours. After that it waits in Review.
+- If several torrents show errors at once, or the download folder is gone, nothing is blocked. Check the disk first.
+- The failed download and its files stay in the client. The one exception is SABnzbd: if you also remove finished Usenet jobs, its failed entry goes from the history, but not the files.
 
 Blocked results remain visible under results that don't match. Use **Settings > Searching > Blocked downloads > Unblock** to allow one again.
 
@@ -70,22 +80,23 @@ Blocked results remain visible under results that don't match. Use **Settings > 
 
 What's downloading, what's been imported or ignored, and a history.
 
-Fablarr follows Usenet jobs it sent itself. If a job fails or needs a password, check the client. Fablarr leaves the book in Review and never retries that job on its own. After resolving the problem, use **Match files** for a completed job.
+Fablarr follows Usenet jobs it sent itself. If one fails or needs a password, check the client. Unless you turned on [trying another release](#failed-downloads), the book waits in Review. If you finish the job yourself, use **Match files**.
 
 ## Settings
 
 Each part has its own **Save** button. What you've typed on one stays while you look at another, but only until you leave Settings.
 
-- **[Media Management](setup.md#media-management):** folders, naming styles, categories or labels, and client paths for each book type.
+- **[Media Management](setup.md#media-management):** folders, naming, categories or labels and client paths for each book type, how finished downloads are imported, and [deleting and upgrades](setup.md#recycle-bins-and-format-upgrades).
 - **[Indexers](setup.md#indexers):** Prowlarr's address, which of its indexers to search, and Torznab or Newznab indexers you add directly. If one fails, check its name here for the problem and any pause.
 - **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
 - **Searching:**
   - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
   - **Release preferences** starts on Prefer torrents. Choose Prefer Usenet or No preference if you like. With no preference, Usenet comes after torrents with at least 10 seeders and before those with fewer. Retention is the oldest post in days and minimum age is the youngest in minutes. Zero disables each limit. An unknown date cannot pass an active limit. Fablarr uses the original Usenet post date when available.
+  - **[Block failed downloads and try the next one](#failed-downloads)**, and the list of blocked releases.
   - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
 - **Requests:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit.
 - **Discord:** posts new, approved, declined and ready requests to a channel. You choose which. Approved and declined are posted when you press the button, and name the person whose request it was. If Discord can't be reached, Fablarr keeps trying for a day. [How to set it up](setup.md#post-requests-to-discord).
-- **General:** the optional Hardcover key and Fablarr's password. [Forgot it?](setup.md#change-or-reset-the-password)
+- **General:** the optional Hardcover key, Fablarr's password and its version. [Forgot it?](setup.md#change-or-reset-the-password)
 
 ## Requests from other people
 
@@ -102,9 +113,9 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 
 Use the download folder you chose for audiobooks or ebooks in **Settings > Media Management**. Then check how your client identifies the book type.
 
-- **qBittorrent** — Assign the matching category.
-- **Transmission** — Apply the matching label.
-- **Deluge** — Set the job’s save path to the exact download folder for that type. Fablarr follows every job there, so keep unrelated downloads elsewhere.
-- **rTorrent** — Use the matching `custom1` label.
+- **qBittorrent:** assign the matching category.
+- **Transmission:** apply the matching label.
+- **Deluge:** set the job’s save path to the exact download folder for that type. Fablarr follows every job there, so keep unrelated downloads elsewhere.
+- **rTorrent:** use the matching `custom1` label.
 
 Fablarr checks the client every 20 seconds, even while searching is locked. If the torrent name clearly matches one wanted book, Fablarr imports it when it finishes. For an unclear match, open **Review > Match files**. If the job never appears, check the [client settings and folder mappings](setup.md#if-somethings-wrong).

@@ -8,22 +8,35 @@ This is a hobby project, so there's no promised response time. Only the latest v
 
 ## Run it safely
 
-- **Keep it off the internet.** Don't forward its port or put it on a public address. The connection isn't encrypted, so your password could be read on the way. From outside your home, use a VPN such as Tailscale or WireGuard.
-- **Use a password you don't use anywhere else.** Anyone with it can use everything in Fablarr, including downloading.
-- **Keep the setup log private.** Anyone with the current unused code and network access can claim the page. Restart before setup if the code was shared. Never share a setup log.
-- **Use trusted service addresses.** Fablarr can reach private services from Docker. Check the address before entering a login. Use HTTPS where available. Use real directories for each download folder and library. Only trusted accounts should be able to change their contents while an import runs.
-- **Protect the client API.** Keep it on a private network. For rTorrent use an authenticated HTTPS proxy and keep the raw SCGI socket private. Anyone with RPC access may be able to run commands. Never paste a login into the address.
-- **Mount only media.** Keep configuration, backups and personal files outside the media tree. Avoid overlapping or duplicate mounts. Check remote paths against the actual folders before saving. Fablarr checks the file size reported by the client, but two different files can have the same name and size. Deluge follows all jobs in the two configured folders, even when searching is locked.
-- **Protect both names of a hard-linked book.** Editing the library file in place also changes the download. A tag editor that embeds artwork or rewrites metadata can break seeding. Give readers and media servers read-only access where possible. Make a separate copy before editing. A hard link offers no backup against corruption.
-- **Keep `secrets`, `data` and `backups` private.** The database stores the page password as a salted hash. It needs readable service credentials to sign in, so these files can hold your direct indexer, Prowlarr, Hardcover and download client sign-ins, the request key, the Discord webhook, and saved links that can include indexer keys.
-- **Treat the request key like a password.** Anyone with it who can reach Fablarr can ask for books as an admin, and see or withdraw anyone's requests. If it gets out, press **Make a new key** in Settings > Requests.
-- **Run it as an ordinary account, not root.** Normally it needs write access to `data` and both libraries, and read access to Downloads. Only grant write access to Downloads if using Usenet Move or deleting imported downloads.
-- **Protect the recycle bins.** Use dedicated writable folders on the library disks. Keep them outside libraries, Downloads and configuration. Back up the library and database independently. Age-based expiry permanently removes recorded files. Zero days keeps them indefinitely. Avoid changing mounts or moving files during a delete, restore or upgrade. A hard-linked download continues seeding and occupying disk space.
-- **Check before enabling upgrades.** Fablarr compares the original download name, catalogue and replacement release and checks file format and size. Incorrect labels can still misidentify a recording. Keep the previous version long enough to check playback.
-- **Treat cleanup as permanent.** Back up first. Keep client paths consistent and give each job its own folder. Avoid other programs that move, delete or replace files during imports, renames or cleanup. Disable automatic deletion in the clients. Their own rules can act before Fablarr checks the library. Never reuse the job tags Fablarr creates. Fablarr records names, sizes and timestamps. A replacement with identical metadata can be indistinguishable after a restart.
-- **Check before you share.** Remove setup codes, keys, passwords, tracker links and names from logs and screenshots.
-- **Trust each indexer before enabling it.** A direct indexer receives your key, book titles and authors. Its Test button asks only for capabilities. Use HTTPS and keep request logs private. Changing the address, API path or protocol requires a new key entry and switches the indexer off.
-- **Keep completed downloads separate.** Give each Usenet job its own folder. Fablarr follows client job IDs and reads finished files within the configured download tree. Keep client history until import. It removes the NZB metadata header before upload. Only the standard NZB 1.1 public declaration is discarded without loading it. Other DTDs and custom entities are refused.
-- **Leave it locked until you need it.** It can't search or download until `TRACKER_ACCESS` is `on`.
+### Your network
 
-[How it works](docs/how-it-works.md) lists what it does to protect your downloads, library and keys.
+- **Keep it off the internet.** Don't forward its port or put it on a public address. The connection isn't encrypted, so your password could be read on the way. From outside your home, use a VPN such as Tailscale or WireGuard.
+- **Leave it locked until you need it.** It can't search or download until `TRACKER_ACCESS` is `on`. Imports, bin expiry and Discord posts carry on while it's locked.
+- **Check an address before you enter a login.** Fablarr sends the login there, and it can reach private services from Docker. Use HTTPS where you can.
+- **Keep your download clients private too.** For rTorrent, use a proxy with a password and never expose the raw SCGI socket. Anyone who can reach it may be able to run commands.
+- **Only add indexers you trust.** A direct indexer receives your key, and the titles and authors you search for.
+
+### Passwords and keys
+
+- **Use a password you don't use anywhere else.** Anyone with it can use everything in Fablarr, including downloading.
+- **Keep the setup code private.** Until you set a password, anyone on your network with the code from the log can claim the page. Restarting makes a new code.
+- **Keep `secrets`, `data` and `backups` private.** They hold your sign-ins for Prowlarr, Hardcover, indexers and download clients, the request key, the Discord webhook, and saved links that can include indexer keys. Fablarr needs to read these, so only the page's password is stored as a hash.
+- **Treat the request key like a password.** Anyone with it who can reach Fablarr can ask for books as an admin, and see or withdraw anyone's requests. If it gets out, press **Make a new key** in Settings > Requests.
+- **Check before you share.** Remove setup codes, keys, passwords, tracker links and names from logs and screenshots.
+
+### Your files
+
+- **Run it as an ordinary account, not root.** It needs to write to `data` and your libraries, and to read your downloads. It only needs to write to Downloads if you turn on Move or deleting downloaded files.
+- **Mount only your media.** Keep settings, backups and personal files out of that folder, and don't mount the same folder twice.
+- **Give each Usenet job its own folder,** and keep it in the client's history until it's imported.
+- **Editing a hard-linked book changes the download too.** They're the same file, so a tag editor can break seeding. Edit a separate copy. A hard link is no protection against damage either, so keep backups.
+
+### Before you turn on deleting, upgrades or cleanup
+
+- **Back up your library and Fablarr's database first.**
+- **Deleting and upgrades go through the recycle bin.** After the number of days you set, books there are deleted for good. Zero keeps them.
+- **Upgrades trust names.** A mislabelled release can still be the wrong recording. Listen before the old version leaves the bin.
+- **Deleting downloaded files is permanent.** Set your clients to stop torrents at their limit, not remove them, and leave the tags and job names Fablarr adds alone.
+- **Don't let other programs move or replace the same files** while Fablarr is working on them. After a restart it recognizes files by name, size and times, so it can't tell two apart if all of those match.
+
+[How it works](docs/how-it-works.md#safety-limits) lists what Fablarr does to protect your downloads, library and keys.
