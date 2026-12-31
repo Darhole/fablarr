@@ -1,6 +1,7 @@
 // Looks up books and series on Hardcover. Only reads its public catalogue.
 import type { Config } from "./config.ts";
 import { publicMessage } from "./errors.ts";
+import { readJson } from "./http.ts";
 import { NOTHING_KNOWN, plainText } from "./lookup.ts";
 import type { Book } from "./types.ts";
 
@@ -53,7 +54,7 @@ export class Hardcover {
       if (res.status === 403) throw new Error("The key needs the read:catalog permission");
       if (res.status === 429) throw new Error("Too many lookups for now");
       if (!res.ok) throw new Error(`It answered with error ${res.status}`);
-      const body: any = await res.json().catch(() => {
+      const body: any = await readJson(res).catch(() => {
         throw new Error("It sent an answer Fablarr can't read");
       });
       if (!body.data) throw new Error("It didn't understand the lookup");

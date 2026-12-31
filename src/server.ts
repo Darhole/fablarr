@@ -72,13 +72,26 @@ export function createWebServer(app: App): Server {
   const knownHost = (name: string) =>
     isIP(name.replace(/^\[|\]$/g, "")) > 0 || name === "localhost" || name.endsWith(".local") || app.cfg.allowedHosts.includes(name);
 
-  function refuse(req: IncomingMessage): [number, string] | null {
+  // Each wrong password is answered a second late, five at a time, so guessing is slow.
+  let wrongGuesses = 0;
+  async function passwordProblem(req: IncomingMessage): Promise<[number, string] | null> {
+    const sent = /^Basic (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    if (!app.cfg.password) return null;
+    if (!sent) return [401, "Password needed"];
+    if (wrongGuesses >= 5) return [429, "Too many wrong passwords. Try again in a moment"];
+    const given = Buffer.from(sent, "base64").toString();
+    if (timingSafeEqual(digest(given.slice(given.indexOf(":") + 1)), digest(app.cfg.password))) return null;
+    wrongGuesses++;
+    await new Promise((r) => setTimeout(r, 1000));
+    wrongGuesses--;
+    return [401, "Password needed"];
+  }
+
+  async function refuse(req: IncomingMessage): Promise<[number, string] | null> {
     const host = (req.headers.host ?? "").toLowerCase();
     if (!knownHost(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
-    if (app.cfg.password) {
-      const given = Buffer.from(/^Basic (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "", "base64").toString();
-      if (!timingSafeEqual(digest(given.slice(given.indexOf(":") + 1)), digest(app.cfg.password))) return [401, "Password needed"];
-    }
+    const wrong = await passwordProblem(req);
+    if (wrong) return wrong;
     if (req.method !== "GET") {
       if (req.headers.origin && new URL(req.headers.origin).host !== host) return [403, "Request from another site"];
       if (!req.headers["content-type"]?.startsWith("application/json")) return [415, "Expected JSON"];
@@ -161,7 +174,7 @@ export function createWebServer(app: App): Server {
   return createServer(async (req, res) => {
     const json = (status: number, value: unknown) => send(res, status, "application/json", JSON.stringify(value ?? null));
     try {
-      const refused = refuse(req);
+      const refused = await refuse(req);
       if (refused) return json(refused[0], { error: refused[1] });
       const url = new URL(req.url ?? "/", "http://app");
       if (url.pathname.startsWith("/api/")) return json(200, await api(req, url));

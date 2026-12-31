@@ -1,5 +1,6 @@
 // Talks to Prowlarr only. Nothing here knows or contacts any particular site.
 import { Locked, type Config } from "./config.ts";
+import { readBody, readJson } from "./http.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
 const CATEGORY_ID: Record<Kind, number> = { audiobook: 3030, ebook: 7020 };
@@ -31,7 +32,7 @@ export class Prowlarr {
     if (res.status === 401) throw new Error("Prowlarr refused the API key");
     if (!res.ok) throw new Error(`Prowlarr answered with error ${res.status}`);
     try {
-      return await res.json();
+      return await readJson(res);
     } catch {
       throw new Error("Prowlarr sent an answer Fablarr can't read");
     }
@@ -65,7 +66,7 @@ export class Prowlarr {
     const found = list
       .filter((r) => r.protocol === "torrent" && siteIds.includes(r.indexerId))
       .map((r) => ({
-        title: String(r.title),
+        title: String(r.title).slice(0, 500),
         site: String(r.indexer),
         siteId: Number(r.indexerId),
         size: Number(r.size) || 0,
@@ -96,6 +97,6 @@ export class Prowlarr {
     if (to?.startsWith("magnet:")) return { magnet: to };
     if (to) throw new Error("Prowlarr is set to redirect for this site. Turn off Redirect for it in Prowlarr");
     if (!res.ok) throw new Error(`Prowlarr couldn't get the torrent (error ${res.status})`);
-    return { file: Buffer.from(await res.arrayBuffer()) };
+    return { file: await readBody(res) };
   }
 }

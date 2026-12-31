@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { get } from "node:http";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
+import { plainText } from "../src/lookup.ts";
 import { finish, testConfig } from "./fakes.ts";
 import { addByHand, book, harbor, serve, serveApp, setup } from "./setup.ts";
 
@@ -74,4 +75,31 @@ test("file names are used exactly as they are", async () => {
   });
   assert.equal(await res.text(), "null");
   assert.equal(app.store.item(item.id).status, "have");
+});
+
+test("guessing the password is slow, and doesn't get easier by asking all at once", async () => {
+  const app = new App(testConfig({ password: "right" }));
+  const url = await serveApp(app);
+  const tryIt = async (password?: string) => (await fetch(url, password ? { headers: { authorization: `Basic ${btoa(`x:${password}`)}` } } : {})).status;
+  const start = performance.now();
+  const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => tryIt(`wrong${i}`)));
+  assert.ok(performance.now() - start >= 950);
+  assert.deepEqual([answers.filter((a) => a === 401).length, answers.filter((a) => a === 429).length], [5, 7]);
+  assert.deepEqual([await tryIt("right"), await tryIt()], [200, 401]);
+});
+
+test("huge answers and awkward descriptions can't freeze the app", async () => {
+  const url = await serve((_req, res) => {
+    const piece = Buffer.alloc(1_000_000, "x");
+    const more = () => { while (!res.destroyed && res.write(piece)); };
+    res.on("drain", more).on("error", () => {});
+    more();
+  });
+  const app = new App(testConfig({ prowlarr: { url, apiKey: "k" } }));
+  await assert.rejects(app.prowlarr.sites());
+  await assert.rejects(app.prowlarr.fetchTorrent(`${url}/1/download`), /too big/);
+  const start = performance.now();
+  plainText("<".repeat(1_000_000));
+  plainText("<p".repeat(500_000));
+  assert.ok(performance.now() - start < 500);
 });

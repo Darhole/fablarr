@@ -3,6 +3,7 @@
 // Apple Books is the backup, for books the others barely know or have no cover or description for.
 import type { Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
+import { readJson } from "./http.ts";
 import { norm, splitTitle } from "./match.ts";
 import type { Book } from "./types.ts";
 
@@ -28,7 +29,7 @@ export class Lookup {
   async #json(url: string): Promise<any> {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (res.ok) return await res.json();
+      if (res.ok) return await readJson(res);
     } catch {
       // Falls through to the same message.
     }
@@ -121,9 +122,9 @@ const genres = (ladders: any[] = []): string[] =>
 
 export function plainText(html: unknown): string | null {
   const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  const text = String(html ?? "")
+  const text = String(html ?? "").slice(0, 50_000)
     .replace(/<\/p>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+    .replace(/<[^<>]*>/g, "")
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
     .replace(/&(\w+);/g, (all, name) => entities[name] ?? all)
     .replace(/\n\s*/g, "\n")

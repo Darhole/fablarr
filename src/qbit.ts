@@ -1,6 +1,7 @@
 // Adds torrents to qBittorrent and reads their progress. It has no way to
 // pause, move, rename or delete a torrent, and drops tracker links on arrival.
 import { Locked, type Config } from "./config.ts";
+import { readJson } from "./http.ts";
 
 export interface Torrent {
   hash: string;
@@ -62,7 +63,7 @@ export class QBit {
     const res = await this.#call(path);
     if (!res.ok) throw new Error(`qBittorrent answered with error ${res.status}`);
     try {
-      return await res.json();
+      return await readJson(res);
     } catch {
       throw new Error("qBittorrent sent an answer Fablarr can't read");
     }
