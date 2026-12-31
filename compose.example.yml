@@ -3,17 +3,18 @@ services:
     build: .
     container_name: fablarr
     restart: unless-stopped
-    user: "501:20" # the account that owns the media folder
+    user: "501:20" # replace with the UID:GID that owns data and media
     ports: ["8787:8787"]
     environment:
-      TRACKER_ACCESS: "off" # "on" allows enabled indexers, direct tests and downloads
+      TRACKER_ACCESS: "off" # "on" allows enabled indexers, direct tests, downloads and configured client cleanup
+    # The lock still allows imports, including Usenet Move, and bin expiry.
     volumes:
       - ./data:/config
       - /path/to/media:/mnt/media
 
 # Configure Torznab, Newznab, SABnzbd and NZBGet in Settings.
 # Mount completed downloads and their library together for hard links.
-# Use Prowlarr’s network if needed. Remove this section for direct indexers only.
+# Use Prowlarr’s network if needed. Remove this section if Prowlarr is outside Docker or unused.
 networks:
   default:
     name: arr_default
