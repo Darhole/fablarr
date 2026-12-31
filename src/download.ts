@@ -7,6 +7,8 @@ export interface Torrent {
   /** Finished, and its files are in their final place. */
   done: boolean;
   problem: string | null;
+  submitted?: number;
+  shared?: boolean;
 }
 export interface TorrentFile {
   name: string;

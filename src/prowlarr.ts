@@ -94,7 +94,8 @@ export class Prowlarr {
         size: Number(r.size) || 0,
         protocol: r.protocol,
         seeders: r.protocol === "torrent" && typeof r.seeders === "number" ? r.seeders : null,
-        published: Date.parse(r.publishDate) || null,
+        password: r.password === true || r.password === 1,
+        published: Date.parse(r.usenetDate) || Date.parse(r.publishDate) || null,
         url: String(r.downloadUrl || r.magnetUrl),
       }));
     const usable = found.filter((r) => this.#throughProwlarr(r.url) && !/https?:\/\/|magnet:\?/i.test(r.title));

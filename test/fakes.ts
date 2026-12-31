@@ -143,7 +143,7 @@ export const nzb = '<nzb><file subject="sample"><groups><group>example</group></
 
 export function fakeUsenet(client: string) {
   const sab = client === "SABnzbd";
-  const jobs: { status: string; path: string; body: string; category: string }[] = [];
+  const jobs: { name: string; labels: string[]; status: string; path: string; body: string; category: string }[] = [];
   const calls: string[] = [];
   const handler: import("node:http").RequestListener = async (req, res) => {
     const url = new URL(req.url!, "http://local");
@@ -151,19 +151,23 @@ export function fakeUsenet(client: string) {
     const rpc = sab ? null : JSON.parse(body);
     const method = sab ? url.searchParams.get("mode") : rpc.method;
     calls.push(method);
+    if (sab && url.searchParams.has("limit") !== ["queue", "history"].includes(method)) return void res.writeHead(400).end();
+    if (!sab && ((method === "listgroups" && rpc.params[0] !== 0) || (method === "history" && rpc.params[0] !== false)))
+      return void res.writeHead(400).end();
     const reply = (result: unknown) => res.end(JSON.stringify(sab ? result : { result }));
     if (sab ? url.searchParams.get("apikey") !== "client-key" : req.headers.authorization !== "Basic " + btoa("user:pass"))
       return void res.writeHead(401).end();
     if (method === "version") return void reply(sab ? { version: "4" } : "24");
     if (method === (sab ? "addfile" : "append")) {
       const category = sab ? /name="cat"\r\n\r\n(.*)\r\n/.exec(body)?.[1] : rpc.params[2];
-      jobs.push({ status: "", path: "", body: sab ? body : Buffer.from(rpc.params[1], "base64").toString(), category });
+      const name = sab ? /name="nzbname"\r\n\r\n(.*)\r\n/.exec(body)?.[1] : rpc.params[0].slice(0, -4);
+      jobs.push({ name, labels: [], status: "", path: "", body: sab ? body : Buffer.from(rpc.params[1], "base64").toString(), category });
       return void reply(sab ? { status: true, nzo_ids: ["job-" + jobs.length] } : jobs.length);
     }
     const history = method === "history";
     const slots = jobs.flatMap((j, i) => history !== !!j.status ? [] : [sab ?
-      { nzo_id: "job-" + (i + 1), status: j.status || "Downloading", percentage: "50", storage: j.path } :
-      { NZBID: i + 1, Status: j.status || "DOWNLOADING", FileSizeMB: 2, RemainingSizeMB: 1, DestDir: j.path }]);
+      { labels: j.labels, ...(history ? { name: j.name } : { filename: j.name }), nzo_id: "job-" + (i + 1), status: j.status || "Downloading", percentage: "50", storage: j.path } :
+      { NZBName: j.name, NZBID: i + 1, Status: j.status || "DOWNLOADING", FileSizeMB: 2, RemainingSizeMB: 1, DestDir: j.path }]);
     reply(sab ? { [method]: { slots } } : slots);
   };
   return { handler, jobs, calls };

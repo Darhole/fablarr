@@ -235,5 +235,5 @@ export function rank<T extends Release & Judgement>(releases: T[], preference = 
 
 /** The releases that can be downloaded without asking, best first. */
 export function clearMatches<T extends Release & Judgement>(releases: T[], preference = "torrent"): T[] {
-  return rank(releases, preference).filter((r) => r.verdict === "match" && (r.protocol === "usenet" || r.seeders !== null && r.seeders >= (r.minimum ?? 1)));
+  return rank(releases, preference).filter((r) => r.verdict === "match" && !r.password && (r.protocol === "usenet" || r.seeders !== null && r.seeders >= (r.minimum ?? 1)));
 }

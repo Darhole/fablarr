@@ -157,14 +157,17 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
       } else fields[name] = text.trim();
     }
     if (name !== "item") return;
-    const { title, enclosure, link, magneturl, length, size, pubDate, seeders } = fields;
+    const { title, enclosure, link, magneturl, length, size, pubDate, seeders, usenetdate, password } = fields;
     fields = Object.create(null);
     const url = [enclosure, link, magneturl].find((s) => s && safeLink(s, d));
     if (!url) { refused = true; return; }
     if (!title || results.length >= 100 || /https?:\/\/|magnet:\?/i.test(title)) return;
+    const posted = d.protocol === "usenet" && usenetdate
+      ? /^\d{10}$/.test(usenetdate) ? Number(usenetdate) * 1000 : Date.parse(usenetdate) : null;
     results.push({ title: title.slice(0, 500).replaceAll(d.key, "…"), site: d.name, siteId: d.id, protocol: d.protocol,
       priority: d.priority, minimum: d.minimum, url, size: Number(size || length) || 0,
-      published: Date.parse(pubDate ?? "") || null, seeders: d.protocol === "torrent" && /^\d+$/.test(seeders ?? "") ? Number(seeders) : null });
+      password: password === "1" || password === "true",
+      published: posted || Date.parse(pubDate ?? "") || null, seeders: d.protocol === "torrent" && /^\d+$/.test(seeders ?? "") ? Number(seeders) : null });
   });
   if (root !== (caps ? "caps" : "rss")) throw new Error(caps ? "Expected indexer capabilities" : "Expected RSS results");
   if (refused && !results.length) throw new Error("No download links go through this indexer");

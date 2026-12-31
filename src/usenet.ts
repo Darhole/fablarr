@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { Locked, type Config } from "./config.ts";
@@ -16,9 +16,18 @@ export interface Usenet {
   password: string;
 }
 
-export function checkNzb(file: Buffer) {
+export function checkNzb(file: Buffer, key = "") {
+  // Discard only the standard public identifier. No DTD is read or passed to the client.
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(file).replace(
+    /^(\s*(?:<\?xml [^?]*\?>\s*)?)<!DOCTYPE nzb PUBLIC "-\/\/newzBin\/\/DTD NZB 1\.1\/\/EN"\s+"http:\/\/www\.newzbin\.com\/DTD\/nzb\/nzb-1\.1\.dtd">/, "$1");
+  let start = 0, end = 0;
   let segments = 0;
-  const root = xml(file, ({ name, attrs, text }, parent) => {
+  const root = xml(Buffer.from(text), ({ name, attrs, text, start: offset }, parent, after) => {
+    if (name === "head") {
+      if (end || parent?.name !== "nzb") throw new Error("Invalid NZB header");
+      start = offset;
+      end = after;
+    }
     if (name === "meta" && attrs.type?.toLowerCase() === "password" && text.trim())
       throw new Error("Password-protected NZB. Check the release");
     if (name === "file" && parent?.name !== "nzb") throw new Error("Invalid NZB file");
@@ -30,20 +39,24 @@ export function checkNzb(file: Buffer) {
     }
   });
   if (root !== "nzb" || !segments) throw new Error("Expected an NZB with file segments");
+  const clean = text.slice(0, start) + text.slice(end);
+  if (key && clean.includes(key)) throw new Error("The NZB contains the indexer key");
+  return Buffer.from(clean);
 }
 
 /** Only job IDs returned by add are followed. Keep IDs separate across clients and servers. */
 export function usenet(cfg: Config) {
   const { client, url, apiKey, username, password } = cfg.usenet!;
   const sab = client === "SABnzbd";
-  const hash = (id: string | number) => "u" + createHash("sha256").update(JSON.stringify([client, url, String(id)])).digest("hex");
+  const hash = (id: string | number, tag: string) => "u" + createHash("sha256").update(JSON.stringify([client, url, String(id), tag])).digest("hex");
 
   async function call(mode: string, params: unknown[] = [], form?: FormData, check?: () => void) {
     const endpoint = new URL(url + (sab ? "/api" : "/jsonrpc"));
     const headers: Record<string, string> = {};
     let body: FormData | string | undefined;
     if (sab) {
-      endpoint.search = new URLSearchParams({ mode, apikey: apiKey, output: "json", limit: "1000" }).toString();
+      endpoint.search = new URLSearchParams({ mode, apikey: apiKey, output: "json" }).toString();
+      if (mode === "queue" || mode === "history") endpoint.searchParams.set("limit", "1000");
       body = form;
     } else {
       headers.Authorization = "Basic " + Buffer.from(username + ":" + password).toString("base64");
@@ -63,49 +76,63 @@ export function usenet(cfg: Config) {
     async test() {
       const answer = await call("version");
       if (typeof (sab ? answer.version : answer) !== "string") throw new Error("Expected a Usenet client version");
-      await call(sab ? "queue" : "listgroups");
+      await call(sab ? "queue" : "listgroups", [0]);
     },
-    async add(file: Buffer, category: string, title: string, check: () => void) {
+    async add(file: Buffer, category: string, title: string, check: () => void, key = "") {
       if (cfg.locked) throw new Locked();
-      checkNzb(file);
-      const filename = title.replace(/[^\p{L}\p{N} -]/gu, " ").trim().slice(0, 70) + ".nzb";
+      file = checkNzb(file, key);
+      // IDs can repeat after a client reset. The name survives in both queue and history.
+      const tag = "fab" + Date.now() + randomBytes(12).toString("hex");
+      const filename = tag + " " + title.replace(/[^\p{L}\p{N} -]/gu, " ").trim().slice(0, 70) + ".nzb";
       if (sab) {
         const form = new FormData();
         form.set("name", new Blob([new Uint8Array(file)]), filename);
         form.set("cat", category);
+        form.set("nzbname", filename.slice(0, -4));
         const answer = await call("addfile", [], form, check);
         const id = answer.nzo_ids?.[0];
         if (typeof id !== "string" || !id) throw new Error("SABnzbd didn't return a job ID");
-        return hash(id);
+        return hash(id, tag);
       }
       const id = await call("append", [filename, file.toString("base64"), category, 0, false, false, "", 0, "SCORE", []], undefined, check);
       if (!Number.isSafeInteger(id) || id <= 0) throw new Error("NZBGet didn't return a job ID");
-      return hash(id);
+      return hash(id, tag);
     },
     async jobs() {
-      const queue = await call(sab ? "queue" : "listgroups");
-      const history = await call("history");
+      const queue = await call(sab ? "queue" : "listgroups", [0]);
+      const history = await call("history", [false]);
       const jobs = new Map<string, Torrent>();
+      const paths = new Map<string, number>();
       function record(row: any, finished: boolean) {
-        const id = hash(sab ? row.nzo_id : row.NZBID);
+        const savePath = sab ? row.storage : row.FinalDir || row.DestDir;
+        if (savePath) {
+          const folder = path.resolve(savePath).toLowerCase();
+          paths.set(folder, (paths.get(folder) ?? 0) + 1);
+        }
+        const name = sab ? finished ? row.name : row.filename : row.NZBName;
+        const tag = /^fab(\d{13})[a-f0-9]{24}/.exec(name);
+        if (!tag) return;
+        const id = hash(sab ? row.nzo_id : row.NZBID, tag[0]);
         const status = String(sab ? row.status : row.Status);
         const done = finished && (sab ? status === "Completed" : status.startsWith("SUCCESS/"));
-        const failed = /fail|password|encrypted|deleted|aborted|error/i.test(status) || (!sab && finished && !done)
-          || (sab && (row.encrypted === true || /^ENCRYPTED \//i.test(row.filename ?? "")));
+        const encrypted = sab ? row.labels?.includes("ENCRYPTED") : status === "WARNING/PASSWORD";
+        const failed = sab ? status === "Failed" : finished && !done;
         const progress = sab ? Number(row.percentage) / 100 : 1 - row.RemainingSizeMB / row.FileSizeMB;
-        jobs.set(id, { hash: id, hashV1: id, name: "", savePath: sab ? row.storage : row.FinalDir || row.DestDir,
-          progress: done ? 1 : Math.max(0, Math.min(0.99, progress || 0)), done: done && !failed,
-          problem: failed ? "Usenet job failed or needs a password. Check the client" : null });
+        jobs.set(id, { hash: id, hashV1: id, name, savePath, submitted: Number(tag[1]),
+          progress: done ? 1 : Math.max(0, Math.min(0.99, progress || 0)), done: done && !encrypted,
+          problem: encrypted ? "Encrypted job. Check the password in the Usenet client" : failed ? "Usenet job failed. Check the client history" : null });
       }
       for (const row of sab ? queue.queue.slots : queue) record(row, false);
       for (const row of sab ? history.history.slots : history) record(row, true);
+      for (const job of jobs.values()) if (job.savePath)
+        job.shared = paths.get(path.resolve(job.savePath).toLowerCase())! > 1;
       return jobs;
     },
   };
 }
 
 /** History gives the finished job's own folder (sometimes a single file), not a file list. */
-export function finishedFiles(cfg: Config, kind: Kind, job: Torrent): TorrentFile[] {
+export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = false): TorrentFile[] {
   if (!job.done) throw new Error("Wait for the Usenet client to finish");
   const { downloads, remote } = folders(cfg, kind);
   const dir = job.savePath;
@@ -115,6 +142,12 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent): TorrentFil
   if (!relative) throw new Error("Each Usenet job needs its own folder");
   const local = path.join(downloads, relative);
   realFolder(cfg.mediaDir, path.dirname(local));
+  const root = lstatSync(local);
+  if (!chosen && root.isDirectory()) {
+    if (job.shared) throw new Error("Several jobs share this folder. In Review, choose Match files and select only this book");
+    if (!job.submitted || !(root.birthtimeMs > job.submitted))
+      throw new Error("This folder may predate the job. In Review, choose Match files and select only this book");
+  }
   const files: TorrentFile[] = [];
   let count = 0;
   function visit(file: string, depth: number) {

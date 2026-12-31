@@ -351,6 +351,7 @@ export class App {
 
   unavailable(r: Omit<Release, "url">) {
     if (r.protocol === "usenet") {
+      if (r.password) return "Password-protected Usenet release";
       if (!this.cfg.usenet) return "Set up a Usenet client in Settings";
       const { retention, minimumAge } = this.store.settings();
       if (!r.published && (retention || minimumAge)) return "Unknown age. Check your Usenet limits";
@@ -409,8 +410,7 @@ export class App {
       if (release.protocol === "usenet") {
         if (!("file" in data)) throw new Error("Expected an NZB file");
         const key = direct?.key ?? this.cfg.prowlarr.apiKey;
-        if (key && data.file.includes(key)) throw new Error("The NZB contains the indexer key");
-        hash = await usenet(this.cfg).add(data.file, category, release.title, recheck);
+        hash = await usenet(this.cfg).add(data.file, category, release.title, recheck, key);
       } else {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
         const there = await this.#job(item.kind, hash);
@@ -499,8 +499,8 @@ export class App {
     return (await this.downloader.list(folders(this.cfg, kind).category)).find((t) => t.hashV1 === hash);
   }
 
-  async #files(kind: Kind, t: Torrent) {
-    return t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t) : this.downloader.files(t.hash);
+  async #files(kind: Kind, t: Torrent, chosen = false) {
+    return t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : this.downloader.files(t.hash);
   }
 
   async #checkUsenet() {
@@ -512,7 +512,7 @@ export class App {
       const current = this.store.download(d.hash);
       if (current?.status !== "downloading" || current.itemId !== d.itemId) continue;
       const job = jobs.get(d.hash);
-      if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? GONE);
+      if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? "Job missing or renamed. Restore its original name and history in the Usenet client, then choose Match files in Review");
       else await this.#follow(d.kind, job);
     }
   }
@@ -599,7 +599,7 @@ export class App {
       return d?.status === "downloading" && d.itemId && d.itemId === owner ? { ...d, itemId: d.itemId } : null;
     };
     try {
-      const all = await this.#files(initial.kind, t);
+      const all = await this.#files(initial.kind, t, !!picked?.files);
       const savePath = hash.startsWith("u") ? folders(this.cfg, initial.kind).remote : t.savePath;
       const d = current();
       if (!d) return null;
@@ -649,7 +649,7 @@ export class App {
     const d = this.store.download(hash);
     const t = d && (await this.#job(d.kind, hash));
     if (!t) throw new Error("That download isn't in the download client");
-    return { groups: groupFiles(d.kind, await this.#files(d.kind, t)) };
+    return { groups: groupFiles(d.kind, await this.#files(d.kind, t, true)) };
   }
 
   /** A person says which book a download is, and which of its files if it holds several. */
@@ -662,7 +662,7 @@ export class App {
       if (hash.startsWith("u") && (!t || t.problem)) throw new Error("Check this job in the Usenet client");
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
-        const all = await this.#files(d.kind, t);
+        const all = await this.#files(d.kind, t, !!files);
         planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true);
       }
       // Everything is checked before anything changes.

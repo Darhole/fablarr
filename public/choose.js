@@ -225,7 +225,7 @@ export function assign(download) {
       const names = ticked();
       if (!names.length) return;
       // Leaving everything ticked is the same as handing over the whole download, which may still be arriving.
-      const whole = group.value === "all" && names.length === ticks.length;
+      const whole = !download.hash.startsWith("u") && group.value === "all" && names.length === ticks.length;
       await submit(panel, problem, `${path}/assign`, whole ? { itemId } : { itemId, files: names }, "Book assigned.");
     }, { class: "main" });
 

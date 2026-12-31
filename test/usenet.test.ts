@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
-import { indexer, type Direct } from "../src/indexers.ts";
+import { parseResults, indexer, type Direct } from "../src/indexers.ts";
 import { rank } from "../src/match.ts";
 import { checkNzb, finishedFiles, usenet } from "../src/usenet.ts";
 import { fakeIndexer, fakeUsenet, newsProwlarr, nzb, testConfig } from "./fakes.ts";
@@ -49,6 +49,25 @@ for (const client of ["SABnzbd", "NZBGet"]) {
     assert.equal((await signedIn(url + "/api/downloads/" + download.hash + "/files")).status, 200);
     await assert.rejects(usenet(again.cfg).add(Buffer.from(nzb), "Books", "title", () => {}), /locked/);
     assert.equal(fake.jobs.length, 1);
+  });
+
+  test(client + " accepts direct Newznab, strips metadata and rejects reused IDs", async () => {
+    const { app, item, fake } = await news(client);
+    app.store.saveSettings({ ...app.store.settings(), siteIds: [] });
+    const feed = fakeIndexer("Low Tide Mira West EPUB");
+    const url = await serve((req, res) => {
+      if (req.url?.startsWith("/file")) res.end(nzb.replace("<file", '<head><meta type="title">private-key</meta></head><file'));
+      else feed.handler(req, res);
+    });
+    const d = indexer({ name: "News", protocol: "usenet", url, key: "private-key" } as Direct);
+    app.store.saveDirect({ ...d, enabled: true });
+    assert.ok(await app.searchAndGrab(item.id));
+    const job = fake.jobs[0]!;
+    assert.ok(job.body.includes(nzb));
+    assert.doesNotMatch(job.body, /private-key|<head/);
+    job.name = "Unrelated job";
+    await app.checkDownloads();
+    assert.match(app.store.item(item.id).note!, /history.*Match files/);
   });
 
   test(client + " failures need attention and cannot trigger another grab", async () => {
@@ -101,7 +120,7 @@ test("rejects invalid or protected NZBs and unsafe completed paths", () => {
     assert.throws(() => finishedFiles(cfg, "ebook", { savePath, done: true } as any));
 });
 
-test("direct Newznab can deliver an NZB, and disabling before the client call cancels it", async () => {
+test("disabling Newznab during the NZB fetch cancels the client call", async () => {
   const { app, item, fake } = await news("SABnzbd");
   app.store.saveSettings({ ...app.store.settings(), siteIds: [] });
   const feed = fakeIndexer("Low Tide Mira West EPUB");
@@ -118,4 +137,52 @@ test("direct Newznab can deliver an NZB, and disabling before the client call ca
   await assert.rejects(app.grab(r!.id), /switched off/);
   assert.equal(fake.jobs.length, 0);
   assert.equal(app.store.item(item.id).status, "wanted");
+});
+
+test("only the standard external NZB declaration is discarded and the remaining key is refused", () => {
+  const declaration = '<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">';
+  assert.equal(checkNzb(Buffer.from(declaration + nzb)).toString(), nzb);
+  for (const unsafe of [declaration.replace("http:", "file:"), declaration.replace(">", " [ ]>")])
+    assert.throws(() => checkNzb(Buffer.from(unsafe + nzb)));
+  assert.throws(() => checkNzb(Buffer.from(nzb), "example@invalid"), /key/);
+});
+
+test("Newznab password and original post date take precedence", async () => {
+  const { app } = await news("SABnzbd");
+  const d = indexer({ name: "News", protocol: "usenet", url: "https://example.invalid", key: "secret" } as Direct);
+  const [r] = parseResults(d, Buffer.from(`<rss><item><title>Low Tide</title><link>${d.url}/file</link>
+    <pubDate>2025-01-01</pubDate><newznab:attr name="usenetdate" value="2020-03-01"/>
+    <newznab:attr name="password" value="1"/></item></rss>`));
+  assert.equal(r!.published, Date.UTC(2020, 2, 1));
+  assert.match(app.unavailable(r!)!, /Password/);
+});
+
+test("SABnzbd ENCRYPTED label stops a queue job without retrying", async () => {
+  const { app, item, fake } = await news("SABnzbd");
+  await app.searchAndGrab(item.id);
+  fake.jobs[0]!.labels.push("ENCRYPTED");
+  await app.checkDownloads();
+  assert.match(app.store.item(item.id).note!, /Encrypted/);
+  assert.equal(app.store.item(item.id).status, "attention");
+});
+
+for (const mode of ["shared", "pre-existing"]) test(mode + " job folders require explicit file selection", async () => {
+  const { app, item, fake, cfg } = await news("SABnzbd");
+  const folder = cfg.mediaDir + "/Downloads/Ebooks/Finished";
+  if (mode === "pre-existing") mkdirSync(folder);
+  await app.searchAndGrab(item.id);
+  const job = fake.jobs[0]!;
+  job.path = "/host/media/Downloads/Ebooks/Finished";
+  job.status = "Completed";
+  if (mode === "shared") {
+    mkdirSync(folder);
+    fake.jobs.push({ ...job, name: "Other job" });
+  }
+  writeFileSync(folder + "/sample.epub", "book");
+  await app.checkDownloads();
+  assert.match(app.store.item(item.id).note!, /Match files/);
+  const hash = app.store.downloads()[0]!.hash;
+  await assert.rejects(app.assign(hash, item.id), /Match files/);
+  await app.assign(hash, item.id, ["Finished/sample.epub"]);
+  assert.equal(app.store.item(item.id).status, "have");
 });

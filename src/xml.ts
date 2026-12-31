@@ -6,13 +6,14 @@ function decode(value: string) {
 }
 
 interface Element {
+  start: number;
   name: string;
   attrs: Record<string, string>;
   text: string;
 }
 
 /** Visits elements as they close. Keeps only the current branch in memory. */
-export function xml(data: Buffer, visit: (element: Element, parent?: Element) => void) {
+export function xml(data: Buffer, visit: (element: Element, parent: Element | undefined, end: number) => void) {
   const bad = new Error("Expected valid XML without a DTD");
   const input = new TextDecoder("utf-8", { fatal: true }).decode(data);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(input)) throw bad;
@@ -25,7 +26,7 @@ export function xml(data: Buffer, visit: (element: Element, parent?: Element) =>
   function finish(name: string) {
     const node = stack.pop();
     if (!node || node.name !== name) throw bad;
-    visit(node, stack.at(-1));
+    visit(node, stack.at(-1), i);
   }
   while (i < input.length) {
     const current = stack.at(-1);
@@ -51,10 +52,11 @@ export function xml(data: Buffer, visit: (element: Element, parent?: Element) =>
     close.lastIndex = tag.lastIndex = i;
     const closing = close.exec(input);
     if (closing) {
-      finish(closing[1]!);
       i = close.lastIndex;
+      finish(closing[1]!);
       continue;
     }
+    const start = i;
     const name = tag.exec(input)?.[1];
     if (!name || (!current && root) || stack.length >= 40 || ++count > 200_000) throw bad;
     root ||= name;
@@ -72,7 +74,7 @@ export function xml(data: Buffer, visit: (element: Element, parent?: Element) =>
     const ending = end.exec(input);
     if (!ending) throw bad;
     i = end.lastIndex;
-    stack.push({ name, attrs, text: "" });
+    stack.push({ start, name, attrs, text: "" });
     if (ending[1]) finish(name);
   }
   if (!root || stack.length) throw bad;
