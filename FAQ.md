@@ -40,6 +40,18 @@ Cleanup starts off. Forever always keeps the torrent. With a goal, the client mu
 
 Stop Fablarr before inspecting it. A folder containing `.fablarr-incomplete` is skipped by scans. Check that the full download is safe, then move the unfinished folder out of the library and choose **Match files** in Review. Keep the marker with the unfinished copy.
 
+## Why did deleting a book free no space?
+
+The folder moves to the recycle bin. The original hard-linked download still seeds and takes up space even after the bin entry expires. The storage is released only when the last link goes away. See [deleting and restoring](docs/using.md#delete-and-restore-books).
+
+## Why did Fablarr skip an upgrade?
+
+Check the stopping format and the recycle bin. Fablarr needs an unambiguous book folder, a clear match, an English language label, the same year and the same narrators for audio. It skips ambiguous results and keeps the old version if the finished format differs from the advertised one.
+
+## Can I undo a block?
+
+Yes. Open **Settings > Searching > Blocked downloads** and press **Unblock**. This makes the release eligible again. The 24-hour limit still applies and nothing downloads just because you unblocked it.
+
 ## Why can I see books while downloads are locked?
 
 The lock stops new indexer searches and downloads. Catalogue lookups, library scans and imports of completed jobs still work. Automatic search starts off. [Unlocking](docs/setup.md#unlock-it) still leaves you in control of which indexers Fablarr can search.

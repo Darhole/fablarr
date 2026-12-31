@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Optional library and download tools
+
+- All new actions start off. **Media Management** adds a recycle bin per book type, a separate switch for deleting book files and optional format upgrades. A bin keeps books for 30 days by default. Set zero to keep them forever.
+- **Searching** can block failed torrents or Usenet jobs and optionally detect torrents without progress. Automatic retries require automatic search and stop at three downloads per book in 24 hours.
+- Back up the database and library before switching these on. The new client behavior has only been tested with simulated services.
+
 ### Settings
 
 - Settings is split into tabs: Media Management, Indexers, Download Clients, Searching, Requests, Discord and General. Saving one part leaves unsaved edits in the others alone.
@@ -14,7 +20,7 @@
 
 - Existing Prowlarr selections and torrent jobs continue without setup. Add direct Torznab or Newznab connections in [Indexers](docs/setup.md#indexers). New addresses start off. Test works while an indexer is off once Fablarr is unlocked.
 - Searches run in parallel, merge duplicate results by priority and pause failing indexers. They leave edition labels out, try known alternate titles and reject older uploads that predate the chosen edition, even when the release names it.
-- Prowlarr can supply Usenet results too. Choose SABnzbd or NZBGet alongside a torrent client. Set a protocol preference, retention and minimum age. Failed or protected jobs need attention. These integrations have only been tested with simulated services.
+- Prowlarr can supply Usenet results too. Choose SABnzbd or NZBGet alongside a torrent client. Set a protocol preference, retention and minimum age. Failed or protected jobs need attention unless you enable retries. These integrations have only been tested with simulated services.
 
 ### Installation and upgrades
 

@@ -8,6 +8,20 @@ When Fablarr recognizes a series, **Show missing books** lists the audiobooks an
 
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
+## Delete and restore books
+
+[Set up a recycle bin](setup.md#recycle-bins-and-format-upgrades) and enable deletion first. Open a library book and press **Delete files**. Check the title, folder, file count and size. Choose **Recycle and return to Wanted** to pause automatic search for this book until you search by hand, or **Recycle and leave the list**. A hard-linked download keeps seeding and using space.
+
+In **Settings > Media Management > Recycle bin**, press **Restore** to return a book to its original folder. An occupied folder or another copy on the list stops the restore. To go back to a version from before an upgrade, recycle the replacement first. Check retention before doing this. If Fablarr cannot verify the contents or finds another book, a link or an unexpected subfolder, check the files by hand.
+
+## Format upgrades
+
+Enable upgrades separately for each type in **Media Management**. The order in **Stop upgrading at** runs from best to last. For example, choosing MP3 means an MP3 or M4B needs no upgrade. A different bitrate alone never qualifies.
+
+On an eligible book, **Look for an upgrade** can start a download. Automatic search checks eligible books about once a week, after wanted books. With automatic search off, checks are manual. The release must clearly name a better format, English, the matching year and all known narrators for audio. Fablarr skips books without enough details.
+
+The current book stays available throughout. Fablarr checks the new files first, moves the old folder to the recycle bin and puts the new version at the original path. The old download stays in the client. A successful upgrade leaves requests and ready notifications unchanged.
+
 ## Rename existing books
 
 Save your patterns in **Settings > Media Management**. Press **Rename existing books**, find books by title or author and tick up to 100. **Preview** shows each old and new folder and any changed filenames. Check the list, then press **Rename**. A book with a conflict stays where it is. Other books can go ahead.
@@ -43,6 +57,14 @@ A result without a matching client tells you which client to set up. Usenet post
 - **Check books:** something else needs a look, such as a library folder that's gone.
 
 **Ignore** stops Fablarr following a download. It stays in the client with its seeding rules, and Fablarr won't pick it by itself again. Ignored downloads are listed in Activity if you change your mind.
+
+## Failed downloads
+
+Under **Settings > Searching**, enable failed torrents, failed or encrypted Usenet jobs, or a separate number of hours without torrent progress. These start off. Slow transfers alone don't count as errors. rTorrent does not supply a reliable failure flag here. You can use the no-progress option or choose **Block and try another** on a job Fablarr sent.
+
+With automatic search on, Fablarr tries saved clear matches first, then searches if needed. With it off, a block waits for you. **Block and try another** explicitly allows a new search and download. The usual lock, enabled indexers, minimum seeders and Usenet limits still apply. After three downloads for one book in 24 hours, check Review. Failed jobs stay in the client by default. With Usenet removal enabled, Fablarr can remove an unshared failed history entry. It keeps failed files, queued jobs and failed torrents. A failed torrent has no verified seeding goal.
+
+Blocked results remain visible under results that don't match. Use **Settings > Searching > Blocked downloads > Unblock** to allow one again.
 
 ## Activity
 

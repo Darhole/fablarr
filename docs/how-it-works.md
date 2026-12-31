@@ -46,6 +46,10 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Cleanup.** Only new jobs sent by Fablarr have ownership records. For eligible torrents a random tag or label must still match. Usenet uses the client, address, job ID and random name prefix. Fablarr requires a complete automatic import and checks the files again. It checks other jobs, including torrents outside the book categories. The client removal call keeps data. If you chose file deletion, Fablarr checks again before removing individual originals. It never deletes whole download folders.
 
+**Recycling.** Before a move, Fablarr records the original and destination paths and a fingerprint of the folder and files. A delete or restore is a folder rename. An upgrade first builds a checked copy or hard link in a hidden sibling folder, then uses two renames. The database commits the new state and clears the recovery plan together. After an interruption Fablarr reverses uncommitted moves before scanning. If paths or files changed, restore the original mounts and files before restarting. Check any hidden staging folders by hand. Expiry checks the saved entry and each file before removing it. It never clears an entire directory tree blindly.
+
+**Retries.** The torrent block key is its info hash. A fingerprint of the download link also identifies a saved result when the indexer omits the hash. An unfamiliar link may only reveal the blocked hash when Fablarr reads the torrent, before it sends anything to the client. For Usenet the key comes from indexer number, title and size. A rolling 24-hour download count survives restarts.
+
 **Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If finished files are shared by several jobs or may be older than the job, you choose the files in Review.
 
 **What it keeps.** Covers aren't stored; your browser loads them from the book catalogues. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Direct XML replies are limited to 4 MB. Prowlarr results, client lists, NZBs and torrent files are refused past 20 MB, and Node, which runs it, may keep 512 MB in its main memory area. In all it can use somewhat more.
@@ -82,6 +86,8 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/match.ts` | Judges releases and puts them in order |
 | `src/importer.ts` | Chooses the book files and scans the library |
 | `src/transfer.ts`, `src/naming.ts`, `src/rename.ts` | Imports, naming patterns and library renames |
+| `src/recycle.ts`, `src/upgrades.ts` | Recycle bin, restore, expiry, upgrade checks and move recovery |
+| `src/failures.ts` | Identifying blocked releases |
 | `src/seeding.ts`, `src/cleanup.ts` | Seeding limits and checks before removing finished downloads |
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |
 | `src/indexers.ts`, `src/xml.ts`, `src/usenet.ts` | Direct connections, XML limits and Usenet clients |

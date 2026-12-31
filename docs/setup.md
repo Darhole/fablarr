@@ -110,7 +110,7 @@ In **Settings > Download Clients**, set seeding for new torrents. **Forever** is
 | Transmission 4 | Unlimited, client rules or ratio. Older installs keep previous client limits until you save here. | After stopping with the ratio met or the client reporting its goal finished |
 | Deluge 2 | Unlimited, client rules or ratio | Leave in client. Fablarr cannot confirm a unique job tag. |
 | rTorrent | Set all limits, including unlimited, in rTorrent | Leave in client. Fablarr cannot confirm why seeding stopped. |
-| SABnzbd and NZBGet | No seeding | Completed history entries only |
+| SABnzbd and NZBGet | No seeding | Completed history entries and, when blocking failures, failed history entries. Failed files stay. |
 
 Removal is off separately for torrents and Usenet. Turning it on keeps downloaded files unless you also tick **Also delete** for that type. This permanently removes the imported originals. Give Fablarr write access to Downloads only if needed. **Forever** prevents torrent cleanup. The Compose lock pauses client cleanup.
 
@@ -144,6 +144,17 @@ If you changed the mounts, run `docker compose up -d`. Here is one way to fill i
 |---|---|---|---|
 | Audiobooks | `/mnt/media/audio/Library` | `/mnt/media/audio/Incoming` | `/srv/audio/Incoming` |
 | Ebooks | `/mnt/media/books/Library` | `/mnt/media/books/Ready` | `/srv/books/Ready` |
+
+### Recycle bins and format upgrades
+
+Both options start off. Create one empty, writable folder for each type you want to manage. For the two-disk example above, use `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`. Enter those paths under **Media Management**. Each bin must be inside the media folder, outside all libraries and Downloads, and on the same filesystem and mount as its library.
+
+Choose how many days to keep each type. **30** is the default. **0** keeps entries forever. While deletion or upgrades for that type are enabled, Fablarr checks hourly and permanently removes expired, unchanged entries. Keep independent backups. A hard-linked download keeps seeding and still takes up space.
+
+- **Let Fablarr delete book files** adds a confirmation to book details. The whole folder goes to the bin. There is no permanent delete button.
+- **Upgrade books when a better format turns up** works separately for audio and ebooks. Choose a stopping format. The defaults are M4B and EPUB. An upgrade puts the old version in the bin even if the Delete files button is off.
+
+See [using the recycle bin](using.md#delete-and-restore-books) and [upgrade checks](using.md#format-upgrades). Restore or let existing entries expire before changing their bin path.
 
 ## Remote Path Mappings
 
