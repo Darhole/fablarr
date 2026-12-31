@@ -15,6 +15,48 @@ export interface Settings {
 }
 const DEFAULTS: Settings = { autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"] };
 
+/** Kept apart from the others, so saving those in an older version can't undo these. */
+export interface AskSettings {
+  /** Whether people who haven't asked for a book before may. */
+  newPeople: boolean;
+  /** Requests wait for a yes. */
+  askFirst: boolean;
+  /** How many books each person may ask for in so many days. */
+  maxAsks: number;
+  askDays: number;
+}
+const ASK_DEFAULTS: AskSettings = { newPeople: true, askFirst: false, maxAsks: 10, askDays: 7 };
+
+/** Someone who uses another app to ask for books. */
+export interface Person {
+  id: string;
+  name: string;
+  admin: boolean;
+  allowed: boolean;
+  /** Their own limit, or null for the usual one. */
+  max: number | null;
+}
+
+export type AskStatus = "waiting" | "approved" | "declined";
+/** One person's request for one book. */
+export interface StoredAsk {
+  id: number;
+  person: string;
+  /** The person's name. */
+  name: string;
+  kind: Kind;
+  key: string;
+  book: Book;
+  itemId: number | null;
+  status: AskStatus;
+  reason: string | null;
+  /** The book is on the list because of this request, or will be once it's approved. */
+  added: boolean;
+  /** It uses one of the person's places, as joining a book already there doesn't. */
+  counts: boolean;
+  askedAt: number;
+}
+
 export type StoredRelease = Release & Judgement & { id: number; itemId: number };
 
 export class Store {
@@ -37,6 +79,12 @@ export class Store {
       CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, total INTEGER NOT NULL, checkedAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, itemId INTEGER);
+      CREATE TABLE IF NOT EXISTS people (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, admin INTEGER NOT NULL, allowed INTEGER NOT NULL, max INTEGER);
+      CREATE TABLE IF NOT EXISTS asks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, book TEXT NOT NULL,
+        itemId INTEGER, status TEXT NOT NULL, reason TEXT, added INTEGER NOT NULL, counts INTEGER NOT NULL, askedAt INTEGER NOT NULL,
+        UNIQUE (person, kind, key));
     `);
     this.#addColumn("items", "format", "TEXT");
     this.#addColumn("items", "size", "INTEGER");
@@ -85,10 +133,14 @@ export class Store {
   items(): Item[] {
     return this.#db.prepare("SELECT * FROM items ORDER BY id").all().map((r) => this.#item(r));
   }
-  item(id: number): Item {
+  itemIfThere(id: number): Item | null {
     const row = this.#db.prepare("SELECT * FROM items WHERE id = ?").get(id);
-    if (!row) throw new Error("That book isn't on the list any more");
-    return this.#item(row);
+    return row ? this.#item(row) : null;
+  }
+  item(id: number): Item {
+    const item = this.itemIfThere(id);
+    if (!item) throw new Error("That book isn't on the list any more");
+    return item;
   }
   findItem(kind: Kind, book: { title: string; authors: string[] }): Item | null {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
@@ -106,7 +158,12 @@ export class Store {
       .prepare("INSERT INTO items (id, kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, kind, bookKey(book), JSON.stringify(book), status, filePath, now);
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('lastItemId', ?)").run(String(id));
+    this.joinWaiting(kind, book, id);
     return this.item(id);
+  }
+  /** Whoever is waiting for this book now follows the one on the list, for free. */
+  joinWaiting(kind: Kind, book: { title: string; authors: string[] }, itemId: number): void {
+    this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?").run(itemId, kind, bookKey(book));
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
     const i = { ...this.item(id), ...change };
@@ -118,6 +175,7 @@ export class Store {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
     if (same) throw new Error("That book is already on the list");
     this.#db.prepare("UPDATE items SET book = ?, key = ? WHERE id = ?").run(JSON.stringify(book), bookKey(book), id);
+    this.joinWaiting(this.item(id).kind, book, id);
   }
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {
@@ -165,6 +223,47 @@ export class Store {
     return this.#release(row);
   }
 
+  #person(row: any): Person {
+    return { ...row, admin: !!row.admin, allowed: !!row.allowed };
+  }
+  people(): Person[] {
+    return this.#db.prepare("SELECT * FROM people ORDER BY name").all().map((r) => this.#person(r));
+  }
+  /** Notes who is asking, with their latest name and role. */
+  seePerson(id: string, name: string, admin: boolean): Person {
+    const row = this.#db
+      .prepare(`INSERT INTO people (id, name, admin, allowed) VALUES (?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET name = excluded.name, admin = excluded.admin RETURNING *`)
+      .get(id, name, Number(admin), Number(this.askSettings().newPeople));
+    return this.#person(row);
+  }
+  savePerson(id: string, allowed: boolean, max: number | null): void {
+    this.#db.prepare("UPDATE people SET allowed = ?, max = ? WHERE id = ?").run(Number(allowed), max, id);
+  }
+
+  /** Everyone's requests or one person's, newest first. */
+  asks(person: string | null = null, status: AskStatus | null = null): StoredAsk[] {
+    const rows: any[] = this.#db
+      .prepare("SELECT asks.*, people.name FROM asks JOIN people ON people.id = asks.person WHERE (?1 IS NULL OR person = ?1) AND (?2 IS NULL OR status = ?2) ORDER BY asks.id DESC")
+      .all(person, status);
+    return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added, counts: !!r.counts }));
+  }
+  addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt">): StoredAsk {
+    this.#db
+      .prepare("INSERT INTO asks (person, kind, key, book, itemId, status, added, counts, askedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(a.person, a.kind, a.key, JSON.stringify(a.book), a.itemId, a.status, Number(a.added), Number(a.counts), Date.now());
+    return this.asks(a.person)[0]!;
+  }
+  updateAsk(ask: StoredAsk, change: Partial<Pick<StoredAsk, "status" | "itemId" | "reason" | "added" | "counts">>): StoredAsk {
+    const a = { ...ask, ...change };
+    this.#db.prepare("UPDATE asks SET status = ?, itemId = ?, reason = ?, added = ?, counts = ? WHERE id = ?")
+      .run(a.status, a.itemId, a.reason, Number(a.added), Number(a.counts), a.id);
+    return a;
+  }
+  removeAsk(id: number): void {
+    this.#db.prepare("DELETE FROM asks WHERE id = ?").run(id);
+  }
+
   /** How many books each series has, and when that was looked up. */
   series(): Map<string, { total: number; checkedAt: number }> {
     const rows: any[] = this.#db.prepare("SELECT * FROM series").all();
@@ -182,8 +281,16 @@ export class Store {
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));
   }
 
-  log(text: string, itemId: number | null = null): void {
-    this.#db.prepare("INSERT INTO history (at, text, itemId) VALUES (?, ?, ?)").run(Date.now(), text, itemId);
+  askSettings(): AskSettings {
+    const row: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'asks'").get();
+    return { ...ASK_DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
+  }
+  saveAskSettings(s: AskSettings): void {
+    this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('asks', ?)").run(JSON.stringify(s));
+  }
+
+  log(text: string, itemId?: number | null): void {
+    this.#db.prepare("INSERT INTO history (at, text, itemId) VALUES (?, ?, ?)").run(Date.now(), text, itemId ?? null);
     this.#db.exec("DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - 5000");
   }
   history(itemId?: number): { at: number; text: string }[] {

@@ -68,7 +68,10 @@ export class App {
     const dir = targetDir(this.cfg.mediaDir, { ...book, kind });
     const have = holdsBook(dir, kind);
     const same = have && this.store.items().find((i) => i.path === dir);
-    if (same) return same; // the same folder under a slightly different title
+    if (same) {
+      this.store.joinWaiting(kind, book, same.id); // the same folder under a slightly different title
+      return same;
+    }
     const item = this.store.addItem(kind, book, have ? "have" : "wanted", have ? dir : null);
     this.store.log(have ? `${book.title} was already in the library` : `Added ${book.title} (${kind}) to the wanted list`, item.id);
     if (have) this.store.updateItem(item.id, bookFacts(dir, kind));
@@ -293,6 +296,7 @@ export class App {
     try {
       await this.searchAndGrab(next.id, now);
     } catch (e) {
+      if (!this.store.itemIfThere(next.id)) return; // it was taken off the list meanwhile
       this.#searchAfter = now + HOUR;
       this.store.log(`Automatic search paused for an hour: ${message(e)}`);
     }

@@ -27,6 +27,7 @@ Added books go on the wanted list. If automatic search is on, Fablarr can downlo
 
 ## Review
 
+- **Requests:** a book someone asked for, if requests wait for you. Approve it, or decline it with a reason they'll see.
 - **Choose a version:** books with search results to pick from.
 - **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. For the other books in a box set, use **Import another book** under Imported downloads in Activity.
 - **Check books:** something else needs a look, such as a library folder that's gone.
@@ -42,6 +43,18 @@ What's downloading, what's been imported or ignored, and a history.
 - **Sites to search:** only the ones you tick are ever searched.
 - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
 - **Words to ignore in titles:** for labels a site adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
+- **Requests from other people:** whether new people may ask, whether requests wait for you, and how many books each person gets. Below that, everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit, which saves by itself.
+
+## Requests from other people
+
+People ask on the Library Card page in Silo. By default everyone may, for 10 books every 7 days, and the book goes straight onto the wanted list. Silo admins have no limit and never need approval. With automatic search on, that can lead to a download without you seeing it first. To decide each time, turn on **Ask me before adding a book** in Settings.
+
+![Requests waiting for a yes, in Review](images/requests.png)
+
+- Asking for a book that's already wanted follows it, and doesn't count toward the limit.
+- People can withdraw a request until its download starts. That takes the book off the list, unless someone else asked for it too or you added it.
+- Taking a book off the list yourself shows them their request as declined. If you add it back, they can follow it again.
+- Activity's history shows who asked for what.
 
 ## Torrents you add yourself
 

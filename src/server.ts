@@ -6,6 +6,7 @@ import { isIP } from "node:net";
 import { publicMessage } from "./errors.ts";
 import type { App } from "./app.ts";
 import { bookKey } from "./lookup.ts";
+import { Refused, Requests } from "./requests.ts";
 import type { StoredRelease } from "./store.ts";
 import type { Book, Kind } from "./types.ts";
 
@@ -21,6 +22,8 @@ function pageFile(pathname: string): { file: URL; type: string } | null {
   const file = new URL(`../public/${name}`, import.meta.url);
   return existsSync(file) ? { file, type: TYPES[name.split(".").pop()!]! } : null;
 }
+/** Other apps ask for books here. It has its own key, which opens nothing else. */
+const REQUEST_API = "/api/requests/v1/";
 const HEADERS = {
   "Content-Security-Policy": "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff",
@@ -41,6 +44,10 @@ const files = (v: unknown) => {
   if (!Array.isArray(v) || !v.length || v.length > 5000) throw new Error("Choose at least one file");
   for (const x of v) str(x, 2000);
   return v; // as they are, since a file name can start or end with a space
+};
+const whole = (v: unknown, min: number, max: number): number => {
+  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) throw new Error(`Enter a whole number from ${min} to ${max}`);
+  return v as number;
 };
 const kind = (v: unknown): Kind => {
   if (v !== "audiobook" && v !== "ebook") throw new Error("Choose audiobook or ebook");
@@ -66,30 +73,44 @@ function book(v: any): Book {
 
 export function createWebServer(app: App): Server {
   const { store } = app;
+  const requests = new Requests(app);
   const digest = (s: string) => createHash("sha256").update(s).digest();
 
   /** Other names are refused, so a website can't point its own name at this app and use it through your browser. */
   const knownHost = (name: string) =>
     isIP(name.replace(/^\[|\]$/g, "")) > 0 || name === "localhost" || name.endsWith(".local") || app.cfg.allowedHosts.includes(name);
 
-  // Each wrong password is answered a second late, five at a time, so guessing is slow.
-  let wrongGuesses = 0;
-  async function passwordProblem(req: IncomingMessage): Promise<[number, string] | null> {
-    const sent = /^Basic (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+  /** Each wrong guess is answered a second late, five at a time, so guessing is slow. */
+  function guard(name: string) {
+    let wrongGuesses = 0;
+    return async (given: string | undefined, right: string): Promise<[number, string] | null> => {
+      if (!given) return [401, `${name} needed`];
+      if (wrongGuesses >= 5) return [429, "Too many wrong guesses. Try again in a moment"];
+      if (timingSafeEqual(digest(given), digest(right))) return null;
+      wrongGuesses++;
+      await new Promise((r) => setTimeout(r, 1000));
+      wrongGuesses--;
+      return [401, `${name} needed`];
+    };
+  }
+  const passwordGuard = guard("Password");
+  const keyGuard = guard("Request key");
+
+  async function passwordProblem(req: IncomingMessage) {
     if (!app.cfg.password) return null;
-    if (!sent) return [401, "Password needed"];
-    if (wrongGuesses >= 5) return [429, "Too many wrong passwords. Try again in a moment"];
-    const given = Buffer.from(sent, "base64").toString();
-    if (timingSafeEqual(digest(given.slice(given.indexOf(":") + 1)), digest(app.cfg.password))) return null;
-    wrongGuesses++;
-    await new Promise((r) => setTimeout(r, 1000));
-    wrongGuesses--;
-    return [401, "Password needed"];
+    const sent = /^Basic (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const given = sent && Buffer.from(sent, "base64").toString();
+    return passwordGuard(given && given.slice(given.indexOf(":") + 1), app.cfg.password);
+  }
+  async function keyProblem(req: IncomingMessage): Promise<[number, string] | null> {
+    if (!app.cfg.requestKey) return [401, "Requests from other apps are off"];
+    return keyGuard(req.headers["x-api-key"]?.toString(), app.cfg.requestKey);
   }
 
-  async function refuse(req: IncomingMessage): Promise<[number, string] | null> {
+  async function refuse(req: IncomingMessage, url: URL): Promise<[number, string] | null> {
     const host = (req.headers.host ?? "").toLowerCase();
     if (!knownHost(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
+    if (url.pathname.startsWith(REQUEST_API)) return keyProblem(req);
     const wrong = await passwordProblem(req);
     if (wrong) return wrong;
     if (req.method !== "GET") {
@@ -124,19 +145,35 @@ export function createWebServer(app: App): Server {
   /** The download link stays on the server. */
   const withoutLinks = (releases: StoredRelease[]) => releases.map(({ url: _url, ...r }) => r);
 
+  async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
+    const path = url.pathname.slice(REQUEST_API.length - 1);
+    if (req.method === "GET" && path === "/check") return { app: "Fablarr", version: 1 };
+    const person = requests.person(req.headers["x-person-id"], req.headers["x-person-name"], req.headers["x-person-admin"] === "true");
+    if (req.method === "GET" && path === "/find") return requests.find(person, url.searchParams.get("q"));
+    if (req.method === "GET" && path === "/requests") return requests.list(person);
+    if (req.method === "POST" && path === "/requests") {
+      const data = await body(req);
+      return requests.ask(person, data?.bookId, data?.kind);
+    }
+    const id = /^\/requests\/(\d{1,15})$/.exec(path)?.[1];
+    if (req.method === "DELETE" && id) return requests.withdraw(person, Number(id));
+    throw new Refused(404, "Not found");
+  }
+
   async function api(req: IncomingMessage, url: URL): Promise<unknown> {
     // "/items/12/search" is handled as "/items/<id>/search", and the 12 kept aside. A real address can't contain "<".
     const path = url.pathname.slice(4);
-    const ID = /(?<=^\/(items|releases)\/)\d+(?=\/|$)|(?<=^\/downloads\/)[0-9a-f]{40,64}(?=\/)/;
+    const ID = /(?<=^\/(items|releases|asks)\/)\d+(?=\/|$)|(?<=^\/downloads\/)[0-9a-f]{40,64}(?=\/)/;
     const key = ID.exec(path)?.[0] ?? "";
     const id = Number(key);
     const route = `${req.method} ${path.replace(ID, "<id>")}`;
 
     if (route === "GET /state")
-      return { items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), locked: app.cfg.locked, problems: { ...app.problems, hardcover: app.lookup.hardcover.problem } };
+      return { items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked: app.cfg.locked, problems: { ...app.problems, hardcover: app.lookup.hardcover.problem } };
     if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
+    if (route === "GET /people") return { settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
       const item = store.item(id);
       return { ...item, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
@@ -148,11 +185,20 @@ export function createWebServer(app: App): Server {
     const data = await body(req);
     if (route === "POST /items") return app.add(kind(data.kind), book(data.book));
     if (route === "POST /scan") return app.scan();
+    if (route === "POST /asks/<id>/approve") return requests.decide(id, true, null);
+    if (route === "POST /asks/<id>/decline") return requests.decide(id, false, optional(data.reason, 300));
+    if (route === "POST /people")
+      return store.savePerson(str(data.id, 200), data.allowed === true, data.max === null ? null : whole(data.max, 0, 1000));
     if (route === "POST /settings")
       return store.saveSettings({
         autoSearch: data.autoSearch === true,
         siteIds: Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isInteger(id) && (id as number) > 0) : [],
         ignoreWords: strings(data.ignoreWords ?? []),
+      });
+    if (route === "POST /ask-settings")
+      return store.saveAskSettings({
+        newPeople: data.newPeople === true, askFirst: data.askFirst === true,
+        maxAsks: whole(data.maxAsks, 0, 1000), askDays: whole(data.askDays, 1, 365),
       });
     if (route === "POST /items/<id>/search") return withoutLinks(await app.search(id));
     if (route === "POST /items/<id>/auto") return { grabbed: await app.searchAndGrab(id) };
@@ -179,15 +225,16 @@ export function createWebServer(app: App): Server {
   return createServer(async (req, res) => {
     const json = (status: number, value: unknown) => send(res, status, "application/json", JSON.stringify(value ?? null));
     try {
-      const refused = await refuse(req);
-      if (refused) return json(refused[0], { error: refused[1] });
       const url = new URL(req.url ?? "/", "http://app");
+      const refused = await refuse(req, url);
+      if (refused) return json(refused[0], { error: refused[1] });
+      if (url.pathname.startsWith(REQUEST_API)) return json(200, await requestApi(req, url));
       if (url.pathname.startsWith("/api/")) return json(200, await api(req, url));
       const page = req.method === "GET" ? pageFile(url.pathname) : null;
       if (!page) return json(404, { error: "Not found" });
       send(res, 200, page.type, readFileSync(page.file));
     } catch (e) {
-      json(400, { error: publicMessage(e) });
+      json(e instanceof Refused ? e.status : 400, { error: publicMessage(e) });
     }
   });
 }

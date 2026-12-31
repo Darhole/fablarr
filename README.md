@@ -10,6 +10,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
 - **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
+- **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person.
 - **By hand too:** torrents you add to qBittorrent yourself are matched to your list.
 
 It works on phones and computers, in light and dark. It has no packages to install and no build step: only Node 24 or newer, or Docker.

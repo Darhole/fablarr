@@ -43,6 +43,8 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **The page.** A password is needed from other devices, wrong guesses are slowed down, and other websites can't use it through your browser. Text from other services is never treated as code.
 
+**Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
+
 ## What it talks to
 
 | Service | For | What it's sent |
@@ -67,7 +69,8 @@ Covers load in your browser straight from the last four.
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |
 | `src/prowlarr.ts`, `src/qbit.ts`, `src/torrent.ts` | Prowlarr, qBittorrent and torrent files |
 | `src/store.ts` | Its records, in one SQLite file |
-| `src/server.ts` | The page's API, the password, and checks on what comes in |
+| `src/requests.ts` | What other people ask for, and their limits |
+| `src/server.ts` | The page's API, the request API, the password, and checks on what comes in |
 | `src/http.ts`, `src/errors.ts` | Limits on what's read, and which errors people may see |
 | `public/library.js` | The library, categories and filters |
 | `public/books.js` | Adding, book details and the wanted list |

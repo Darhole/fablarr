@@ -25,6 +25,8 @@ export interface Config {
   /** Extra names it may be opened with. Addresses, localhost and .local names always work. */
   allowedHosts: string[];
   password: string;
+  /** Lets another app ask for books. Without it, none can. */
+  requestKey: string;
   prowlarr: { url: string; apiKey: string };
   qbit: { url: string; apiKey: string; username: string; password: string };
   audibleUrl: string;
@@ -45,6 +47,7 @@ export function loadConfig(): Config {
     qbitMediaDir: read("QBIT_MEDIA_DIR", mediaDir),
     allowedHosts: read("ALLOWED_HOSTS").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
     password: read("APP_PASSWORD"),
+    requestKey: read("REQUEST_KEY"),
     prowlarr: { url: read("PROWLARR_URL", "http://prowlarr:9696"), apiKey: read("PROWLARR_API_KEY") },
     qbit: {
       url: read("QBIT_URL", "http://host.docker.internal:8080"),

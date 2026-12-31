@@ -1,0 +1,230 @@
+// Books that people ask for through another app.
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import type { Book } from "../src/types.ts";
+import { book, harbor, serveApp, setup } from "./setup.ts";
+
+const KEY = "request-key";
+const zoe = "silo:7:a", sam = "silo:8:a", boss = "silo:1:a";
+
+/** An app that answers every lookup with `books`, and a way to call it as a person. */
+async function asking(books: Book[] = [harbor]) {
+  const s = await setup();
+  s.app.cfg.requestKey = KEY;
+  s.app.lookup.find = async (_query, wait = Infinity, waitForBackup = Infinity) => {
+    assert.ok(wait + waitForBackup <= 7000); // as the plugin expects
+    return books;
+  };
+  const url = await serveApp(s.app);
+  const call = async (person: string, method: string, path: string, data?: unknown) => {
+    const res = await fetch(`${url}/api/requests/v1${path}`, {
+      method, body: data === undefined ? null : JSON.stringify(data),
+      headers: { "content-type": "application/json", "x-api-key": KEY, "x-person-id": person, "x-person-name": "Zo%C3%AB", "x-person-admin": String(person === boss) },
+    });
+    return { code: res.status, ...((await res.json()) as any) };
+  };
+  const find = async (person: string) => (await call(person, "GET", "/find?q=x")).books;
+  const ask = async (person: string, n = 0, kind = "audiobook") => call(person, "POST", "/requests", { bookId: (await find(person))[n].id, kind });
+  const page = async (path: string, data: unknown) => (await fetch(`${url}/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).status;
+  return { ...s, url, call, find, ask, page };
+}
+const many = Array.from({ length: 12 }, (_, i) => book(`Tide ${"abcdefghijkl"[i]}`));
+
+test("asking adds the book, and asking again changes nothing", async () => {
+  const { app, ask, call, find } = await asking();
+  const first = await ask(zoe);
+  assert.deepEqual([first.code, first.request.status, first.request.canWithdraw, first.me.name, first.me.limit.left], [200, "looking", true, "Zoë", 9]);
+  const again = await ask(zoe);
+  assert.deepEqual([again.request.id, again.me.limit.left, app.store.items().length], [first.request.id, 9, 1]);
+  assert.deepEqual((await find(zoe))[0].audiobook, { status: "looking", mine: true });
+  assert.equal((await find(zoe))[0].ebook, null);
+  app.store.updateItem(app.store.items()[0]!.id, { status: "have" });
+  const { requests } = await call(zoe, "GET", "/requests");
+  assert.deepEqual([requests[0].status, requests[0].canWithdraw], ["available", false]);
+  assert.equal((await call(zoe, "DELETE", `/requests/${first.request.id}`)).code, 409);
+});
+
+test("a book someone else wants is joined for free, and stays until nobody wants it", async () => {
+  const { app, ask, call, find } = await asking();
+  const first = await ask(zoe);
+  assert.deepEqual((await find(sam))[0].audiobook, { status: "looking", mine: false });
+  const joined = await ask(sam);
+  assert.equal(joined.me.limit.left, 10);
+  assert.equal((await call(sam, "DELETE", `/requests/${first.request.id}`)).code, 404); // not theirs
+  assert.equal((await call(zoe, "DELETE", `/requests/${first.request.id}`)).me.limit.left, 10);
+  assert.equal(app.store.items().length, 1);
+  await call(sam, "DELETE", `/requests/${joined.request.id}`);
+  assert.equal(app.store.items().length, 0);
+});
+
+test("a request never touches a book the owner added", async () => {
+  const { app, ask, call, find } = await asking();
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  const { request } = await ask(zoe); // waiting, and then the owner adds it
+  app.add("audiobook", harbor);
+  const { requests, me } = await call(zoe, "GET", "/requests");
+  assert.deepEqual([requests[0].status, me.limit.left], ["looking", 10]);
+  await call(zoe, "DELETE", `/requests/${request.id}`);
+  assert.equal(app.store.items().length, 1);
+
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: false });
+  app.store.removeItem(app.store.items()[0]!.id);
+  const second = await ask(sam);
+  app.store.removeItem(app.store.items()[0]!.id); // the owner says no, then adds it after all
+  app.add("audiobook", harbor);
+  assert.equal((await call(sam, "GET", "/requests")).requests[0].status, "declined");
+  assert.equal((await call(sam, "DELETE", `/requests/${second.request.id}`)).code, 409);
+  assert.deepEqual((await find(sam))[0].audiobook, { status: "looking", mine: false });
+  const followed = await ask(sam);
+  assert.deepEqual([followed.request.status, followed.me.limit.left], ["looking", 10]);
+  await call(sam, "DELETE", `/requests/${followed.request.id}`);
+  assert.equal(app.store.items().length, 1);
+});
+
+test("someone waiting follows a book that's approved for someone else", async () => {
+  const { app, ask, call, page } = await asking();
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  const first = await ask(zoe);
+  await ask(sam);
+  await page(`/asks/${first.request.id}/approve`, {});
+  assert.equal((await call(zoe, "GET", "/requests")).me.limit.left, 9);
+  await call(zoe, "DELETE", `/requests/${first.request.id}`); // before Sam or the owner looks again
+  const { me, requests } = await call(sam, "GET", "/requests");
+  assert.deepEqual([app.store.items().length, requests[0].status, me.limit.left], [1, "looking", 10]);
+  await call(sam, "DELETE", `/requests/${requests[0].id}`);
+  assert.equal(app.store.items().length, 0);
+});
+
+test("a lowered limit says when there's really a place again", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { ask, call, page } = await asking(many);
+  await ask(zoe, 0);
+  t.mock.timers.tick(3600e3);
+  const second = await ask(zoe, 1);
+  await page("/people", { id: zoe, allowed: true, max: 1 });
+  const { limit } = (await call(zoe, "GET", "/requests")).me;
+  assert.deepEqual([limit.left, limit.nextAt], [0, second.request.askedAt + 7 * 24 * 3600e3]);
+});
+
+test("a download that needs attention can't be withdrawn", async () => {
+  const { app, ask, call } = await asking();
+  const { request } = await ask(zoe);
+  app.store.updateItem(app.store.items()[0]!.id, { status: "attention" });
+  assert.equal((await call(zoe, "DELETE", `/requests/${request.id}`)).code, 409);
+  assert.equal((await call(zoe, "GET", "/requests")).me.limit.left, 9);
+});
+
+test("withdrawing during an automatic search doesn't pause the others", async () => {
+  const { app, ask, call, settings } = await asking(many);
+  settings({ autoSearch: true });
+  const { request } = await ask(zoe);
+  await ask(zoe, 1);
+  const search = app.autoSearch();
+  await call(zoe, "DELETE", `/requests/${request.id}`);
+  await search;
+  await app.autoSearch();
+  assert.equal(app.store.items()[0]!.status, "downloading");
+  assert.doesNotMatch(JSON.stringify(app.store.history()), /paused/);
+});
+
+test("withdrawing takes a book nobody else wants off the list", async () => {
+  const { app, ask, call } = await asking();
+  const { request } = await ask(zoe);
+  assert.equal((await call(zoe, "DELETE", `/requests/${request.id}`)).code, 200);
+  assert.deepEqual([app.store.items(), (await call(zoe, "GET", "/requests")).requests], [[], []]);
+});
+
+test("the limit holds for a week, has exceptions and leaves out the admin", async (t) => {
+  const { ask, page } = await asking(many);
+  for (let i = 0; i < 10; i++) assert.equal((await ask(zoe, i, i % 2 ? "ebook" : "audiobook")).code, 200);
+  const over = await ask(zoe, 10);
+  assert.deepEqual([over.code, over.error], [409, "You've used all your requests for now"]);
+  for (let i = 0; i < 11; i++) assert.equal((await ask(boss, i)).code, 200);
+  assert.equal((await ask(zoe, 1)).code, 200); // the admin's, so joined for free
+  assert.equal(await page("/people", { id: zoe, allowed: true, max: 11 }), 200);
+  assert.equal((await ask(zoe, 11)).code, 200);
+  assert.equal(await page("/people", { id: zoe, allowed: true, max: null }), 200);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 7 * 24 * 3600e3 + 1000 });
+  assert.equal((await ask(zoe, 11, "ebook")).me.limit.left, 9);
+});
+
+test("only people who are allowed can ask", async () => {
+  const { app, ask, call, page } = await asking();
+  await call(zoe, "GET", "/requests");
+  app.store.saveAskSettings({ ...app.store.askSettings(), newPeople: false });
+  assert.deepEqual([(await ask(zoe)).code, (await ask(sam)).code, (await ask(boss)).code], [200, 403, 200]);
+  assert.equal(await page("/people", { id: sam, allowed: true, max: null }), 200);
+  assert.equal((await ask(sam)).code, 200);
+});
+
+test("requests can wait for a yes", async () => {
+  const { app, ask, call, find, page, url } = await asking(many);
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  const a = await ask(zoe, 0), b = await ask(zoe, 1);
+  assert.deepEqual([a.request.status, a.me.limit.left, app.store.items().length], ["waiting", 9, 0]);
+  assert.equal((await find(sam))[0].audiobook, null); // others aren't told
+  assert.equal((await ask(boss, 2)).request.status, "looking");
+  const { asks } = (await (await fetch(`${url}/api/state`)).json()) as any;
+  assert.deepEqual(asks.map((x: any) => [x.title, x.name]), [["Tide b", "Zoë"], ["Tide a", "Zoë"]]);
+  assert.equal(await page(`/asks/${a.request.id}/approve`, {}), 200);
+  assert.equal(await page(`/asks/${b.request.id}/decline`, { reason: "Not this one" }), 200);
+  assert.equal(await page(`/asks/${b.request.id}/approve`, {}), 400);
+  const { me, requests } = await call(zoe, "GET", "/requests");
+  assert.deepEqual(requests.map((r: any) => [r.status, r.reason]), [["declined", "Not this one"], ["looking", null]]);
+  assert.equal(me.limit.left, 9);
+  // Taking a book off the list says so.
+  app.store.removeItem(app.store.findItem("audiobook", many[0]!)!.id);
+  assert.equal((await call(zoe, "GET", "/requests")).requests[1].reason, "It was taken off the list");
+});
+
+test("the request key and the password each open only their own part", async () => {
+  const { app, url, call, find } = await asking([{ ...harbor, cover: "http://plain.invalid/x.jpg" }]);
+  app.cfg.password = "letmein";
+  const status = async (path: string, headers: Record<string, string>) => (await fetch(url + path, { headers })).status;
+  const password = { authorization: `Basic ${btoa("x:letmein")}` };
+  assert.equal(await status("/api/requests/v1/check", { "x-api-key": KEY }), 200);
+  assert.equal(await status("/api/requests/v1/check", password), 401);
+  for (const p of ["/", "/api/state", "/api/people", "/api/requests/v1/../../state", "/api/requests/v1/%2e%2e/%2e%2e/state", "/api/requests/v1", "//api/requests/v1/check"])
+    assert.equal(await status(p, { "x-api-key": KEY }), 401, p);
+  for (const p of ["/state", "/people", "/items/1"]) assert.equal((await call(zoe, "GET", p)).code, 404, p);
+  assert.equal((await call("", "GET", "/requests")).code, 400);
+  assert.equal((await call(zoe, "POST", "/requests", { bookId: "made up", kind: "audiobook" })).code, 404);
+  for (const bookId of [undefined, "", [(await find(zoe))[0].id]]) assert.equal((await call(zoe, "POST", "/requests", { bookId, kind: "audiobook" })).code, 400);
+  const bare = await fetch(`${url}/api/requests/v1/requests/1`, { method: "DELETE", headers: { "x-api-key": KEY, "x-person-id": zoe } });
+  assert.equal(bare.status, 404); // it needs no content type, as it has no body
+  const [found] = await find(zoe);
+  assert.deepEqual([found.cover, "sourceId" in found], [null, false]);
+  const start = performance.now();
+  assert.equal(await status("/api/requests/v1/check", { "x-api-key": "wrong" }), 401);
+  assert.ok(performance.now() - start >= 950);
+  app.cfg.requestKey = "";
+  assert.equal(await status("/api/requests/v1/check", { "x-api-key": "" }), 401);
+  assert.equal(await status("/api/requests/v1/check", {}), 401);
+});
+
+test("everyone waiting follows a book once its title is corrected, or it's found under another name", async () => {
+  const { app, cfg, ask, call, page } = await asking([book("Low Tide"), book("The Shining")]);
+  app.store.saveAskSettings({ newPeople: true, askFirst: true, maxAsks: 10, askDays: 7 });
+  const typo = app.add("audiobook", book("Low Tyde"));
+  for (const person of [zoe, sam]) await ask(person);
+  app.setDetails(typo.id, { title: "Low Tide", authors: ["Mira West"], series: null, seriesNo: null });
+  for (const person of [zoe, sam]) {
+    const { requests, me } = await call(person, "GET", "/requests");
+    assert.deepEqual([requests[0].status, me.limit.left], ["looking", 10]);
+    await call(person, "DELETE", `/requests/${requests[0].id}`);
+  }
+  assert.equal(app.store.item(typo.id).title, "Low Tide"); // the owner's own book stays
+
+  for (const person of [zoe, sam]) await ask(person, 1);
+  const dir = path.join(cfg.mediaDir, "Audiobooks/Mira West/Shining");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "b.m4b"), "x");
+  app.scan();
+  assert.equal(await page(`/asks/${(await call(zoe, "GET", "/requests")).requests[0].id}/approve`, {}), 200);
+  for (const person of [zoe, sam]) {
+    const { requests, me } = await call(person, "GET", "/requests");
+    assert.deepEqual([requests[0].status, me.limit.left], ["available", 10]);
+  }
+});
