@@ -81,7 +81,7 @@ test("3: a search for a removed book can't land on a new one", async () => {
 test("4: a second book in another format is never quietly left out", () => {
   assert.throws(() => planFiles("ebook", [file("Set/One/Alpha.pdf"), file("Set/Two/Beta.epub")]), /several books/);
   assert.throws(() => planFiles("ebook", [file("Set/Alpha.pdf"), file("Set/Beta.epub")]), /could be 2 books/);
-  assert.deepEqual(groupFiles("ebook", [file("Set/Alpha.pdf"), file("Set/Beta.epub"), file("Set/Beta.mobi")]).map((g) => g.files), [["Set/Alpha.pdf"], ["Set/Beta.epub"]]);
+  assert.deepEqual(groupFiles("ebook", [file("Set/Alpha.pdf"), file("Set/Beta.epub"), file("Set/Beta.mobi")]).map((g) => g.files).sort(), [["Set/Alpha.pdf"], ["Set/Beta.epub"]]);
   // The same book in several formats is still one book, in one folder or a folder for each.
   assert.equal(planFiles("ebook", [file("B/b.pdf"), file("B/b.epub")]).links.length, 1);
   assert.deepEqual(planFiles("ebook", [file("B/PDF/b.pdf"), file("B/EPUB/b.epub")]).links.map((l) => l.from), ["B/EPUB/b.epub"]);
@@ -373,4 +373,93 @@ test("ordinary downloads of one book aren't questioned", () => {
   assert.deepEqual(links("ebook", "Low Tide.epub", "Low Tide (PDF).pdf"), ["Low Tide.epub"]);
   assert.equal(links("audiobook", "L/Low Tide Part 1.m4b", "L/Low Tide Part 2.m4b").length, 2);
   assert.throws(() => links("audiobook", "L/Alpha Part 1.m4b", "L/Alpha Part 2.m4b", "L/Beta Part 1.m4b", "L/Beta Part 2.m4b"), /could be 2 books/);
+});
+
+// Third review.
+
+test("a torrent imported before this app can't become another book", async () => {
+  const { app, cfg, qbit } = await setup((q) => [{ title: `${q} M4B`, seeders: 5, file: "same.m4b" }]);
+  const low = app.add("audiobook", book("Low Tide"));
+  await app.searchAndGrab(low.id);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["S/same.m4b"]);
+  await app.checkDownloads();
+  // A new record, as if the app had only just been installed.
+  const later = new App({ ...cfg, dataDir: tempDir() });
+  later.store.saveSettings({ autoSearch: false, siteIds: [1], ignoreWords: [] });
+  await later.checkDownloads();
+  const high = later.add("audiobook", book("High Tide"));
+  await assert.rejects(later.searchAndGrab(high.id), /already used for another book/);
+  assert.equal(later.store.item(high.id).status, "wanted");
+});
+
+test("parts and separate titles are never quietly merged or dropped", () => {
+  const groups = (kind: "audiobook" | "ebook", ...names: string[]) => groupFiles(kind, names.map(file)).map((g) => g.files.join("+")).sort();
+  const plan = (kind: "audiobook" | "ebook", names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).links.length;
+  const mixed = ["Sea Part 1.epub", "Sea Part 2.pdf"];
+  assert.deepEqual(groups("ebook", ...mixed), mixed);
+  for (const confirmed of [false, true]) assert.throws(() => plan("ebook", mixed, confirmed), /could be 2 books/);
+  assert.deepEqual(groups("audiobook", "Set/One.mp3", "Set/Two.mp3"), ["Set/One.mp3", "Set/Two.mp3"]);
+  assert.throws(() => plan("audiobook", ["Set/One.mp3", "Set/Two.mp3"]), /could be 2 books/);
+  assert.equal(plan("audiobook", ["Set/One.mp3", "Set/Two.mp3"], true), 2);
+  // Ordinary books still go straight in.
+  assert.equal(plan("audiobook", ["B/Intro.mp3", "B/01 - One.mp3", "B/02 - Two.mp3", "B/03.mp3"]), 4);
+  assert.equal(plan("audiobook", ["B/Low Tide.mp3"]), 1);
+  assert.equal(plan("audiobook", ["B/Disc 1/01.mp3", "B/Disc 2/01.mp3"]), 2);
+  assert.equal(plan("ebook", ["Sea Part 1.epub", "Sea Part 2.epub", "Sea Part 1.pdf", "Sea Part 2.pdf"]), 2);
+});
+
+test("a corrected number and a shared surname are both respected", async () => {
+  const { app } = await setup();
+  const item = app.add("audiobook", book("Low Tide", { series: "Tides", seriesNo: "3", subtitle: "Tides, Book 3" }));
+  const verdict = () => judge("Low Tide - Tides, Book 3 - Mira West M4B", app.store.item(item.id)).verdict;
+  assert.equal(verdict(), "match");
+  app.setDetails(item.id, { title: "Low Tide", authors: ["Mira West"], series: "Tides", seriesNo: "2" });
+  assert.equal(verdict(), "no");
+  const jo: Wanted = { kind: "audiobook", ...book("Low Tide"), wantNarrator: "Jo West" };
+  for (const [title, expected] of [["Low Tide - West M4B", "unsure"], ["Low Tide - Mira West read by West M4B", "unsure"], ["Low Tide - Mira West (Jo West) M4B", "match"], ["Low Tide - Mira West read by J. West M4B", "match"]])
+    assert.equal(judge(title!, jo).verdict, expected, title);
+});
+
+test("switching automatic search off also stops one that's waiting", async () => {
+  const { app, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const on = (autoSearch: boolean) => app.store.saveSettings({ autoSearch, siteIds: [1], ignoreWords: [] });
+  on(true);
+  const check = app.checkDownloads();
+  const search = app.autoSearch();
+  on(false);
+  await Promise.all([check, search]);
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).lastSearch], [0, null]);
+
+  on(true);
+  const fetchTorrent = app.prowlarr.fetchTorrent.bind(app.prowlarr);
+  app.prowlarr.fetchTorrent = async (u) => { on(false); return fetchTorrent(u); };
+  await app.autoSearch();
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status], [0, "wanted"]);
+});
+
+test("a book that arrived meanwhile keeps its place", async () => {
+  const { app, cfg, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide", { series: "Tides", seriesNo: "1" }));
+  await app.searchAndGrab(item.id);
+  const dir = path.join(cfg.mediaDir, "Audiobooks/Mira West/Low Tide");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "own.m4b"), "x");
+  app.scan();
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["L/l.m4b"]);
+  await app.checkDownloads();
+  assert.equal(app.store.item(item.id).path, dir);
+  assert.deepEqual(readdirSync(path.join(cfg.mediaDir, "Audiobooks/Mira West")), ["Low Tide"]);
+});
+
+test("a failed import by hand says so", async () => {
+  const { app, cfg, qbit } = await setup();
+  const item = app.add("audiobook", book("Low Tide"));
+  const t = { hash: "c".repeat(40), name: "Mystery", category: "Audiobooks", save_path: "/host/media/Downloads/Audiobooks", progress: 0, state: "downloading", files: [] };
+  qbit.torrents.push(t);
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["C/c.m4b"]);
+  await app.checkDownloads();
+  mkdirSync(path.join(cfg.mediaDir, "Audiobooks/Mira West/Low Tide"), { recursive: true });
+  await assert.rejects(app.assign(t.hash, item.id), /already exists/);
+  assert.equal(app.store.item(item.id).status, "attention");
 });

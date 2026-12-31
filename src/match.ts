@@ -73,14 +73,16 @@ export function surname(name: string): string {
 /** Looks for the narrator: first in "read by ...", then anywhere once the authors' names are set aside. */
 function narratorNamed(all: string[], tokens: string[], narrator: string, authors: string[]): boolean {
   const wanted = spellings(narrator).filter((n) => n.length);
+  const shared = authors.some((a) => surname(a) === surname(narrator));
   const isThem = (words: string[], at: number) =>
     wanted.some((n) => {
       const last = surname(n.join(" "));
       if (words[at] !== last) return false;
       const before = words.slice(Math.max(0, at - n.length + 1), at);
       const first = n[0]!;
-      // The surname alone will do, but not after someone else's first name.
-      return before.includes(first) || before.includes(first[0]!) || !words[at - 1] || NOISE.has(words[at - 1]!);
+      if (before.includes(first) || before.includes(first[0]!)) return true;
+      // The surname alone will do, but not if it's also the author's, or follows someone else's first name.
+      return !shared && ( !words[at - 1] || NOISE.has(words[at - 1]!));
     });
   const credit = all.findIndex((w, i) => w === "by" && /^(read|narrated|performed)$/.test(all[i - 1] ?? ""));
   if (credit >= 0) {
@@ -117,11 +119,14 @@ export function judge(
   const remove = (part: string, marker?: string) =>
     spellings(part).map((p) => cut(rest, p, marker) || cut(rest, withoutArticle(p), marker)).includes(true);
   const fullTitle = remove(afterColon) || whole || !matters;
-  remove(want.subtitle ?? "");
+  // "Tides, Book 3" has to stay when the series number is known, so the 3 is checked against it.
+  const subtitle = want.subtitle ?? "";
+  const checkSubtitle = want.seriesNo && /\d/.test(subtitle);
+  if (!checkSubtitle) remove(subtitle);
   remove(want.series ?? "", "series");
 
   const authorNamed = want.authors.some((a) => spellings(a).some((name) => rest.includes(surname(name.join(" ")))));
-  const names = new Set([...want.authors, ...want.narrators, want.wantNarrator ?? ""].flatMap((n) => spellings(n).flat()));
+  const names = new Set([...want.authors, ...want.narrators, want.wantNarrator ?? ""].flatMap((n) => spellings(n).flat()).flatMap((n) => [n, n[0]!])); // and their initials
   const other = rest.filter((w) => !names.has(w));
 
   if (other.includes("abridged")) return no("Abridged");
@@ -139,7 +144,7 @@ export function judge(
   if (!fullTitle) reasons.push(`"${afterColon}" isn't named`);
 
   const seriesNo = want.seriesNo ? number(norm(want.seriesNo)) : null;
-  const ignore = new Set((opts.ignoreWords ?? []).flatMap(words));
+  const ignore = new Set([...(opts.ignoreWords ?? []), checkSubtitle ? subtitle.replace(/\d+/g, " ") : ""].flatMap(words));
   const extra: string[] = [];
   for (let i = 0; i < other.length; i++) {
     const w = other[i]!;

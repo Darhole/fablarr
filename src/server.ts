@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP } from "node:net";
 import { publicMessage } from "./errors.ts";
 import type { App } from "./app.ts";
+import { bookKey } from "./lookup.ts";
 import type { StoredRelease } from "./store.ts";
 import type { Book, Kind } from "./types.ts";
 
@@ -100,8 +101,10 @@ export function createWebServer(app: App): Server {
   /** Every book, without the long descriptions, as the page asks for this every few seconds. */
   function items() {
     const choices = store.choices();
-    return store.items().map(({ description: _d, ...i }) => ({ ...i, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
+    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
   }
+  /** The key says when two results are the same book, so the page and the list always agree. */
+  const withKeys = (books: Book[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
   const withoutLinks = (releases: StoredRelease[]) => releases.map(({ url: _url, ...r }) => r);
 
@@ -112,8 +115,8 @@ export function createWebServer(app: App): Server {
 
     if (route === "GET /state")
       return { items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), locked: app.cfg.locked, problems: { ...app.problems, hardcover: app.lookup.hardcover.problem } };
-    if (route === "GET /find") return app.lookup.find(str(url.searchParams.get("q"), 200));
-    if (route === "GET /series") return app.lookup.series(str(url.searchParams.get("id"), 20));
+    if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
+    if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
     if (is(/^GET \/items\/(\d+)$/)) {
       const item = store.item(Number(m![1]));

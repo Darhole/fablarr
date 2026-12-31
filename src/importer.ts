@@ -16,7 +16,6 @@ const EXTRAS: Record<Kind, RegExp> = {
   ebook: /\.(jpe?g|png|opf)$/i,
 };
 const DISC = /^(disc|disk|cd|part|pt)[ ._-]*\d+$/i;
-const PART = /\b(part|pt|disc|disk|cd)[ ._-]*\d+|\d+ ?of ?\d+/i;
 const ext = (f: string) => path.posix.extname(f).slice(1).toLowerCase();
 
 export function safeName(name: string): string {
@@ -79,20 +78,27 @@ const stem = (n: string) => {
 };
 const bestFormat = (kind: Kind, names: string[]) => FORMATS[kind].find((x) => names.some((n) => ext(n) === x));
 
-/** Splits the book files of one folder into sets that could each be a book. */
+/** The part numbers in a file's name, so part 1 is never taken for part 2. */
+const partOf = (n: string) => (path.posix.basename(n).match(ANY_PART) ?? []).map((p) => p.replace(/\D+/g, " ").trim()).join();
+
+/**
+ * Splits the book files of one folder into sets that could each be a book. Files are only grouped when they
+ * plainly belong together, and a format is only left out when a better one has every one of its files.
+ */
 function sets(kind: Kind, names: string[]): string[][] {
-  const by = (key: (n: string) => string) => [...Map.groupBy(names, key).values()];
-  // The same name in several formats, or as numbered parts, is one book.
-  if (kind === "ebook") return by(stem).map((same) => same.filter((n) => ext(n) === bestFormat(kind, same)));
-  // Audio in one format is one book, except M4B, where each file is usually a whole book.
-  const best = bestFormat(kind, names);
-  const known = new Set(names.filter((n) => ext(n) === best).map(stem));
-  return by(ext)
-    .filter((same) => ext(same[0]!) === best || !same.every((n) => known.has(stem(n))))
-    .flatMap((same) => {
-      if (ext(same[0]!) !== "m4b") return [same];
-      return [...Map.groupBy(same, stem).values()].flatMap((parts) => (parts.every((n) => PART.test(n)) ? [parts] : parts.map((n) => [n])));
-    });
+  const id = (n: string) => `${stem(n)}|${partOf(n)}`;
+  const byFormat = FORMATS[kind].map((x) => names.filter((n) => ext(n) === x)).filter((same) => same.length);
+  const kept: string[][] = [];
+  for (const same of byFormat) {
+    const covered = kept.some((better) => same.every((n) => better.some((k) => id(k) === id(n))));
+    if (!covered) kept.push(same);
+  }
+  return kept.flatMap((same) => {
+    // Numbered tracks are chapters of one audiobook. A whole book is usually one M4B, so those need "Part 1" and so on.
+    const numbered = same.filter((n) => /\d/.test(path.posix.basename(n).replace(/\.[^.]+$/, ""))).length * 2 >= same.length;
+    if (kind === "audiobook" && ext(same[0]!) !== "m4b" && numbered) return [same];
+    return [...Map.groupBy(same, stem).values()].flatMap((parts) => (parts.every((n) => partOf(n)) ? [parts] : parts.map((n) => [n])));
+  });
 }
 
 /** Splits a download into what look like separate books, for a person to pick from. */

@@ -137,7 +137,12 @@ export class App {
 
   setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): void {
     const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = this.#changeable(itemId);
-    this.store.updateBook(id, { ...book, ...change, seriesId: change.series === book.series ? book.seriesId : null });
+    this.store.updateBook(id, {
+      ...book, ...change,
+      seriesId: change.series === book.series ? book.seriesId : null,
+      // A subtitle such as "Tides, Book 3" may be what was just corrected.
+      subtitle: change.series === book.series && change.seriesNo === book.seriesNo ? book.subtitle : null,
+    });
     this.#judgeAgain(itemId);
   }
 
@@ -154,7 +159,7 @@ export class App {
     return this.#oneAtATime(() => this.#grab(this.store.release(releaseId)));
   }
 
-  async #grab(release: StoredRelease): Promise<void> {
+  async #grab(release: StoredRelease, allowed = () => true): Promise<void> {
     if (this.cfg.locked) throw new Locked();
     const item = this.store.item(release.itemId);
     if (item.status === "have") throw new Error("This book is already in the library");
@@ -170,9 +175,12 @@ export class App {
       const category = CATEGORY[item.kind];
       const there = (await this.qbit.list(category)).some((t) => t.hashV1 === hash);
       const used = this.store.download(hash);
-      if (used?.itemId && used.itemId !== item.id)
-        throw new Error(`That download is already used for ${this.store.item(used.itemId).title}. If it holds both books, choose this one's files in Activity`);
+      if (used && used.itemId !== item.id && (used.itemId || used.status === "imported")) {
+        const title = used.itemId ? this.store.item(used.itemId).title : "another book";
+        throw new Error(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
+      }
       this.#stillClaimed(item.id);
+      if (!allowed() || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
       if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
       this.#stillClaimed(item.id);
     } catch (e) {
@@ -189,13 +197,15 @@ export class App {
   }
 
   /** Searches for one wanted book and downloads it if there's a clear match. */
-  searchAndGrab(itemId: number): Promise<boolean> {
+  searchAndGrab(itemId: number, allowed = () => true): Promise<boolean> {
     return this.#oneAtATime(async () => {
+      if (!allowed()) return false; // things may have changed while this waited its turn
       const item = this.store.item(itemId);
       const releases = await this.#search(item);
       const pick = best(releases);
       if (pick) {
-        await this.#grab(pick);
+        if (!allowed()) return false;
+        await this.#grab(pick, allowed);
         return true;
       }
       const maybe = releases.filter((r) => r.verdict === "unsure").length;
@@ -214,7 +224,7 @@ export class App {
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
     if (!next) return;
     try {
-      await this.searchAndGrab(next.id);
+      await this.searchAndGrab(next.id, () => this.store.settings().autoSearch && ["wanted", "downloading"].includes(this.store.item(next.id).status));
     } catch (e) {
       this.#searchAfter = now + 60 * 60 * 1000;
       this.store.log(`Automatic search paused for an hour: ${message(e)}`);
@@ -269,7 +279,7 @@ export class App {
     if (d.status === "downloading" && d.itemId && t.done) await this.#import(d.hash, t);
   }
 
-  async #import(hash: string, t: Torrent, picked?: { files?: string[] }): Promise<void> {
+  async #import(hash: string, t: Torrent, picked?: { files?: string[] }): Promise<string | null> {
     const owner = this.store.download(hash)?.itemId;
     // It may be ignored or given to another book while waiting for the file list.
     const current = () => {
@@ -279,15 +289,25 @@ export class App {
     try {
       const all = await this.qbit.files(t.hash);
       const d = current();
-      if (!d) return;
+      if (!d) return null;
       const item = this.store.item(d.itemId);
+      if (item.status === "have") {
+        this.store.saveDownload({ ...d, itemId: null, status: "ignored", progress: 1, note: null });
+        this.store.log(`${item.title} was already in the library, so its download was left alone`, item.id);
+        return null;
+      }
+      if (!picked && alreadyLinked(item.kind, t.savePath, all, this.cfg))
+        throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const target = linkBook(item, t.savePath, files, this.cfg, !!picked);
       this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
       this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
       this.store.log(`${item.title} is in the library`, item.id);
+      return null;
     } catch (e) {
-      if (current()) this.#needsAttention(hash, e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`);
+      const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;
+      if (current()) this.#needsAttention(hash, problem);
+      return problem;
     }
   }
 
@@ -336,7 +356,8 @@ export class App {
       if (d.status !== "imported" && d.itemId && d.itemId !== itemId && this.#decides(d.itemId, hash)) this.store.updateItem(d.itemId, { status: "wanted", note: null });
       this.store.saveDownload({ ...d, itemId, status: "downloading", note: null });
       this.store.updateItem(itemId, { status: "downloading", note: null });
-      if (t?.done) await this.#import(hash, t, { files });
+      const problem = t?.done ? await this.#import(hash, t, { files }) : null;
+      if (problem) throw new Error(problem);
     });
   }
 

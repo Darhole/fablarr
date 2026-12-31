@@ -3,8 +3,8 @@ import { $, h, button, api, toast, refresh, state, cover, line, seriesText, kind
 import { choose, editions } from "./choose.js";
 
 const same = (s) => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-export const owned = (kind, b) => state.items.find((i) => i.kind === kind && same(i.title) === same(b.title)
-  && same(i.authors[0]) === same(b.authors[0]));
+export const owned = (kind, b) => state.items.find((i) => i.kind === kind && (i.key && b.key ? i.key === b.key
+  : same(i.title) === same(b.title) && same(i.authors[0]) === same(b.authors[0])));
 const labels = { have: "In library", wanted: "Wanted", attention: "Needs review", downloading: "Downloading" };
 const mediaIcon = (kind) => icon(kind === "audiobook" ? "headphones" : "book");
 
