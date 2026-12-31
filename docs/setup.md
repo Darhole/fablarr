@@ -19,9 +19,21 @@
 
 ## Install
 
-1. Copy [compose.example.yml](../compose.example.yml) to `compose.yml`.
-2. Change both `/path/to/media` lines, and `user` to the account that owns the folder. `QBIT_MEDIA_DIR` is that folder as qBittorrent sees it, which differs from `/mnt/media` if qBittorrent runs outside Docker.
-3. Put each secret in its own file in `secrets/`, readable only by you. Choose a Fablarr password you don't use anywhere else.
+Open a terminal in the folder with Fablarr's code.
+
+1. Make your own copy of the example, and folders for its records and secrets:
+
+   ```sh
+   cp compose.example.yml compose.yml
+   mkdir -p data secrets
+   ```
+
+2. Edit `compose.yml`:
+   - **`user`:** the account that owns the media folder. `id -u` and `id -g` show its two numbers. It needs to be able to write to `data` and the library folders.
+   - **`/path/to/media`:** in both places. `QBIT_MEDIA_DIR` is that folder as qBittorrent sees it.
+   - **`arr_default`:** the Docker network Prowlarr is on. `docker network ls` lists yours.
+   - **`PROWLARR_URL` and `QBIT_URL`:** the addresses Fablarr can reach them at from inside Docker.
+3. Save the Prowlarr key, the qBittorrent key and a new Fablarr password in `secrets/`, as `prowlarr_api_key`, `qbit_api_key` and `fablarr_password`. Make the files readable only by you, and use a password you don't use anywhere else.
 4. Start it:
 
    ```sh
@@ -30,9 +42,14 @@
 
 5. Open `http://<this computer's address>:8787`. Any username works, with the password you chose.
 
-Books already in the library folders are listed straight away. Covers and details fill in over a few minutes.
+Books already in `Author/Title/` or `Author/Series/02 - Title/` folders are listed straight away. Their covers and details are looked up one at a time in the background, which can take hours for a large library.
 
 The connection isn't encrypted. Keep it on your home network, and don't forward the port on your router.
+
+If you use a qBittorrent username and password instead of a key:
+
+1. In `compose.yml`, replace the `QBIT_API_KEY_FILE` line with `QBIT_USERNAME` and `QBIT_PASSWORD_FILE: /run/secrets/qbit_password`.
+2. Change `qbit_api_key` to `qbit_password` in both secrets lists, and save the password as `secrets/qbit_password`.
 
 ## Settings
 
@@ -59,14 +76,14 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 1. Check the rules of each site you plan to use, including any on automated tools.
 2. Set `TRACKER_ACCESS: "on"` in `compose.yml`. Keep the quotes.
 3. Run `docker compose up -d`.
-4. In Fablarr, open Settings and tick the sites it may search. None are ticked at first.
+4. In Fablarr, open Settings, tick the sites it may search and press **Save changes**. None are ticked at first.
 5. Leave automatic search off until you've picked a few books yourself and like the results.
 
 To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
 
 ## Update and back up
 
-Everything Fablarr knows is in `data/fablarr.db`. Treat copies of it as private, because saved search results can include your Prowlarr key.
+Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because saved search results can include your Prowlarr key. Back up `compose.yml` and `secrets` separately.
 
 ```sh
 mkdir -p backups
@@ -75,7 +92,7 @@ git pull
 docker compose up -d --build
 ```
 
-Run `git pull` where the code is. An update brings the records up to date by itself. To go back, use the older code and put the backup in place while Fablarr is stopped.
+Fablarr updates its records when it starts. To go back, stop it, move the whole `data` folder aside and make a new one. Copy the backup into it as `fablarr.db`, then build the older code.
 
 ## If something's wrong
 

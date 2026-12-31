@@ -6,7 +6,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 
 ## What it does
 
-- **Library:** browse by author, series, narrator or genre, with search and filters. Each series shows which books you're missing.
+- **Library:** browse by author, series, narrator or genre, with search and filters. See which books you're missing in series Fablarr recognizes.
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
 - **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
@@ -30,6 +30,6 @@ Open http://127.0.0.1:8799. The demo uses made-up books, a pretend Prowlarr and 
 
 ## It starts locked
 
-A new install can't search or download anything until you set `TRACKER_ACCESS` to `on`. Even then, it only searches the sites you tick in Settings, and automatic search stays off until you turn it on. See [Unlock it](docs/setup.md#unlock-it).
+A new install can look up books, but it can't search torrent sites or download anything until you set `TRACKER_ACCESS` to `on`. Then it only searches the sites you tick in Settings. Automatic search is off at first. See [Unlock it](docs/setup.md#unlock-it).
 
 You're responsible for following the rules of every site you use it with, including any on automated tools.
