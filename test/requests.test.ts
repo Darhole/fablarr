@@ -81,6 +81,31 @@ test("a request never touches a book the owner added", async () => {
   assert.equal(app.store.items().length, 1);
 });
 
+test("someone waiting follows a book that's approved for someone else", async () => {
+  const { app, ask, call, page } = await asking();
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  const first = await ask(zoe);
+  await ask(sam);
+  await page(`/asks/${first.request.id}/approve`, {});
+  assert.equal((await call(zoe, "GET", "/requests")).me.limit.left, 9);
+  await call(zoe, "DELETE", `/requests/${first.request.id}`); // before Sam or the owner looks again
+  const { me, requests } = await call(sam, "GET", "/requests");
+  assert.deepEqual([app.store.items().length, requests[0].status, me.limit.left], [1, "looking", 10]);
+  await call(sam, "DELETE", `/requests/${requests[0].id}`);
+  assert.equal(app.store.items().length, 0);
+});
+
+test("a lowered limit says when there's really a place again", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { ask, call, page } = await asking(many);
+  await ask(zoe, 0);
+  t.mock.timers.tick(3600e3);
+  const second = await ask(zoe, 1);
+  await page("/people", { id: zoe, allowed: true, max: 1 });
+  const { limit } = (await call(zoe, "GET", "/requests")).me;
+  assert.deepEqual([limit.left, limit.nextAt], [0, second.request.askedAt + 7 * 24 * 3600e3]);
+});
+
 test("a download that needs attention can't be withdrawn", async () => {
   const { app, ask, call } = await asking();
   const { request } = await ask(zoe);

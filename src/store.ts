@@ -158,6 +158,8 @@ export class Store {
       .prepare("INSERT INTO items (id, kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, kind, bookKey(book), JSON.stringify(book), status, filePath, now);
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('lastItemId', ?)").run(String(id));
+    // Whoever is waiting for this book now follows it, for free.
+    this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?").run(id, kind, bookKey(book));
     return this.item(id);
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {

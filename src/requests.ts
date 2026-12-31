@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import type { App } from "./app.ts";
 import { bookKey } from "./lookup.ts";
-import type { AskStatus, Person, StoredAsk } from "./store.ts";
+import type { Person, StoredAsk } from "./store.ts";
 import type { Book, Item, Kind } from "./types.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -51,7 +51,7 @@ export class Requests {
     const found = await this.#app.lookup.find(q, ...WAITS).catch(() => {
       throw new Refused(502, "The book lookups can't be reached right now. Try again later");
     });
-    const asks = this.#asks(person.id);
+    const asks = this.#app.store.asks(person.id);
     return {
       books: found.map((b) => {
         const book = { ...b, cover: b.cover?.startsWith("https://") ? b.cover : null };
@@ -69,7 +69,7 @@ export class Requests {
   }
 
   list(person: Person): unknown {
-    return { me: this.#me(person), requests: this.#asks(person.id).map((a) => this.#view(a)) };
+    return { me: this.#me(person), requests: this.#app.store.asks(person.id).map((a) => this.#view(a)) };
   }
 
   ask(person: Person, bookId: unknown, kind: unknown): unknown {
@@ -81,13 +81,14 @@ export class Requests {
 
     const me = this.#me(person);
     const known = store.findItem(kind, book);
-    const before = this.#mine(this.#asks(person.id), kind, book, known);
+    const before = this.#mine(store.asks(person.id), kind, book, known);
     if (before && (!known || this.#state(before).status !== "declined")) return { request: this.#view(before), me };
     if (!me.canAsk) throw new Refused(403, "You can't ask for books yet. Ask the server's admin");
     if (!known && me.limit?.left === 0) throw new Refused(409, "You've used all your requests for now");
 
     let ask: StoredAsk;
-    if (before && known) ask = this.#join(before, known); // declined once, but on the list now
+    if (before && known) // declined once, but on the list now
+      ask = store.updateAsk(before, { status: "approved", itemId: known.id, reason: null, added: false, counts: false });
     else {
       const waits = !known && !person.admin && store.askSettings().askFirst;
       const item = waits ? null : (known ?? this.#app.add(kind, book));
@@ -103,7 +104,7 @@ export class Requests {
 
   withdraw(person: Person, id: number): unknown {
     const { store } = this.#app;
-    const ask = this.#asks(person.id).find((a) => a.id === id);
+    const ask = store.asks(person.id).find((a) => a.id === id);
     if (!ask) throw new Refused(404, "That request isn't there any more");
     if (!this.#view(ask).canWithdraw) throw new Refused(409, "It's too late to withdraw that one");
     store.removeAsk(id);
@@ -121,14 +122,14 @@ export class Requests {
 
   /** Requests that need a yes or no. */
   waiting() {
-    return this.#asks(null, "waiting").filter((a) => a.status === "waiting")
+    return this.#app.store.asks(null, "waiting")
       .map(({ id, kind, book, name, askedAt }) => ({ id, kind, name, askedAt, title: book.title, authors: book.authors, cover: book.cover }));
   }
 
   decide(id: number, yes: boolean, reason: string | null): void {
     const { store } = this.#app;
-    const ask = this.#asks(null, "waiting").find((a) => a.id === id);
-    if (ask?.status !== "waiting") throw new Error("That request isn't waiting any more");
+    const ask = store.asks(null, "waiting").find((a) => a.id === id);
+    if (!ask) throw new Error("That request isn't waiting any more");
     if (!yes) return void store.updateAsk(ask, { status: "declined", reason });
     const item = this.#app.add(ask.kind, ask.book);
     const added = item.status === "wanted"; // or else it turned out to be in the library
@@ -136,20 +137,6 @@ export class Requests {
   }
 
   // Working things out
-
-  /** A waiting request joins its book if that got on the list another way. */
-  #asks(person: string | null, status: AskStatus | null = null): StoredAsk[] {
-    const { store } = this.#app;
-    return store.asks(person, status).map((a) => {
-      const known = a.status === "waiting" ? store.findItem(a.kind, a.book) : null;
-      return known ? this.#join(a, known) : a;
-    });
-  }
-
-  /** Follows a book that's there anyway, for free. */
-  #join(ask: StoredAsk, item: Item): StoredAsk {
-    return this.#app.store.updateAsk(ask, { status: "approved", itemId: item.id, reason: null, added: false, counts: false });
-  }
 
   #state(ask: StoredAsk): { status: "waiting" | "declined" | (typeof PROGRESS)[Item["status"]]; reason: string | null } {
     if (ask.status !== "approved") return { status: ask.status, reason: ask.reason };
@@ -179,12 +166,12 @@ export class Requests {
     if (person.admin) return { name: person.name, canAsk: true, limit: null };
     const { maxAsks, askDays } = this.#app.store.askSettings();
     const max = person.max ?? maxAsks;
-    const used = this.#asks(person.id)
+    const used = this.#app.store.asks(person.id)
       .filter((a) => a.counts && a.askedAt > Date.now() - askDays * DAY && this.#state(a).status !== "declined");
-    const oldest = used.at(-1); // they come newest first
+    const next = used[Math.min(max, used.length) - 1]; // they come newest first
     return {
       name: person.name, canAsk: person.allowed,
-      limit: { max, days: askDays, left: Math.max(0, max - used.length), nextAt: oldest ? oldest.askedAt + askDays * DAY : null },
+      limit: { max, days: askDays, left: Math.max(0, max - used.length), nextAt: next ? next.askedAt + askDays * DAY : null },
     };
   }
 }
