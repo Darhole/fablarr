@@ -222,7 +222,9 @@ function source(savePath: string, name: string, cfg: Folders): string {
   const rel = path.posix.relative(cfg.qbitMediaDir, path.posix.join(savePath, name));
   if (rel.startsWith("..") || path.posix.isAbsolute(rel)) throw new NeedsAttention("The download isn't in the media folder");
   const file = path.join(cfg.mediaDir, rel);
-  const downloads = realpathSync(path.join(cfg.mediaDir, "Downloads"));
+  const root = path.join(cfg.mediaDir, "Downloads");
+  if (!lstatSync(root).isDirectory()) throw new NeedsAttention("Downloads must be a real folder");
+  const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention("A file isn't a normal file inside Downloads");
   return file;
@@ -242,7 +244,7 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 export function linkBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false): string {
   const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(savePath, l.from, cfg), to: l.to }));
   const library = path.join(cfg.mediaDir, LIBRARY[item.kind]);
-  if (!statSync(library, { throwIfNoEntry: false })?.isDirectory())
+  if (!lstatSync(library, { throwIfNoEntry: false })?.isDirectory())
     throw new NeedsAttention(`The ${LIBRARY[item.kind]} library folder doesn't exist`);
 
   const target = targetDir(cfg.mediaDir, item);

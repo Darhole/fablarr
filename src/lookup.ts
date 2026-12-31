@@ -32,7 +32,7 @@ export class Lookup {
 
   async #json(url: string): Promise<any> {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000) });
       if (res.ok) return await readJson(res);
     } catch {
       // Falls through to the same message.

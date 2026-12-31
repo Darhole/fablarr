@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { alreadyLinked, bookFacts, groupFiles, linkBook, planFiles, safeName, scanLibrary, targetDir } from "../src/importer.ts";
@@ -190,4 +190,16 @@ test("dots and spaces can't climb out of a folder, and huge torrents are still q
   const start = performance.now();
   assert.equal(groupFiles("ebook", files).length, 5000);
   assert.ok(performance.now() - start < 1500);
+});
+
+test("neither root can redirect imports through a symbolic link", () => {
+  for (const dir of ["Downloads", "Audiobooks"]) {
+    const { cfg, files, src } = setup(["book.m4b"]);
+    const root = path.join(cfg.mediaDir, dir);
+    renameSync(root, root + "-real");
+    symlinkSync(dir === "Downloads" ? root + "-real" : src(""), root);
+    assert.throws(() => linkBook(item, SAVE, files, cfg), /folder/);
+    assert.deepEqual(readdirSync(src("")), ["book.m4b"]);
+    assert.equal(statSync(src("book.m4b")).nlink, 1);
+  }
 });
