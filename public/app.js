@@ -140,6 +140,7 @@ function keyRow(key) {
     const hidden = field.value === dots;
     field.value = hidden ? key : dots;
     show.textContent = hidden ? "Hide" : "Show";
+    show.classList.toggle("revealed", hidden);
   });
   const sure = (title, text, method, done) => () => openDialog(title, h("p", {}, text),
     h("div", { class: "actions" }, button("Cancel", closeDialog), button(title, change(method, done), { class: "main" })));
@@ -156,9 +157,9 @@ function keyRow(key) {
   return box;
 }
 
-/** Saves some of the settings. The rest go along as they were last saved, so edits on other tabs wait for their own Save. */
+/** Saves only what's given, so edits on other tabs wait for their own Save. */
 async function saveSettings(change) {
-  await api("POST", "/settings", { ...state.settings, sitesVersion: state.sitesVersion, ...change });
+  await api("POST", "/settings", change);
   await refresh(false);
   toast("Settings saved");
 }
@@ -190,7 +191,7 @@ function prowlarrIndexers() {
 
 function searching() {
   const s = state.settings;
-  const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
+  const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked, id: "auto-search" });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
     .map(([value, title]) => h("option", { value, selected: s.preference === value }, title)));
@@ -238,7 +239,10 @@ const tabs = { media: "Media Management", indexers: "Indexers", clients: "Downlo
 /** Every tab is drawn at once and one is shown, so changing tabs keeps unsaved edits. */
 function settings() {
   const sites = prowlarrIndexers();
-  const services = connections(sites.load);
+  const services = connections(() => {
+    $("auto-search").checked = state.settings.autoSearch; // a new Prowlarr address switches it off
+    return sites.load();
+  });
   const panels = {
     media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet],
     searching: searching(), requests: requests(), discord: discord(), general: [services.hardcover, services.password],
@@ -254,6 +258,7 @@ function showTab() {
     if (a.hash === "#settings/" + tab) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  document.querySelector(".revealed")?.click(); // the request key doesn't stay in view
   for (const panel of document.querySelectorAll(".preferences")) panel.hidden = panel.id !== "settings-" + tab;
 }
 

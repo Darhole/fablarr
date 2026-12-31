@@ -118,7 +118,7 @@ export function connections(prowlarrChanged) {
   const draw = {
     media: ({ layout }) => media(layout, () => load("media")),
     prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
-    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit", "media")),
+    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit")),
     usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => load("usenet")),
     hardcover: ({ fields }) => connection("hardcover", "Hardcover", fields, () => load("hardcover")),
     password: ({ passwordFixed }) => h("section", {}, h("h2", {}, "Fablarr password"), passwordFixed ? line("Password set in compose.yml") : passwordForm()),

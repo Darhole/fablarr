@@ -139,3 +139,20 @@ test("opening Settings shows migrated ticks without reapproving a replacement", 
   app.prowlarr.sites = async () => [{ ...first, identity: "different" }];
   assert.equal((await list())[0].selected, false);
 });
+
+test("each tab of Settings saves only its own part, and works while Prowlarr is away", async () => {
+  const { app, settings } = await setup();
+  settings({ autoSearch: true, ignoreWords: ["retail"], retention: 9 });
+  const { identities } = app.store.settings();
+  const url = await serveApp(app);
+  const save = async (data: object) => (await signedIn(url + "/api/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).status;
+  app.prowlarr.sites = async () => { throw new Error("Away"); };
+  assert.equal(await save({ autoSearch: false }), 200);
+  assert.equal(await save({ ignoreWords: ["new"] }), 200);
+  const saved = app.store.settings();
+  assert.deepEqual([saved.autoSearch, saved.ignoreWords, saved.retention, saved.siteIds, saved.identities], [false, ["new"], 9, [1], identities]);
+  assert.equal(await save({ siteIds: [1], identities, sitesVersion: app.connections.sitesVersion }), 400); // these need checking
+  assert.equal(await save({ siteIds: [] }), 400); // from an old page
+  assert.equal(await save({ siteIds: [], sitesVersion: app.connections.sitesVersion }), 200);
+  assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[], ["new"]]);
+});
