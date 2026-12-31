@@ -5,7 +5,7 @@
 ### Installation and upgrades
 
 - New installations use a one-time setup code from the container log. Choose a password and configure services in Settings.
-- Existing Compose values and secret files still take priority. Keep your current settings to retain the old layout and qBittorrent login.
+- Compose values and secret files take priority over page settings.
 - [Back up the database](docs/setup.md#update-and-back-up) before updating. Changing Prowlarr’s address clears saved results and selected sites and switches automatic search off.
 
 ### Download clients and storage

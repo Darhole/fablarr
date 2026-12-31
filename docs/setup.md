@@ -40,7 +40,7 @@ Use a trusted home network. The connection uses plain HTTP. Keep the port off th
 5. In **Settings > Connections**, enter each service’s address as seen from Docker. Use **Test**, then the service’s **Save** button before moving on.
    - **Prowlarr** usually uses `http://prowlarr:9696` on the same Docker network. Paste its API key.
    - **Download client** lets you [choose the client](#download-client). If your folders differ from the defaults, save [Media Management](#media-management) first. The client can start importing as soon as you save its login.
-   - **Hardcover** is optional. Paste its catalogue key if you have one.
+   - **Hardcover** is optional. Paste its catalogue key if you have one. Use **Remove key** to clear a key saved here.
 
 Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, site selections and automatic search. Check any folder or category warnings. Fablarr checks the client every 20 seconds. Only the client can confirm it has permission to write downloads.
 
@@ -130,6 +130,8 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 4. In Fablarr, open Settings, tick the sites it may search and press **Save changes**. None are ticked at first.
 5. Leave automatic search off until you've picked a few books yourself and like the results.
 
+If a selected indexer disappears, is disabled or its identity changes in Prowlarr, Fablarr clears the selection and turns automatic search off when it detects the change. Reload Settings, check the list and tick the sites you trust again.
+
 To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
 
 ## Let people ask for books in Silo
@@ -186,6 +188,8 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Deluge refuses the password or reports no connection | Use the Web UI password and the `/json` path. Open the Web UI and connect it to the intended daemon. |
 | rTorrent refuses the request | Check the proxy’s HTTP Basic login and XML-RPC path, usually `/RPC2`. Keep the raw SCGI socket private. |
 | Test works but a job is missing from Activity | Check [how your client identifies manual downloads](using.md#torrents-you-add-yourself), then allow 20 seconds. For Deluge, the job’s save path must match the configured download folder exactly. |
+| Media paths changed | Check the mount and `MEDIA_DIR`. In **Media Management**, correct all four paths and press **Save folders** to resume imports and automatic searches. |
+| Transmission has both book labels | Remove the extra label from the job. Fablarr pauses client checks until each job has at most one book label. |
 | rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
 | "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
 | Import fails with `EXDEV` | Mount the common parent of the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. |
