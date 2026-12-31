@@ -55,6 +55,13 @@ button, input, select { font: inherit; color: inherit; }
 button, input:is([type=text],[type=search]), select {
   min-height: 40px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); max-width: 100%;
 }
+/* Safari ignores padding on its own dropdowns, so they're drawn here. */
+select {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23918a82' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 14px;
+}
 button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font-size: 14px; font-weight: 500; }
 button:hover { border-color: var(--accent); color: var(--accent); }
 button.main { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
