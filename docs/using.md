@@ -19,7 +19,7 @@ Adding a book only puts it on the wanted list.
 The books you don't have yet.
 
 - **Get best match** searches and downloads the best clear match. If nothing is clear, it leaves the choice to you.
-- **Choose version** shows every result with its format, size, seeders and anything doubtful about it.
+- **Choose version** shows every result with its format, size, seeders and anything doubtful about it. If a site doesn't say how many seeders there are, it shows "Seeders unknown".
 - **Editions** lists the different recordings of an audiobook. Pick one, and only releases that name its narrator will match.
 - **Details** has everything else: the required narrator, correcting the title, author or series, and removing the book from the list. Removing it never touches any files.
 
