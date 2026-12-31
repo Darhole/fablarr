@@ -56,7 +56,7 @@ async function refresh(redraw = true) {
   const attention = state.downloads.filter((d) => ["attention", "unmatched"].includes(d.status)).length;
   $("wanted-count").textContent = wanted || "";
   $("activity-count").textContent = attention || "";
-  $("problems").replaceChildren(...Object.entries(state.problems).filter(([, p]) => p)
+  $("problems").replaceChildren(...(state.locked ? [h("p", {}, "Searching and downloading are locked. Nothing can reach a tracker.")] : []), ...Object.entries(state.problems).filter(([, p]) => p)
     .map(([name, p]) => h("p", {}, `${name === "prowlarr" ? "Prowlarr" : "qBittorrent"}: ${p}`)));
   if (redraw) draw();
 }
@@ -96,12 +96,12 @@ const pages = {
         h("div", { class: "grow" }, h("strong", {}, i.title), line(i.authors.join(", "), seriesText(i)), line(kindName(i.kind), LABEL[i.status], i.wantNarrator && `read by ${i.wantNarrator}`),
           i.note && h("div", { class: "warn" }, i.note)),
         h("div", { class: "actions" },
-          i.status === "wanted" && button("Get best match", async () => {
+          !state.locked && i.status === "wanted" && button("Get best match", async () => {
             const { grabbed } = await api("POST", `/items/${i.id}/auto`);
             await refresh();
             toast(grabbed ? `Downloading ${i.title}` : "No clear match. Choose one yourself, or wait");
           }, { class: "main" }),
-          i.status !== "downloading" && button("Choose", () => choose(i)),
+          !state.locked && i.status !== "downloading" && button("Choose", () => choose(i)),
           i.kind === "audiobook" && i.status === "wanted" && button("Narrator", () => narrator(i)),
           button("Remove", async () => { await api("DELETE", `/items/${i.id}`); await refresh(); toast(`Took ${i.title} off the list`); }),
         ))))
@@ -133,7 +133,7 @@ const pages = {
   settings() {
     const s = state.settings;
     const sites = h("div", {}, h("p", { class: "soft" }, "Asking Prowlarr…"));
-    const auto = h("input", { type: "checkbox", checked: s.autoSearch });
+    const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
     const words = h("input", { type: "text", value: s.ignoreWords.join(", "), size: 50, id: "ignore" });
     let boxes = null;
     api("GET", "/sites").then((list) => {

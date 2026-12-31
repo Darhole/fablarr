@@ -4,6 +4,7 @@ import { get } from "node:http";
 import path from "node:path";
 import { after, test } from "node:test";
 import { App } from "../src/app.ts";
+import { loadConfig } from "../src/config.ts";
 import { Prowlarr } from "../src/prowlarr.ts";
 import { createWebServer } from "../src/server.ts";
 import type { Book } from "../src/types.ts";
@@ -95,9 +96,40 @@ test("an unclear result waits for a person", async () => {
 
 test("won't follow a link that leaves Prowlarr", async () => {
   const { prowlarr } = await setup();
-  const p = new Prowlarr({ url: prowlarr.url, apiKey: "test-key" });
+  const p = new Prowlarr({ url: prowlarr.url, apiKey: "test-key" }, false);
   await assert.rejects(p.fetchTorrent("http://site.invalid/x"), /doesn't go through/);
   await assert.rejects(p.fetchTorrent(`${prowlarr.url}/1/redirect`), /Redirect/);
+});
+
+test("while locked, nothing can search, fetch or add a torrent", async () => {
+  const { app, cfg, prowlarr, qbit, enable } = await setup();
+  enable({ autoSearch: true });
+  const item = app.add("audiobook", harbor);
+  const [release] = await app.search(item.id); // a result saved before it was locked
+  const before = [prowlarr.requests.length, qbit.torrents.length];
+
+  const locked = new App({ ...cfg, locked: true });
+  assert.equal(locked.store.settings().autoSearch, true);
+  await assert.rejects(locked.search(item.id), /locked/);
+  await assert.rejects(locked.searchAndGrab(item.id), /locked/);
+  await assert.rejects(locked.grab(release!.id), /locked/);
+  await locked.autoSearch(Date.now() + 48 * 60 * 60 * 1000);
+  // Each part refuses by itself too.
+  await assert.rejects(locked.prowlarr.search(item, [1]), /locked/);
+  await assert.rejects(locked.prowlarr.fetchTorrent(`${prowlarr.url}/1/download?file=x`), /locked/);
+  await assert.rejects(locked.qbit.add({ magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }, "Audiobooks", "/x"), /locked/);
+  await locked.checkDownloads();
+  assert.deepEqual([prowlarr.requests.length, qbit.torrents.length], before);
+  assert.ok(!qbit.paths.includes("/api/v2/torrents/add"));
+  assert.equal((await locked.prowlarr.sites()).length, 2); // the list of sites still works
+});
+
+test("is locked unless the server says otherwise", () => {
+  for (const [value, expected] of [[undefined, true], ["", true], ["true", true], ["off", true], ["on", false]] as const) {
+    if (value === undefined) delete process.env.TRACKER_ACCESS;
+    else process.env.TRACKER_ACCESS = value;
+    assert.equal(loadConfig().locked, expected, String(value));
+  }
 });
 
 test("picks up torrents added by hand", async () => {

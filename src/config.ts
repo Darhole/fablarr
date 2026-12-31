@@ -6,7 +6,16 @@ function read(name: string, fallback = ""): string {
   return file ? readFileSync(file, "utf8").trim() : (process.env[name] ?? fallback);
 }
 
+/** Thrown by everything that could lead to a tracker while the lock is on. */
+export class Locked extends Error {
+  constructor() {
+    super("Searching and downloading are locked");
+  }
+}
+
 export interface Config {
+  /** On unless TRACKER_ACCESS is exactly "on". The web page can't change it. */
+  locked: boolean;
   port: number;
   bind: string;
   dataDir: string;
@@ -25,6 +34,7 @@ export interface Config {
 export function loadConfig(): Config {
   const mediaDir = read("MEDIA_DIR", "/mnt/media");
   return {
+    locked: read("TRACKER_ACCESS") !== "on",
     port: Number(read("PORT", "8787")),
     bind: read("BIND", "127.0.0.1"),
     dataDir: read("DATA_DIR", "/config"),

@@ -86,7 +86,7 @@ export function createWebServer(app: App): Server {
     const is = (pattern: RegExp) => (m = pattern.exec(route)) !== null;
 
     if (route === "GET /state")
-      return { items: store.items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), problems: app.problems };
+      return { items: store.items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), locked: app.cfg.locked, problems: app.problems };
     if (route === "GET /find") return app.lookup.find(str(url.searchParams.get("q"), 200));
     if (route === "GET /series") return app.lookup.series(str(url.searchParams.get("id"), 20));
     if (route === "GET /sites") return app.prowlarr.sites();

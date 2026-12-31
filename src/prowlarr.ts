@@ -1,4 +1,5 @@
 // Talks to Prowlarr only. Nothing here knows or contacts any particular site.
+import { Locked } from "./config.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
 const CATEGORY_ID: Record<Kind, number> = { audiobook: 3030, ebook: 7020 };
@@ -12,7 +13,9 @@ export interface Site {
 export class Prowlarr {
   #url: string;
   #key: string;
-  constructor(cfg: { url: string; apiKey: string }) {
+  #locked: boolean;
+  constructor(cfg: { url: string; apiKey: string }, locked: boolean) {
+    this.#locked = locked;
     this.#url = cfg.url.replace(/\/+$/, "");
     this.#key = cfg.apiKey;
   }
@@ -30,7 +33,7 @@ export class Prowlarr {
     return res.json();
   }
 
-  /** Torrent sites set up in Prowlarr. Keeps only the ID, name and state. */
+  /** Torrent sites set up in Prowlarr. Prowlarr answers this from its own records, without contacting them. Keeps only the ID, name and state. */
   async sites(): Promise<Site[]> {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
     return list
@@ -40,6 +43,7 @@ export class Prowlarr {
 
   /** Searches only the sites given. With none, it refuses: Prowlarr reads an empty list as "all sites". */
   async search(item: Pick<Item, "kind" | "title" | "authors">, siteIds: number[]): Promise<Release[]> {
+    if (this.#locked) throw new Locked();
     if (!siteIds.length) throw new Error("No sites are switched on in Settings");
     const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
     const title = plain(item.title.split(":")[0]!);
@@ -67,6 +71,7 @@ export class Prowlarr {
 
   /** Gets the torrent through Prowlarr. Refuses any link that would go straight to a site. */
   async fetchTorrent(url: string): Promise<{ file: Buffer } | { magnet: string }> {
+    if (this.#locked) throw new Locked();
     if (url.startsWith("magnet:")) return { magnet: url };
     const link = new URL(url);
     if (link.origin !== new URL(this.#url).origin) throw new Error("The download link doesn't go through Prowlarr");

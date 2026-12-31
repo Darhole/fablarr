@@ -32,9 +32,11 @@ export interface FakeRelease { title: string; seeders: number; file: string; ind
 
 export async function fakeProwlarr(results: (query: string, category: string) => FakeRelease[]) {
   const searches: URLSearchParams[] = [];
+  const requests: string[] = [];
   let base = "";
   const server = createServer((req, res) => {
     const url = new URL(req.url!, "http://x");
+    requests.push(url.pathname);
     const json = (v: unknown) => res.end(JSON.stringify(v));
     if (req.headers["x-api-key"] !== "test-key") return void res.writeHead(401).end();
     if (url.pathname === "/api/v1/indexer")
@@ -52,7 +54,7 @@ export async function fakeProwlarr(results: (query: string, category: string) =>
     res.writeHead(404).end();
   });
   base = await listen(server);
-  return { url: base, searches, close: () => server.close() };
+  return { url: base, searches, requests, close: () => server.close() };
 }
 
 export interface FakeTorrent { hash: string; name: string; category: string; save_path: string; progress: number; state: string; files: { name: string; size: number; priority: number }[]; form?: Record<string, string> }
@@ -112,7 +114,7 @@ export function testConfig(over: Partial<Config> = {}): Config {
   const mediaDir = tempDir();
   for (const d of ["Downloads/Audiobooks", "Downloads/Ebooks", "Audiobooks", "Ebooks"]) mkdirSync(path.join(mediaDir, d), { recursive: true });
   return {
-    port: 0, bind: "127.0.0.1", dataDir: tempDir(), mediaDir, qbitMediaDir: "/host/media", allowedHosts: [], password: "",
+    locked: false, port: 0, bind: "127.0.0.1", dataDir: tempDir(), mediaDir, qbitMediaDir: "/host/media", allowedHosts: [], password: "",
     prowlarr: { url: "http://127.0.0.1:1", apiKey: "test-key" }, qbit: { url: "http://127.0.0.1:1", apiKey: "", username: "u", password: "pw" },
     audibleUrl: "http://127.0.0.1:1", openLibraryUrl: "http://127.0.0.1:1", ...over,
   };

@@ -14,6 +14,7 @@ Anything the release title doesn't settle, such as a box set or an unexpected wo
 
 ## Safety
 
+- **It starts locked.** It can't search, fetch a torrent or add one to qBittorrent until the server sets `TRACKER_ACCESS=on`. The web page can't unlock it. While locked it still reads qBittorrent's list and imports finished books.
 - It never moves, renames, edits or deletes a download, and torrents it adds seed without limit.
 - It never overwrites a book. If the folder exists, it stops and tells you.
 - It only searches the Prowlarr sites you tick in Settings. None are ticked at first, and automatic search starts switched off.
@@ -33,6 +34,7 @@ Set these as environment variables. For a secret, use `NAME_FILE` to give the pa
 
 | Name | Default | Meaning |
 |---|---|---|
+| `TRACKER_ACCESS` | off | `on` allows searching and downloading. Anything else keeps the lock on |
 | `PROWLARR_URL` | `http://prowlarr:9696` | |
 | `PROWLARR_API_KEY` | | |
 | `QBIT_URL` | `http://host.docker.internal:8080` | |

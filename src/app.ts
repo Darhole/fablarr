@@ -1,7 +1,7 @@
 // What the app does: add books, search, download, follow and import.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { CATEGORY, type Config } from "./config.ts";
+import { CATEGORY, Locked, type Config } from "./config.ts";
 import { alreadyLinked, linkBook, NeedsAttention, scanLibrary, targetDir } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { best, judge, rank } from "./match.ts";
@@ -30,8 +30,8 @@ export class App {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
     this.lookup = new Lookup(cfg);
-    this.prowlarr = new Prowlarr(cfg.prowlarr);
-    this.qbit = new QBit(cfg.qbit);
+    this.prowlarr = new Prowlarr(cfg.prowlarr, cfg.locked);
+    this.qbit = new QBit(cfg.qbit, cfg.locked);
   }
 
   /** Runs jobs one at a time, so a click and the background check can't both grab or import a book. */
@@ -92,6 +92,7 @@ export class App {
   }
 
   async #search(item: Item): Promise<StoredRelease[]> {
+    if (this.cfg.locked) throw new Locked();
     const { siteIds, ignoreWords } = this.store.settings();
     try {
       const found = await this.prowlarr.search(item, siteIds);
@@ -109,6 +110,7 @@ export class App {
   }
 
   async #grab(release: StoredRelease): Promise<void> {
+    if (this.cfg.locked) throw new Locked();
     const item = this.store.item(release.itemId);
     if (item.status === "have") throw new Error("This book is already in the library");
     if (item.status === "downloading") throw new Error("This book is already downloading");
@@ -143,7 +145,7 @@ export class App {
   /** At most one automatic search per call, and one a day for each book. */
   async autoSearch(now = Date.now()): Promise<void> {
     const { autoSearch, siteIds } = this.store.settings();
-    if (!autoSearch || !siteIds.length || now < this.#searchAfter) return;
+    if (this.cfg.locked || !autoSearch || !siteIds.length || now < this.#searchAfter) return;
     const next = this.store
       .items()
       .filter((i) => i.status === "wanted" && (i.lastSearch ?? 0) < now - DAY)

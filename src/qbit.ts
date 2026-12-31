@@ -1,5 +1,7 @@
 // Adds torrents to qBittorrent and reads their progress. It has no way to
 // pause, move, rename or delete a torrent, and drops tracker links on arrival.
+import { Locked } from "./config.ts";
+
 export interface Torrent {
   hash: string;
   hashV1: string;
@@ -19,7 +21,9 @@ export interface TorrentFile {
 export class QBit {
   #cfg: { url: string; apiKey: string; username: string; password: string };
   #cookie = "";
-  constructor(cfg: { url: string; apiKey: string; username: string; password: string }) {
+  #locked: boolean;
+  constructor(cfg: { url: string; apiKey: string; username: string; password: string }, locked: boolean) {
+    this.#locked = locked;
     this.#cfg = { ...cfg, url: cfg.url.replace(/\/+$/, "") };
   }
 
@@ -81,6 +85,7 @@ export class QBit {
 
   /** Adds a torrent that seeds without limit. */
   async add(torrent: { file: Buffer } | { magnet: string }, category: string, savePath: string): Promise<void> {
+    if (this.#locked) throw new Locked();
     const form = new FormData();
     if ("file" in torrent) form.set("torrents", new Blob([new Uint8Array(torrent.file)]), "book.torrent");
     else form.set("urls", torrent.magnet);
