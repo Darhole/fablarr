@@ -28,8 +28,9 @@ function pageFile(pathname: string): { file: URL; type: string } | null {
   const file = new URL(`../public/${name}`, import.meta.url);
   return existsSync(file) ? { file, type: TYPES[name.split(".").pop()!]! } : null;
 }
-/** Other apps ask for books here. It has its own key, which opens nothing else. */
+
 const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+/** Other apps ask for books here. It has its own key, which opens nothing else. */
 const REQUEST_API = "/api/requests/v1/";
 const HEADERS = {
   "Content-Security-Policy": "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
