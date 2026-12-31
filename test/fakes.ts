@@ -58,7 +58,7 @@ export async function fakeProwlarr(results: (query: string, category: string) =>
   return { url: base, searches, requests, close: () => server.close() };
 }
 
-export interface FakeTorrent { hash: string; name: string; category: string; save_path: string; progress: number; state: string; files: { name: string; size: number; priority: number }[]; form?: Record<string, string> }
+export interface FakeTorrent { tags?: string; ratio?: number; seeding_time?: number; ratio_limit?: number; hash: string; name: string; category: string; save_path: string; progress: number; state: string; files: { name: string; size: number; priority: number }[]; form?: Record<string, string> }
 
 export async function fakeQbit(opts: { onAdd?: (t: FakeTorrent) => void } = {}) {
   const torrents: FakeTorrent[] = [];
@@ -77,9 +77,16 @@ export async function fakeQbit(opts: { onAdd?: (t: FakeTorrent) => void } = {}) 
     if (url.pathname === "/api/v2/app/version") return void res.end("v5.2.0");
     if (url.pathname === "/api/v2/torrents/categories") return void res.end('{"Audiobooks":{},"Ebooks":{}}');
     if (url.pathname === "/api/v2/torrents/info")
-      return void res.end(JSON.stringify(torrents.filter((t) => t.category === url.searchParams.get("category")).map(({ files, form, ...t }) => ({ ...t, infohash_v1: t.hash, tracker: "http://tracker.invalid/SECRET" }))));
+      return void res.end(JSON.stringify(torrents.filter((t) => !url.searchParams.has("category") || t.category === url.searchParams.get("category")).map(({ files, form, ...t }) => ({ ...t, infohash_v1: t.hash, tracker: "http://tracker.invalid/SECRET" }))));
     if (url.pathname === "/api/v2/torrents/files")
       return void res.end(JSON.stringify(torrents.find((t) => t.hash === url.searchParams.get("hash"))?.files ?? []));
+    if (url.pathname === "/api/v2/torrents/delete") {
+      const query = new URLSearchParams(body.toString());
+      const index = torrents.findIndex(t => t.hash === query.get("hashes"));
+      if (index < 0 || query.get("deleteFiles") !== "false") return void res.writeHead(400).end();
+      torrents.splice(index, 1);
+      return void res.end("Ok.");
+    }
     if (url.pathname === "/api/v2/torrents/add") {
       const form = await new Response(new Uint8Array(body), { headers: { "content-type": req.headers["content-type"]! } }).formData();
       const file = Buffer.from(await (form.get("torrents") as Blob).arrayBuffer());
@@ -88,7 +95,7 @@ export async function fakeQbit(opts: { onAdd?: (t: FakeTorrent) => void } = {}) 
       const text: Record<string, string> = {};
       form.forEach((v, k) => typeof v === "string" && (text[k] = v));
       const t: FakeTorrent = {
-        hash: infoHash(file), name: file.toString("utf8", start, start + Number(name[1])), category: text.category!,
+        tags: text.tags, hash: infoHash(file), name: file.toString("utf8", start, start + Number(name[1])), category: text.category!,
         save_path: text.savepath!, progress: 0, state: "downloading", files: [], form: text,
       };
       torrents.push(t);
@@ -163,6 +170,13 @@ export function fakeUsenet(client: string) {
       const name = sab ? /name="nzbname"\r\n\r\n(.*)\r\n/.exec(body)?.[1] : rpc.params[0].slice(0, -4);
       jobs.push({ name, labels: [], status: "", path: "", body: sab ? body : Buffer.from(rpc.params[1], "base64").toString(), category });
       return void reply(sab ? { status: true, nzo_ids: ["job-" + jobs.length] } : jobs.length);
+    }
+    if (sab ? url.searchParams.get("name") === "delete" : method === "editqueue") {
+      const valid = sab ? url.searchParams.get("value") === "job-1" && url.searchParams.get("del_files") === "0"
+        : rpc.params[0] === "HistoryDelete" && rpc.params[3][0] === 1;
+      if (!valid) return void res.writeHead(400).end();
+      jobs.shift();
+      return void reply(sab ? { status: true } : true);
     }
     const history = method === "history";
     const slots = jobs.flatMap((j, i) => history !== !!j.status ? [] : [sab ?

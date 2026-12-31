@@ -17,5 +17,7 @@ test("opens a database saved by 086e30c with a custom category and an imported t
   assert.equal(layout.audiobook.rename, false);
   assert.equal(layout.audiobook.naming, "series");
   assert.equal(app.store.download("a".repeat(40))?.status, "imported");
+  assert.equal(app.store.sent("a".repeat(40)), undefined);
+  assert.deepEqual(app.store.rules(), { mode: "forever", ratio: 0, days: 0, torrents: false, torrentFiles: false, usenet: false, usenetFiles: false });
   app.store.close();
 });

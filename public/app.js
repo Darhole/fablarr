@@ -240,7 +240,7 @@ function settings() {
   const sites = prowlarrIndexers();
   const services = connections(sites.load);
   const panels = {
-    media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet],
+    media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet, services.seeding],
     searching: searching(), requests: requests(), discord: discord(), general: [services.hardcover, services.password],
   };
   return [heading("Settings"),
@@ -296,7 +296,7 @@ function draw() {
   $("page").replaceChildren(...pages[page()]());
   showTab();
 }
-const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover", discord: "Discord" };
+const serviceNames = { cleanup: "Download cleanup", folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover", discord: "Discord" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";

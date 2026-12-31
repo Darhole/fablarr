@@ -116,6 +116,7 @@ function passwordForm() {
 /** The parts of Settings about other programs. Saving one draws only that part again, so edits elsewhere stay. */
 export function connections(prowlarrChanged) {
   const draw = {
+    seeding: ({ rules }) => seeding(rules, () => load("seeding")),
     media: ({ layout }) => media(layout, () => load("media")),
     prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
     qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit")),
@@ -234,4 +235,41 @@ function chooseBooks() {
   count();
   show();
   openDialog("Rename existing books", line("Uses saved Media Management settings. Hard-linked downloads are unaffected."), find, preview, list);
+}
+
+function seeding(saved, reload) {
+  const mode = h("select", {}, [["forever", "Forever"], ["client", "The client’s own rules"], ["limits", "Ratio or days"]]
+    .map(([value, label]) => h("option", { value, selected: saved.mode === value }, label)));
+  const ratio = h("input", { type: "number", min: 0, step: "any", value: saved.ratio });
+  const days = h("input", { type: "number", min: 0, step: 1, value: saved.days });
+  const limits = h("div", {}, h("label", {}, "Ratio", ratio), h("label", {}, "Days seeding", days),
+    line("Zero skips a limit. The first limit reached counts."));
+  const checks = {};
+  function removal(key, label) {
+    const client = checks[key] = h("input", { type: "checkbox", checked: saved[key] });
+    const files = checks[key + "Files"] = h("input", { type: "checkbox", checked: saved[key + "Files"] });
+    client.onchange = () => { files.disabled = !client.checked; };
+    client.onchange();
+    return h("div", {}, h("label", { class: "check" }, client, "Remove finished " + label + " from the client"),
+      h("label", { class: "check" }, files, "Also delete the imported files from Downloads"));
+  }
+  const torrents = removal("torrents", "torrents");
+  mode.onchange = () => {
+    limits.hidden = mode.value !== "limits";
+    torrents.hidden = mode.value === "forever";
+  };
+  mode.onchange();
+  return h("section", { class: "editor" }, h("h2", {}, "Seeding and cleanup"),
+    h("label", {}, "Seeding for new torrents", mode), limits,
+    line("qBittorrent supports ratio and days. Transmission and Deluge support ratio. Set rules in rTorrent itself, even for unlimited seeding."),
+    line("Only qBittorrent and Transmission support torrent cleanup. Use a stop action in the client. Forever disables torrent cleanup."),
+    line("Only jobs sent by Fablarr with a verified full import qualify. Shared files, uncertain goals and manual selections stay. Deleting files is permanent."),
+    torrents, removal("usenet", "Usenet jobs"),
+    button("Save seeding and cleanup", async () => {
+      const data = { mode: mode.value, ratio: Number(ratio.value), days: Number(days.value) };
+      for (const [key, input] of Object.entries(checks)) data[key] = input.checked;
+      await api("POST", "/seeding", data);
+      await reload();
+      toast("Seeding and cleanup saved");
+    }, { class: "main" }));
 }

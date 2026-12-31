@@ -1,5 +1,4 @@
-// Adds torrents to qBittorrent and reads their progress. It has no way to
-// pause, move, rename or delete a torrent, and drops tracker links on arrival.
+import { forever } from "./seeding.ts";
 import { Locked, type Config } from "./config.ts";
 import { readBody, readJson } from "./http.ts";
 
@@ -69,7 +68,7 @@ export class QBit {
   }
 
   async list(category: string): Promise<Torrent[]> {
-    const list = await this.#json(`/api/v2/torrents/info?${new URLSearchParams({ category })}`);
+    const list = await this.#json("/api/v2/torrents/info" + (category ? "?" + new URLSearchParams({ category }) : ""));
     return list.map((t) => {
       const state = String(t.state);
       return {
@@ -78,6 +77,9 @@ export class QBit {
         name: String(t.name),
         savePath: String(t.save_path),
         progress: Number(t.progress),
+        tags: String(t.tags ?? "").split(",").map(s => s.trim()),
+        stopped: /^(paused|stopped)UP$/.test(state), ratio: t.ratio, seconds: t.seeding_time,
+        ratioLimit: t.ratio_limit, minutesLimit: t.seeding_time_limit,
         done: Number(t.progress) === 1 && /^(uploading|(stalled|queued|paused|stopped|forced)UP)$/.test(state),
         problem: state === "error" ? "qBittorrent reports an error" : state === "missingFiles" ? "Files are missing" : null,
       };
@@ -89,8 +91,17 @@ export class QBit {
     return list.map((f) => ({ name: String(f.name), size: Number(f.size), wanted: f.priority !== 0 }));
   }
 
-  /** Adds a torrent that seeds without limit. */
-  async add(torrent: { file: Buffer } | { magnet: string }, category: string, savePath: string, check?: () => void): Promise<void> {
+  async all() { return this.list(""); }
+
+  async remove(hash: string) {
+    if (this.#locked) throw new Locked();
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(hash)) throw new Error("Unexpected torrent hash");
+    const body = new URLSearchParams({ hashes: hash, deleteFiles: "false" });
+    const res = await this.#call("/api/v2/torrents/delete", { method: "POST", body });
+    if (!res.ok) throw new Error("qBittorrent refused removal");
+  }
+
+  async add(torrent: { file: Buffer } | { magnet: string }, category: string, savePath: string, check?: () => void, rules = forever, tag = ""): Promise<void> {
     if (this.#locked) throw new Locked();
     const form = new FormData();
     if ("file" in torrent) form.set("torrents", new Blob([new Uint8Array(torrent.file)]), "book.torrent");
@@ -98,9 +109,12 @@ export class QBit {
     form.set("category", category);
     form.set("savepath", savePath);
     form.set("autoTMM", "false");
-    form.set("ratioLimit", "-1");
-    form.set("seedingTimeLimit", "-1");
-    form.set("inactiveSeedingTimeLimit", "-1");
+    if (tag) form.set("tags", tag);
+    if (rules.mode !== "client") {
+      form.set("ratioLimit", String(rules.mode === "limits" && rules.ratio || -1));
+      form.set("seedingTimeLimit", String(rules.mode === "limits" && rules.days * 1440 || -1));
+      form.set("inactiveSeedingTimeLimit", "-1");
+    }
     const res = await this.#call("/api/v2/torrents/add", { method: "POST", body: form }, check);
     if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails.") throw new Error("qBittorrent didn't accept the torrent");
   }

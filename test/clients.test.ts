@@ -161,3 +161,42 @@ test("rTorrent accepts namespaced sizes and rejects incomplete rows", async () =
   await assert.rejects(c.files(hash), /dialect/);
   await assert.rejects(c.list(category), /dialect/);
 });
+
+test("Transmission sets the ratio only on a new ID, uses a private label and keeps data on removal", async () => {
+  const calls: any[] = [];
+  const url = await serve(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const rpc = JSON.parse(body);
+    calls.push(rpc);
+    res.end(JSON.stringify({ result: "success", arguments: { "torrent-added": { hashString: hash } } }));
+  });
+  const c = client(testConfig({ client: "Transmission", qbit: { url, username: "u", password: "pw", apiKey: "" } }));
+  const { forever } = await import("../src/seeding.ts");
+  await c.add({ file }, category, dir, undefined, { ...forever, mode: "limits", ratio: 2 }, "fab-test");
+  await c.remove!(hash);
+  assert.deepEqual(calls.map(r => r.method), ["torrent-add", "torrent-set", "torrent-remove"]);
+  assert.deepEqual(calls[0].arguments.labels, [category, "fab-test"]);
+  assert.deepEqual(calls[1].arguments, { ids: [hash], seedRatioMode: 1, seedRatioLimit: 2, seedIdleMode: 2 });
+  assert.equal(calls[2].arguments["delete-local-data"], false);
+});
+
+test("Deluge can stop at a ratio or inherit the client rules", async () => {
+  const options: any[] = [];
+  const url = await serve(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const rpc = JSON.parse(body);
+    if (rpc.method === "auth.login") res.setHeader("Set-Cookie", "session=test");
+    else options.push(rpc.params.at(-1));
+    res.end(JSON.stringify({ result: hash }));
+  });
+  const c = client(testConfig({ client: "Deluge", qbit: { url, username: "", password: "pw", apiKey: "" } }));
+  const { forever } = await import("../src/seeding.ts");
+  await c.add({ file }, category, dir, undefined, { ...forever, mode: "limits", ratio: 2 });
+  await c.add({ magnet }, category, dir, undefined, { ...forever, mode: "client" });
+  assert.equal(options[0].stop_at_ratio, true);
+  assert.equal(options[0].stop_ratio, 2);
+  assert.equal(options[0].remove_at_ratio, false);
+  assert.equal(options[1].stop_at_ratio, undefined);
+});

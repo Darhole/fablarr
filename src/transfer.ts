@@ -35,8 +35,10 @@ export async function transfer(target: string, sources: { from: string; to: stri
     if (e.code === "EEXIST") throw new Error("This book's folder already exists in the library");
     throw e;
   }
-  writeFileSync(marker, "", { flag: "wx" });
+  let marked = false;
   try {
+    writeFileSync(marker, "", { flag: "wx" });
+    marked = true;
     let copy = method === "copy" || method === "move";
     let checked = false;
     for (const { from, to, size, source } of planned) {
@@ -70,6 +72,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
     if (made.some(f => !unchanged(f.from, f.source) || !unchanged(path.join(target, f.name), f.destination)))
       throw new Error("Files changed during import");
     unlinkSync(marker);
+    marked = false;
     commit(made);
   } catch (e) {
     for (const f of made) {
@@ -77,7 +80,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       if (unchanged(file, f.destination)) unlinkSync(file);
     }
     for (const dir of dirs.slice(1).reverse()) rmdirSync(dir);
-    if (lstatSync(marker, { throwIfNoEntry: false })) unlinkSync(marker);
+    if (marked) unlinkSync(marker);
     rmdirSync(target);
     throw e;
   }

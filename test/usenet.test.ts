@@ -203,3 +203,23 @@ for (const mode of ["shared", "pre-existing"]) test("a single " + mode + " file 
   assert.equal(app.store.item(item.id).status, "attention");
   assert.match(app.store.item(item.id).note!, /Match files/);
 });
+
+for (const client of ["SABnzbd", "NZBGet"]) {
+  test(client + " removes only verified history and optionally the imported download", async () => {
+    const { fake, cfg, app, item } = await news(client);
+    cfg.qbit.username = cfg.qbit.password = "";
+    await app.saveRules({ ...app.store.rules(), usenet: true, usenetFiles: client === "NZBGet" });
+    await app.searchAndGrab(item.id);
+    const job = fake.jobs[0]!;
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const folder = cfg.mediaDir + "/Downloads/Ebooks/Finished";
+    mkdirSync(folder);
+    writeFileSync(folder + "/book.epub", "book");
+    job.path = "/host/media/Downloads/Ebooks/Finished";
+    job.status = client === "SABnzbd" ? "Completed" : "SUCCESS/ALL";
+    await app.checkDownloads();
+    assert.equal(fake.jobs.length, 0, app.problems.cleanup ?? "");
+    assert.equal(statSync(app.store.item(item.id).path + "/book.epub").size, 4);
+    assert.equal(!!statSync(folder + "/book.epub", { throwIfNoEntry: false }), client === "SABnzbd");
+  });
+}

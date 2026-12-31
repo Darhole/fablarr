@@ -48,13 +48,15 @@ export class RTorrent implements Client {
     return (await this.inventory())(category);
   }
 
+  async all() { return (await this.inventory())(""); }
+
   async inventory() {
     const rows: any[][] = await this.#call("d.multicall2", "", "main", "d.hash=", "d.name=", "d.directory=",
       "d.custom1=", "d.completed_bytes=", "d.size_bytes=", "d.complete=", "d.hashing=");
     if (!Array.isArray(rows) || rows.some(r => !Array.isArray(r) || r.length !== 8 ||
       r.slice(0, 4).some(v => typeof v !== "string") || !r.slice(4).every(Number.isSafeInteger)))
       throw new Error("Unexpected rTorrent job details. Check the XML-RPC dialect");
-    return (category: string) => rows.filter(r => r[3] === category).map(([hash, name, dir, , done, size, complete, hashing]) =>
+    return (category: string) => rows.filter(r => !category || r[3] === category).map(([hash, name, dir, , done, size, complete, hashing]) =>
       // Files left out on purpose keep the byte count below the full size, so "complete" decides.
       torrent(hash, name, dir, complete ? 1 : size ? Math.min(done / size, 0.999) : 0, !!complete && !hashing, false));
   }

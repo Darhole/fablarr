@@ -187,7 +187,7 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
-    if (route === "GET /connections") return { fields: app.connections.page(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
+    if (route === "GET /connections") return { fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
     if (route === "GET /sites") {
       const list = await app.sites();
@@ -225,6 +225,7 @@ export function createWebServer(app: App): Server {
       await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old, true)));
       return;
     }
+    if (route === "POST /seeding") return app.saveRules(data);
     if (route === "POST /names") return examples(data, kind(data.kind));
     if (route === "POST /rename") return app.rename(data.books);
     if (route === "POST /media") return app.saveLayout(data);

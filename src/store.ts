@@ -1,3 +1,4 @@
+import { forever, type Rules, type Sent } from "./seeding.ts";
 import { DISCORD_DEFAULTS, type DiscordSettings } from "./discord.ts";
 import type { Direct } from "./indexers.ts";
 // The app's own records, in one SQLite file.
@@ -81,6 +82,7 @@ export class Store {
         wantNarrator TEXT, status TEXT NOT NULL, path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER,
         format TEXT, size INTEGER,
         UNIQUE (kind, key));
+      CREATE TABLE IF NOT EXISTS sent (hash TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, itemId INTEGER, name TEXT, destination TEXT);
       CREATE INDEX IF NOT EXISTS importsByBook ON imports(itemId);
       CREATE TABLE IF NOT EXISTS downloads (
@@ -234,6 +236,26 @@ export class Store {
     // A finished import stays known. One still under way has no book now, and matches again if the book comes back.
     this.#db.prepare("UPDATE downloads SET itemId = NULL, note = NULL, status = CASE status WHEN 'imported' THEN status ELSE 'unmatched' END WHERE itemId = ?").run(id);
     this.#db.prepare("DELETE FROM items WHERE id = ?").run(id);
+  }
+
+  rules(): Rules {
+    const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'seeding'").get();
+    return row ? JSON.parse(String(row.value)) : forever;
+  }
+  saveRules(settings: Rules) {
+    this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('seeding', ?)").run(JSON.stringify(settings));
+  }
+  pendingRemoval() {
+    return this.#db.prepare(`SELECT downloads.* FROM sent JOIN downloads USING (hash)
+      WHERE status = 'imported' AND json_type(data, '$.receipt') = 'object'`).all() as unknown as Download[];
+  }
+  sent(hash: string): Sent | undefined {
+    const row = this.#db.prepare("SELECT data FROM sent WHERE hash = ?").get(hash);
+    return row && JSON.parse(String(row.data));
+  }
+  saveSent(hash: string, sent?: Sent) {
+    if (sent) this.#db.prepare("INSERT OR REPLACE INTO sent VALUES (?, ?)").run(hash, JSON.stringify(sent));
+    else this.#db.prepare("DELETE FROM sent WHERE hash = ?").run(hash);
   }
 
   rememberFiles(itemId: number, files: { source: string; name: string; destination: string }[]) {

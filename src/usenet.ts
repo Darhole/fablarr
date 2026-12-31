@@ -57,6 +57,11 @@ export function usenet(cfg: Config) {
     if (sab) {
       endpoint.search = new URLSearchParams({ mode, apikey: apiKey, output: "json" }).toString();
       if (mode === "queue" || mode === "history") endpoint.searchParams.set("limit", "1000");
+      if (mode === "history" && form) {
+        endpoint.searchParams.set("name", "delete");
+        endpoint.searchParams.set("value", String(params[0]));
+        endpoint.searchParams.set("del_files", "0");
+      }
       body = form;
     } else {
       headers.Authorization = "Basic " + Buffer.from(username + ":" + password).toString("base64");
@@ -98,7 +103,15 @@ export function usenet(cfg: Config) {
       if (!Number.isSafeInteger(id) || id <= 0) throw new Error("NZBGet didn't return a job ID");
       return hash(id, tag);
     },
-    async jobs() {
+    async remove(id: string | number) {
+      if (cfg.locked) throw new Locked();
+      if (sab) {
+        if (typeof id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Unexpected SABnzbd job ID");
+        if ((await call("history", [id], new FormData())).status !== true) throw new Error("SABnzbd refused removal");
+      } else if (!Number.isSafeInteger(id) || !await call("editqueue", ["HistoryDelete", 0, "", [id]]))
+        throw new Error("NZBGet refused removal");
+    },
+    async jobs(inspect?: (paths: string[], complete: boolean) => void) {
       const queue = await call(sab ? "queue" : "listgroups", [0]);
       const history = await call("history", [false]);
       const jobs = new Map<string, Torrent>();
@@ -118,14 +131,20 @@ export function usenet(cfg: Config) {
         const encrypted = sab ? row.labels?.includes("ENCRYPTED") : status === "WARNING/PASSWORD";
         const failed = sab ? status === "Failed" : finished && !done;
         const progress = sab ? Number(row.percentage) / 100 : 1 - row.RemainingSizeMB / row.FileSizeMB;
-        jobs.set(id, { hash: id, hashV1: id, name, savePath, submitted: Number(tag[1]),
+        jobs.set(id, { jobId: sab ? row.nzo_id : row.NZBID, hash: id, hashV1: id, name, savePath, submitted: Number(tag[1]),
           progress: done ? 1 : Math.max(0, Math.min(0.99, progress || 0)), done: done && !encrypted,
           problem: encrypted ? "Encrypted job. Check the password in the Usenet client" : failed ? "Usenet job failed. Check the client history" : null });
       }
       for (const row of sab ? queue.queue.slots : queue) record(row, false);
       for (const row of sab ? history.history.slots : history) record(row, true);
-      for (const job of jobs.values()) if (job.savePath)
-        job.shared = paths.get(path.resolve(job.savePath).toLowerCase())! > 1;
+      for (const job of jobs.values()) if (job.savePath) {
+        const dir = path.resolve(job.savePath).toLowerCase();
+        job.shared = paths.get(dir)! > 1 || [...paths.keys()].some(p => p.startsWith(dir + "/") || dir.startsWith(p + "/"));
+      }
+      const queued = sab ? queue.queue.slots : queue;
+      const finished = sab ? history.history.slots : history;
+      inspect?.([...paths.keys()], (!sab || (queued.length < 1000 && finished.length < 1000)) &&
+        queued.every((r: any) => sab ? r.storage : r.FinalDir || r.DestDir));
       return jobs;
     },
   };

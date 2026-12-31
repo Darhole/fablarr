@@ -1,3 +1,4 @@
+import { forever } from "./seeding.ts";
 import path from "node:path";
 import { Locked, type Config } from "./config.ts";
 import { readBody } from "./http.ts";
@@ -6,7 +7,7 @@ import { torrent, type Torrent } from "./download.ts";
 import { QBit } from "./qbit.ts";
 import { RTorrent } from "./rtorrent.ts";
 
-export type Client = Pick<QBit, "test" | "list" | "files" | "add" | "missingCategories"> & {
+export type Client = Partial<Pick<QBit, "all" | "remove">> & Pick<QBit, "test" | "list" | "files" | "add" | "missingCategories"> & {
   // Clients that return all jobs can share one response across both book types.
   inventory?: () => Promise<(category: string) => Torrent[]>;
 };
@@ -43,7 +44,18 @@ export function client(cfg: Config): Client {
     return (await readBody(res)).toString();
   }
   if (type === "rTorrent") return new RTorrent(body => post(body, true), locked);
+  async function transmissionJobs() {
+    const fields = ["hashString", "name", "labels", "downloadDir", "percentDone", "status", "error", "uploadRatio", "isFinished"];
+    const { torrents } = await transmission("torrent-get", { fields });
+    return torrents.map((t: any) => ({ ...torrent(t.hashString, t.name, t.downloadDir, t.percentDone, ![1, 2].includes(t.status), t.error),
+      tags: t.labels, stopped: t.status === 0, finished: t.isFinished === true, ratio: t.uploadRatio })) as Torrent[];
+  }
   if (type === "Transmission") return {
+    all: transmissionJobs,
+    async remove(hash) {
+      if (locked) throw new Locked();
+      await transmission("torrent-remove", { ids: [hash], "delete-local-data": false });
+    },
     async test() {
       if (!(await transmission("session-get", {})).version) throw new Error("Expected a Transmission version");
     },
@@ -62,11 +74,15 @@ export function client(cfg: Config): Client {
       const t = torrents[0];
       return t.files.map((f: any, i: number) => ({ name: f.name, size: f.length, wanted: t.fileStats[i].wanted }));
     },
-    async add(data, category, dir, check) {
+    async add(data, category, dir, check, rules, tag) {
       if (locked) throw new Locked();
-      const result = await transmission("torrent-add", { "download-dir": dir, labels: [category],
+      const result = await transmission("torrent-add", { "download-dir": dir, labels: tag ? [category, tag] : [category],
         ...("file" in data ? { metainfo: data.file.toString("base64") } : { filename: data.magnet }) }, check);
-      if (!result["torrent-added"]) throw new Error("Transmission didn't add it. Check for an existing copy");
+      const added = result["torrent-added"];
+      if (!added) throw new Error("Transmission didn't add it. Check for an existing copy");
+      if (rules && rules.mode !== "client" && /^[a-f0-9]{40}$/i.test(added.hashString))
+        await transmission("torrent-set", { ids: [added.hashString], seedIdleMode: 2, seedRatioMode: rules.mode === "forever" ? 2 : 1,
+          ...(rules.mode === "limits" ? { seedRatioLimit: rules.ratio } : {}) });
     },
   };
 
@@ -90,6 +106,10 @@ export function client(cfg: Config): Client {
     return answer.result;
   }
   return {
+    async all() {
+      const rows = await deluge("core.get_torrents_status", [{}, ["name", "save_path", "progress"]]);
+      return Object.entries(rows).map(([hash, t]: any) => torrent(hash, t.name, t.save_path, t.progress / 100, false, false));
+    },
     async test() {
       if (!await deluge("web.connected")) throw new Error("Connect the Deluge Web UI to its daemon first");
     },
@@ -107,9 +127,11 @@ export function client(cfg: Config): Client {
       const t = await deluge("core.get_torrent_status", [hash, ["files", "file_priorities"]]);
       return t.files.map((f: any) => ({ name: f.path, size: f.size, wanted: t.file_priorities[f.index] > 0 }));
     },
-    async add(data, _category, download_location, check) {
+    async add(data, _category, download_location, check, rules = forever) {
       if (locked) throw new Locked();
-      const options = { download_location, move_completed: false, stop_at_ratio: false };
+      const options = { download_location, move_completed: false,
+        ...(rules.mode === "client" ? {} : { stop_at_ratio: rules.mode === "limits" }),
+        ...(rules.mode === "limits" ? { stop_ratio: rules.ratio, remove_at_ratio: false } : {}) };
       const id = "file" in data ? await deluge("core.add_torrent_file", ["book.torrent", data.file.toString("base64"), options], check)
         : await deluge("core.add_torrent_magnet", [data.magnet, options], check);
       if (!id) throw new Error("Deluge didn't add the download");

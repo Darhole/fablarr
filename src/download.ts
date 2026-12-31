@@ -9,6 +9,14 @@ export interface Torrent {
   problem: string | null;
   submitted?: number;
   shared?: boolean;
+  tags?: string[];
+  stopped?: boolean;
+  finished?: boolean;
+  ratio?: number;
+  ratioLimit?: number;
+  seconds?: number;
+  minutesLimit?: number;
+  jobId?: string | number;
 }
 export interface TorrentFile {
   name: string;

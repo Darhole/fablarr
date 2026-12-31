@@ -1,3 +1,6 @@
+import { cleanup, separate } from "./cleanup.ts";
+import { randomUUID } from "node:crypto";
+import { forever, rules, type Sent } from "./seeding.ts";
 import { renameBook } from "./rename.ts";
 import { Connections, type Service } from "./connections.ts";
 import { Discord } from "./discord.ts";
@@ -51,7 +54,7 @@ export class App {
   folders: string | null = null;
   categories: string | null = null;
   /** Last problem with each service, or null when it's fine. */
-  readonly problems: { usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
+  readonly problems: { cleanup?: string | null; usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
   #unmatched = new Map<string, { signature: string; until: number; revision: number }>();
@@ -79,6 +82,10 @@ export class App {
         catch (e) { return { id, error: message(e) }; }
       });
     });
+  }
+
+  saveRules(data: Parameters<typeof rules>[0]) {
+    return this.#oneAtATime(async () => this.store.saveRules(rules(data, this.cfg.client)));
   }
 
   saveLayout(data: Layout) {
@@ -396,7 +403,10 @@ export class App {
     const direct = this.store.direct().find(d => d.id === release.siteId);
     if (allowed && !allowed()) throw new Error("Searching was switched off");
     // Claimed first, so the book can't be changed while the torrent is on its way.
+    const settings = this.store.rules();
+    if (release.protocol !== "usenet") rules(settings, this.cfg.client);
     this.store.updateItem(item.id, { status: "downloading", note: null });
+    let sent: Sent | undefined;
     let hash: string;
     try {
       const check = () => {
@@ -424,6 +434,7 @@ export class App {
         if (!("file" in data)) throw new Error("Expected an NZB file");
         const key = direct?.key ?? this.cfg.prowlarr.apiKey;
         hash = await usenet(this.cfg).add(data.file, category, release.title, recheck, key);
+        sent = { client: this.cfg.usenet!.client, url: this.cfg.usenet!.url, tag: "", rules: settings };
       } else {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
         const there = await this.#job(item.kind, hash);
@@ -435,7 +446,13 @@ export class App {
         this.#stillClaimed(item.id);
         if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
         if (there) await recheck();
-        else await this.downloader.add(data, category, remote, recheck);
+        else {
+          const tag = settings.mode === "forever" ? "" : "fab-" + randomUUID();
+          if (tag && this.downloader.all && (await this.downloader.all()).some(t => t.hashV1 === hash || t.hash === hash))
+            throw new UsedBefore("That torrent is already in the client");
+          await this.downloader.add(data, category, remote, recheck, settings === forever ? undefined : settings, tag);
+          if (!used) sent = { client: this.cfg.client!, url: this.cfg.qbit.url, tag, rules: settings };
+        }
       }
       this.#stillClaimed(item.id);
     } catch (e) {
@@ -445,6 +462,7 @@ export class App {
       }
       throw e;
     }
+    this.store.saveSent(hash, sent);
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
     this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
   }
@@ -541,6 +559,12 @@ export class App {
       } catch (e) {
         this.problems.usenet = message(e);
       }
+      try {
+        await cleanup(this.cfg, this.store, this.downloader);
+        this.problems.cleanup = null;
+      } catch (e) {
+        this.problems.cleanup = message(e);
+      }
       if (!this.#torrentConfigured()) return;
       try {
         for (const [hash, entry] of this.#unmatched) if (entry.until <= Date.now()) this.#unmatched.delete(hash);
@@ -629,14 +653,21 @@ export class App {
         throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const protocol = hash.startsWith("u") ? "usenet" : "torrent";
-      if (protocol === "usenet" && this.cfg.layout?.usenet === "move" && t.shared)
-        throw new NeedsAttention("Several jobs share this folder. Choose Copy before importing");
+      if (protocol === "usenet" && this.cfg.layout?.usenet === "move") {
+        const paths = files.map(f => savePath + "/" + f.name);
+        if (t.shared || (this.#torrentConfigured() && !await separate(this.downloader, paths)))
+          throw new NeedsAttention("Other jobs may share these files. Choose Copy before importing");
+      }
       await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {
         if (!current() || this.store.item(item.id).status === "have") throw new Error("The book changed during import");
         this.store.together(() => {
           this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
           this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
           this.store.rememberFiles(item.id, made);
+          const sent = this.store.sent(hash);
+          if (sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
+            this.store.saveSent(hash, { ...sent, receipt: { itemId: item.id, path: t.savePath, files: made } });
+          else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
           this.store.log(`${item.title} is in the library`, item.id);
         });
       });
