@@ -12,6 +12,11 @@ export interface Settings {
   siteIds: number[];
   /** Words in release titles that mean nothing, such as "freeleech". */
   ignoreWords: string[];
+}
+const DEFAULTS: Settings = { autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"] };
+
+/** Kept apart from the others, so saving those in an older version can't undo these. */
+export interface AskSettings {
   /** Whether people who haven't asked for a book before may. */
   newPeople: boolean;
   /** Requests wait for a yes. */
@@ -20,7 +25,7 @@ export interface Settings {
   maxAsks: number;
   askDays: number;
 }
-const DEFAULTS: Settings = { autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"], newPeople: true, askFirst: false, maxAsks: 10, askDays: 7 };
+const ASK_DEFAULTS: AskSettings = { newPeople: true, askFirst: false, maxAsks: 10, askDays: 7 };
 
 /** Someone who uses another app to ask for books. */
 export interface Person {
@@ -45,8 +50,10 @@ export interface StoredAsk {
   itemId: number | null;
   status: AskStatus;
   reason: string | null;
-  /** It put the book on the list, rather than joining one already there. */
+  /** The book is on the list because of this request, or will be once it's approved. */
   added: boolean;
+  /** It uses one of the person's places, as joining a book already there doesn't. */
+  counts: boolean;
   askedAt: number;
 }
 
@@ -75,7 +82,7 @@ export class Store {
         id TEXT PRIMARY KEY, name TEXT NOT NULL, admin INTEGER NOT NULL, allowed INTEGER NOT NULL, max INTEGER);
       CREATE TABLE IF NOT EXISTS asks (
         id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, book TEXT NOT NULL,
-        itemId INTEGER, status TEXT NOT NULL, reason TEXT, added INTEGER NOT NULL, askedAt INTEGER NOT NULL,
+        itemId INTEGER, status TEXT NOT NULL, reason TEXT, added INTEGER NOT NULL, counts INTEGER NOT NULL, askedAt INTEGER NOT NULL,
         UNIQUE (person, kind, key));
     `);
     this.#addColumn("items", "format", "TEXT");
@@ -220,28 +227,31 @@ export class Store {
     const row = this.#db
       .prepare(`INSERT INTO people (id, name, admin, allowed) VALUES (?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, admin = excluded.admin RETURNING *`)
-      .get(id, name, Number(admin), Number(this.settings().newPeople));
+      .get(id, name, Number(admin), Number(this.askSettings().newPeople));
     return this.#person(row);
   }
   savePerson(id: string, allowed: boolean, max: number | null): void {
     this.#db.prepare("UPDATE people SET allowed = ?, max = ? WHERE id = ?").run(Number(allowed), max, id);
   }
 
-  /** Everyone's requests, or one person's, newest first. */
-  asks(person?: string): StoredAsk[] {
+  /** Everyone's requests or one person's, newest first. */
+  asks(person: string | null = null, status: AskStatus | null = null): StoredAsk[] {
     const rows: any[] = this.#db
-      .prepare("SELECT asks.*, people.name FROM asks JOIN people ON people.id = asks.person WHERE ?1 IS NULL OR person = ?1 ORDER BY asks.id DESC")
-      .all(person ?? null);
-    return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added }));
+      .prepare("SELECT asks.*, people.name FROM asks JOIN people ON people.id = asks.person WHERE (?1 IS NULL OR person = ?1) AND (?2 IS NULL OR status = ?2) ORDER BY asks.id DESC")
+      .all(person, status);
+    return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added, counts: !!r.counts }));
   }
   addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt">): StoredAsk {
     this.#db
-      .prepare("INSERT INTO asks (person, kind, key, book, itemId, status, added, askedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(a.person, a.kind, a.key, JSON.stringify(a.book), a.itemId, a.status, Number(a.added), Date.now());
+      .prepare("INSERT INTO asks (person, kind, key, book, itemId, status, added, counts, askedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(a.person, a.kind, a.key, JSON.stringify(a.book), a.itemId, a.status, Number(a.added), Number(a.counts), Date.now());
     return this.asks(a.person)[0]!;
   }
-  decideAsk(id: number, status: AskStatus, itemId: number | null, reason: string | null): void {
-    this.#db.prepare("UPDATE asks SET status = ?, itemId = ?, reason = ? WHERE id = ?").run(status, itemId, reason, id);
+  updateAsk(ask: StoredAsk, change: Partial<Pick<StoredAsk, "status" | "itemId" | "reason" | "added" | "counts">>): StoredAsk {
+    const a = { ...ask, ...change };
+    this.#db.prepare("UPDATE asks SET status = ?, itemId = ?, reason = ?, added = ?, counts = ? WHERE id = ?")
+      .run(a.status, a.itemId, a.reason, Number(a.added), Number(a.counts), a.id);
+    return a;
   }
   removeAsk(id: number): void {
     this.#db.prepare("DELETE FROM asks WHERE id = ?").run(id);
@@ -253,6 +263,14 @@ export class Store {
   }
   saveSettings(s: Settings): void {
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));
+  }
+
+  askSettings(): AskSettings {
+    const row: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'asks'").get();
+    return { ...ASK_DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
+  }
+  saveAskSettings(s: AskSettings): void {
+    this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('asks', ?)").run(JSON.stringify(s));
   }
 
   log(text: string, itemId?: number | null): void {

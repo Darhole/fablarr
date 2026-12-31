@@ -280,6 +280,7 @@ export class App {
     try {
       await this.searchAndGrab(next.id, now);
     } catch (e) {
+      if (!this.store.itemIfThere(next.id)) return; // it was taken off the list meanwhile
       this.#searchAfter = now + HOUR;
       this.store.log(`Automatic search paused for an hour: ${message(e)}`);
     }

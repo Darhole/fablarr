@@ -44,7 +44,7 @@ test("asking adds the book, and asking again changes nothing", async () => {
   assert.equal((await call(zoe, "DELETE", `/requests/${first.request.id}`)).code, 409);
 });
 
-test("a book someone else wants is joined for free, and stays while anyone wants it", async () => {
+test("a book someone else wants is joined for free, and stays until nobody wants it", async () => {
   const { app, ask, call, find } = await asking();
   const first = await ask(zoe);
   assert.deepEqual((await find(sam))[0].audiobook, { status: "looking", mine: false });
@@ -54,7 +54,52 @@ test("a book someone else wants is joined for free, and stays while anyone wants
   assert.equal((await call(zoe, "DELETE", `/requests/${first.request.id}`)).me.limit.left, 10);
   assert.equal(app.store.items().length, 1);
   await call(sam, "DELETE", `/requests/${joined.request.id}`);
-  assert.equal(app.store.items().length, 1); // Sam didn't put it there
+  assert.equal(app.store.items().length, 0);
+});
+
+test("a request never touches a book the owner added", async () => {
+  const { app, ask, call, find } = await asking();
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  const { request } = await ask(zoe); // waiting, and then the owner adds it
+  app.add("audiobook", harbor);
+  const { requests, me } = await call(zoe, "GET", "/requests");
+  assert.deepEqual([requests[0].status, me.limit.left], ["looking", 10]);
+  await call(zoe, "DELETE", `/requests/${request.id}`);
+  assert.equal(app.store.items().length, 1);
+
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: false });
+  app.store.removeItem(app.store.items()[0]!.id);
+  const second = await ask(sam);
+  app.store.removeItem(app.store.items()[0]!.id); // the owner says no, then adds it after all
+  app.add("audiobook", harbor);
+  assert.equal((await call(sam, "GET", "/requests")).requests[0].status, "declined");
+  assert.equal((await call(sam, "DELETE", `/requests/${second.request.id}`)).code, 409);
+  assert.deepEqual((await find(sam))[0].audiobook, { status: "looking", mine: false });
+  const followed = await ask(sam);
+  assert.deepEqual([followed.request.status, followed.me.limit.left], ["looking", 10]);
+  await call(sam, "DELETE", `/requests/${followed.request.id}`);
+  assert.equal(app.store.items().length, 1);
+});
+
+test("a download that needs attention can't be withdrawn", async () => {
+  const { app, ask, call } = await asking();
+  const { request } = await ask(zoe);
+  app.store.updateItem(app.store.items()[0]!.id, { status: "attention" });
+  assert.equal((await call(zoe, "DELETE", `/requests/${request.id}`)).code, 409);
+  assert.equal((await call(zoe, "GET", "/requests")).me.limit.left, 9);
+});
+
+test("withdrawing during an automatic search doesn't pause the others", async () => {
+  const { app, ask, call, settings } = await asking(many);
+  settings({ autoSearch: true });
+  const { request } = await ask(zoe);
+  await ask(zoe, 1);
+  const search = app.autoSearch();
+  await call(zoe, "DELETE", `/requests/${request.id}`);
+  await search;
+  await app.autoSearch();
+  assert.equal(app.store.items()[0]!.status, "downloading");
+  assert.doesNotMatch(JSON.stringify(app.store.history()), /paused/);
 });
 
 test("withdrawing takes a book nobody else wants off the list", async () => {
@@ -81,7 +126,7 @@ test("the limit holds for a week, has exceptions and leaves out the admin", asyn
 test("only people who are allowed can ask", async () => {
   const { app, ask, call, page } = await asking();
   await call(zoe, "GET", "/requests");
-  app.store.saveSettings({ ...app.store.settings(), newPeople: false });
+  app.store.saveAskSettings({ ...app.store.askSettings(), newPeople: false });
   assert.deepEqual([(await ask(zoe)).code, (await ask(sam)).code, (await ask(boss)).code], [200, 403, 200]);
   assert.equal(await page("/people", { id: sam, allowed: true, max: null }), 200);
   assert.equal((await ask(sam)).code, 200);
@@ -89,7 +134,7 @@ test("only people who are allowed can ask", async () => {
 
 test("requests can wait for a yes", async () => {
   const { app, ask, call, find, page, url } = await asking(many);
-  app.store.saveSettings({ ...app.store.settings(), askFirst: true });
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
   const a = await ask(zoe, 0), b = await ask(zoe, 1);
   assert.deepEqual([a.request.status, a.me.limit.left, app.store.items().length], ["waiting", 9, 0]);
   assert.equal((await find(sam))[0].audiobook, null); // others aren't told
@@ -119,6 +164,9 @@ test("the request key and the password each open only their own part", async () 
   for (const p of ["/state", "/people", "/items/1"]) assert.equal((await call(zoe, "GET", p)).code, 404, p);
   assert.equal((await call("", "GET", "/requests")).code, 400);
   assert.equal((await call(zoe, "POST", "/requests", { bookId: "made up", kind: "audiobook" })).code, 404);
+  for (const bookId of [undefined, "", [(await find(zoe))[0].id]]) assert.equal((await call(zoe, "POST", "/requests", { bookId, kind: "audiobook" })).code, 400);
+  const bare = await fetch(`${url}/api/requests/v1/requests/1`, { method: "DELETE", headers: { "x-api-key": KEY, "x-person-id": zoe } });
+  assert.equal(bare.status, 404); // it needs no content type, as it has no body
   const [found] = await find(zoe);
   assert.deepEqual([found.cover, "sourceId" in found], [null, false]);
   const start = performance.now();

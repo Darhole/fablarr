@@ -52,8 +52,8 @@ What's downloading, what's been imported or ignored, and a history.
 People ask on the Library Card page in Silo. By default everyone may, for 10 books every 7 days, and the book goes straight onto the wanted list. Silo admins have no limit.
 
 - Asking for a book that's already wanted follows it, and doesn't count toward the limit.
-- People can withdraw a request until its download starts. That takes the book off the list, unless someone else asked for it too or it was there before they asked.
-- Taking a book off the list yourself shows them their request as declined.
+- People can withdraw a request until its download starts. That takes the book off the list, unless someone else asked for it too or you added it.
+- Taking a book off the list yourself shows them their request as declined. If you add it back, they can follow it again.
 - Activity's history shows who asked for what.
 
 ## Torrents you add yourself

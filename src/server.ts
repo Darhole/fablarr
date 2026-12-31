@@ -110,7 +110,8 @@ export function createWebServer(app: App): Server {
   async function refuse(req: IncomingMessage, url: URL): Promise<[number, string] | null> {
     const host = (req.headers.host ?? "").toLowerCase();
     if (!knownHost(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
-    const wrong = await (url.pathname.startsWith(REQUEST_API) ? keyProblem(req) : passwordProblem(req));
+    if (url.pathname.startsWith(REQUEST_API)) return keyProblem(req);
+    const wrong = await passwordProblem(req);
     if (wrong) return wrong;
     if (req.method !== "GET") {
       if (req.headers.origin && new URL(req.headers.origin).host !== host) return [403, "Request from another site"];
@@ -171,7 +172,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
-    if (route === "GET /people") return store.people();
+    if (route === "GET /people") return { settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
       const item = store.item(id);
       return { ...item, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
@@ -192,10 +193,11 @@ export function createWebServer(app: App): Server {
         autoSearch: data.autoSearch === true,
         siteIds: Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isInteger(id) && (id as number) > 0) : [],
         ignoreWords: strings(data.ignoreWords ?? []),
-        newPeople: data.newPeople === true,
-        askFirst: data.askFirst === true,
-        maxAsks: whole(data.maxAsks, 0, 1000),
-        askDays: whole(data.askDays, 1, 365),
+      });
+    if (route === "POST /ask-settings")
+      return store.saveAskSettings({
+        newPeople: data.newPeople === true, askFirst: data.askFirst === true,
+        maxAsks: whole(data.maxAsks, 0, 1000), askDays: whole(data.askDays, 1, 365),
       });
     if (route === "POST /items/<id>/search") return withoutLinks(await app.search(id));
     if (route === "POST /items/<id>/auto") return { grabbed: await app.searchAndGrab(id) };

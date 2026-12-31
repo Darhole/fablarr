@@ -52,6 +52,8 @@ test("a slow source is left out, and the others still count", async () => {
   assert.deepEqual((await lookup.find("low tide", 200, 100)).map((b) => b.title), ["Low Tide"]);
   assert.ok(performance.now() - start < 1000);
   assert.equal(lookup.hardcover.problem, null);
+  const none = "http://127.0.0.1:1";
+  await assert.rejects(new Lookup({ audibleUrl: none, openLibraryUrl: none, appleUrl: none, hardcover: { url: none, apiKey: "" } }).find("low tide"), /reach/);
   waiting.forEach((res) => res.destroy());
 });
 

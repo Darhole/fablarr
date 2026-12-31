@@ -53,13 +53,14 @@ export class Lookup {
       within(wait, this.#json(`${this.#cfg.openLibraryUrl}/search.json?${o}`)),
       within(wait, this.hardcover.find(query)),
     ]);
-    const nothing = [audible, open, hardcover].every((r) => r.status === "rejected");
     const books = merge(
       audible.status === "fulfilled" ? audible.value : [],
       hardcover.status === "fulfilled" ? hardcover.value : [],
     );
     if (open.status === "fulfilled") books.push(...fromOpenLibrary(open.value.docs));
     const found = unique(books);
+    // Hardcover finds nothing without a key, so it can't show that the lookups work.
+    const nothing = !found.length && audible.status === "rejected" && open.status === "rejected";
     if (found.length >= 3) return found;
     const apple = await within(waitForBackup, this.#searchApple(query)).catch(() => null);
     if (nothing && !apple) throw new Error("Couldn't reach the book lookups");

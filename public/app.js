@@ -58,9 +58,10 @@ function askRow(a) {
     line(a.authors.join(", ")), line(kindName(a.kind), "Asked for by " + a.name, new Date(a.askedAt).toLocaleDateString())),
   h("div", { class: "actions" },
     button("Approve", () => decide("approve"), { class: "main" }),
-    button("Decline", () => openDialog("Decline " + a.title, h("div", { class: "editor" },
-      h("label", {}, "Reason, if you like. " + a.name + " will see it.", reason),
-      button("Decline", () => decide("decline", { reason: reason.value }), { class: "main" }))))));
+    button("Decline", () => openDialog("Decline " + a.title, h("form", { class: "editor", onsubmit: e => {
+      e.preventDefault();
+      decide("decline", { reason: reason.value }).catch(x => toast(x.message));
+    } }, h("label", {}, "Reason, if you like. " + a.name + " will see it.", reason), h("button", { class: "main" }, "Decline"))))));
 }
 
 function review() {
@@ -90,9 +91,19 @@ function personRow(p) {
   if (p.admin) return h("div", { class: "person" }, h("strong", {}, p.name), line("Admin"));
   const allowed = h("input", { type: "checkbox", checked: p.allowed });
   const max = h("input", { type: "number", min: 0, value: p.max ?? "", placeholder: "Usual", ariaLabel: "Limit for " + p.name });
-  allowed.onchange = max.onchange = () => api("POST", "/people", { id: p.id, allowed: allowed.checked, max: max.value === "" ? null : max.valueAsNumber })
-    .then(() => toast("Saved for " + p.name), e => toast(e.message));
-  return h("div", { class: "person" }, h("strong", {}, p.name), h("label", { class: "check" }, allowed, "May ask"), h("label", { class: "limit" }, "Limit", max));
+  const row = h("div", { class: "person" }, h("strong", {}, p.name), h("label", { class: "check" }, allowed, "May ask"), h("label", { class: "limit" }, "Limit", max));
+  allowed.onchange = max.onchange = async () => {
+    const change = { allowed: allowed.checked, max: max.value === "" ? null : max.valueAsNumber };
+    try {
+      await api("POST", "/people", { id: p.id, ...change });
+      Object.assign(p, change);
+      toast("Saved for " + p.name);
+    } catch (e) {
+      row.replaceWith(personRow(p)); // back to what's saved
+      toast(e.message);
+    }
+  };
+  return row;
 }
 
 function settings() {
@@ -106,14 +117,19 @@ function settings() {
     sites.replaceChildren(...boxes.map(x => h("label", { class: "check" }, x.input, x.name + (x.enabled ? "" : " (off in Prowlarr)"))));
     if (!boxes.length) sites.append(line("No sites in Prowlarr yet"));
   }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
-  const number = (value, min, props) => h("input", { type: "number", min, value: value ?? "", ...props });
-  const newPeople = h("input", { type: "checkbox", checked: s.newPeople });
-  const askFirst = h("input", { type: "checkbox", checked: s.askFirst });
-  const maxAsks = number(s.maxAsks, 0, { ariaLabel: "Books per person" });
-  const askDays = number(s.askDays, 1, { ariaLabel: "Days" });
-  const people = h("div");
-  api("GET", "/people").then(list => people.replaceChildren(...list.map(personRow)))
-    .catch(e => people.replaceChildren(h("p", { class: "warn" }, e.message)));
+  const requests = h("div", {}, line("Loading…"));
+  let askSettings;
+  api("GET", "/people").then(({ settings: a, people }) => {
+    const newPeople = h("input", { type: "checkbox", checked: a.newPeople });
+    const askFirst = h("input", { type: "checkbox", checked: a.askFirst });
+    const maxAsks = h("input", { type: "number", min: 0, value: a.maxAsks, ariaLabel: "Books per person" });
+    const askDays = h("input", { type: "number", min: 1, value: a.askDays, ariaLabel: "Days" });
+    askSettings = () => ({ newPeople: newPeople.checked, askFirst: askFirst.checked, maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
+    requests.replaceChildren(h("label", { class: "check" }, newPeople, "New people may ask for books"),
+      h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
+      h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
+      line("Audiobooks and ebooks count together. Admins have no limit."), ...people.map(personRow));
+  }).catch(e => requests.replaceChildren(h("p", { class: "warn" }, e.message)));
   return [heading("Settings"), h("div", { class: "preferences" },
     h("section", {}, h("h2", {}, "Sites to search"), line("Fablarr only searches the sites you select."), sites),
     h("section", {}, h("h2", {}, "Automatic search"),
@@ -121,16 +137,12 @@ function settings() {
       line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then the most seeders.")),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")),
       line("Separate words with commas."), words),
-    h("section", {}, h("h2", {}, "Requests from other people"),
-      h("label", { class: "check" }, newPeople, "New people may ask for books"),
-      h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
-      h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
-      line("Audiobooks and ebooks count together. Admins have no limit."), people),
+    h("section", {}, h("h2", {}, "Requests from other people"), requests),
     button("Save changes", async () => {
       await api("POST", "/settings", { autoSearch: auto.checked,
         siteIds: boxes ? boxes.filter(b => b.input.checked).map(b => b.id) : s.siteIds,
-        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean),
-        newPeople: newPeople.checked, askFirst: askFirst.checked, maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
+        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
+      if (askSettings) await api("POST", "/ask-settings", askSettings());
       await refresh(false);
       toast("Settings saved");
     }, { class: "main" }))];
