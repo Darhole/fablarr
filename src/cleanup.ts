@@ -28,6 +28,7 @@ export async function separate(client: Client, paths: Iterable<string>, skip?: s
 export async function cleanup(cfg: Config, store: Store, client: Client) {
   const current = store.rules();
   if (cfg.locked || (!current.usenet && (!current.torrents || current.mode === "forever"))) return;
+  const hasTorrents = cfg.qbit.username || cfg.qbit.apiKey || cfg.qbit.password;
   let torrents;
   for (const d of store.pendingRemoval()) {
     const news = d.hash.startsWith("u");
@@ -66,14 +67,17 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
       if (list.length !== files.size || !list.every(f => f.wanted && files.has(key(path.join(t.savePath, f.name))))) continue;
       skip = t.hash;
       remove = () => client.remove!(t.hash);
-      if (cfg.usenet) {
-        let safe = false;
-        await usenet(cfg).jobs((paths, complete) => safe = complete && !paths.some(p =>
-          [...files].some(f => f === key(p) || f.startsWith(key(p) + "/"))));
-        if (!safe) continue;
-      }
+      if (!await clearOfNews()) continue;
     }
-    if ((cfg.qbit.username || cfg.qbit.apiKey || cfg.qbit.password) && !await separate(client, files, skip)) continue;
+    if (hasTorrents && !await separate(client, files, skip)) continue;
+    // A client may accept a removal before it finishes, or another job may have arrived.
+    async function clearOfNews() {
+      if (!cfg.usenet) return true;
+      let safe = false;
+      await usenet(cfg).jobs((paths, complete) => safe = complete && !paths.some(p =>
+        [...files].some(f => f === key(p) || f.startsWith(key(p) + "/"))));
+      return safe;
+    }
     function verified() {
       if (cfg.locked || store.itemIfThere(item.id)?.path !== item.path) return false;
       realFolder(cfg.mediaDir, item.path!);
@@ -89,7 +93,8 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
     if (!verified()) continue;
     await remove(); // Always keep data in the client call. Never ask it to delete a directory.
     store.saveSent(d.hash);
-    if ((news ? current.usenetFiles : current.torrentFiles) && verified())
+    if ((news ? current.usenetFiles : current.torrentFiles) && originals.length &&
+        (!hasTorrents || await separate(client, files)) && await clearOfNews() && verified())
       for (const f of originals) unlinkSync(f.from);
     store.log("Removed the finished download for " + item.title, item.id);
     return; // One removal per check. Start the next one with a fresh inventory.

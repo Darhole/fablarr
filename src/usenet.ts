@@ -135,14 +135,18 @@ export function usenet(cfg: Config) {
           progress: done ? 1 : Math.max(0, Math.min(0.99, progress || 0)), done: done && !encrypted,
           problem: encrypted ? "Encrypted job. Check the password in the Usenet client" : failed ? "Usenet job failed. Check the client history" : null });
       }
-      for (const row of sab ? queue.queue.slots : queue) record(row, false);
-      for (const row of sab ? history.history.slots : history) record(row, true);
-      for (const job of jobs.values()) if (job.savePath) {
-        const dir = path.resolve(job.savePath).toLowerCase();
-        job.shared = paths.get(dir)! > 1 || [...paths.keys()].some(p => p.startsWith(dir + "/") || dir.startsWith(p + "/"));
-      }
       const queued = sab ? queue.queue.slots : queue;
       const finished = sab ? history.history.slots : history;
+      for (const row of queued) record(row, false);
+      for (const row of finished) record(row, true);
+      const parents = new Set<string>();
+      for (const dir of paths.keys())
+        for (let p = path.dirname(dir); p !== "/"; p = path.dirname(p)) parents.add(p);
+      for (const job of jobs.values()) if (job.savePath) {
+        const dir = path.resolve(job.savePath).toLowerCase();
+        job.shared = paths.get(dir)! > 1 || parents.has(dir);
+        for (let p = path.dirname(dir); p !== "/"; p = path.dirname(p)) if (paths.has(p)) job.shared = true;
+      }
       inspect?.([...paths.keys()], (!sab || (queued.length < 1000 && finished.length < 1000)) &&
         queued.every((r: any) => sab ? r.storage : r.FinalDir || r.DestDir));
       return jobs;

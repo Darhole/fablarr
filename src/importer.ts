@@ -1,7 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { identity, incomplete, transfer, unchanged, type Imported } from "./transfer.ts";
 import { fileNames, render, safeName, type Named } from "./naming.ts";
-export { safeName };
 import type { Store } from "./store.ts";
 import path from "node:path";
 import { folders, realFolder, type Folders } from "./media.ts";
@@ -11,6 +10,7 @@ import type { Kind } from "./types.ts";
 
 /** Something a person has to decide. */
 export class NeedsAttention extends Error {}
+export { safeName };
 
 const EXTRAS: Record<Kind, RegExp> = {
   audiobook: /\.(jpe?g|png|cue|nfo|opf|pdf)$/i,

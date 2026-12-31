@@ -58,7 +58,9 @@ export function fileNames<T extends { to: string }>(files: T[], book: Named, pat
     const text = part && !pattern.includes("{Part}") ? pattern + " - {Part}" : pattern;
     const extension = path.extname(f.to);
     const [name] = render(text, { ...book, format: extension.slice(1) }, part);
-    f.to = path.join(path.dirname(f.to), name + extension);
+    // Truncating a long title must not drop the track number.
+    const base = part && name!.length >= 147 ? name!.slice(0, 147 - digits).trim() + " - " + part : name!;
+    f.to = path.join(path.dirname(f.to), base + extension);
   });
 }
 

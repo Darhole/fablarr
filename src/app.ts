@@ -152,6 +152,10 @@ export class App {
 
   #scan(): void {
     const paths = new Set<string>();
+    for (const item of this.store.items("attention")) {
+      if (item.note === "Its library folder is gone" && item.path?.startsWith(folders(this.cfg, item.kind).library + "/")
+          && holdsBook(item.path, item.kind)) this.store.updateItem(item.id, { status: "have", note: null });
+    }
     for (const item of this.store.items("have")) {
       if (!item.path) continue;
       if (item.path.startsWith(folders(this.cfg, item.kind).library + "/")) paths.add(item.path);

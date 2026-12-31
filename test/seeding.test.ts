@@ -89,3 +89,14 @@ test("rejects unsupported limits and malformed removal flags", () => {
   assert.throws(() => rules({ ...limits, ratio: 0, days: 0 }));
   assert.throws(() => rules({ ...limits, torrents: "yes" as any }));
 });
+
+test("keeps originals if the client acknowledges removal but still uses the files", async () => {
+  const { app, t, source } = await sent({ ...limits, torrentFiles: true });
+  t.state = "stoppedUP";
+  t.ratio = 2;
+  let calls = 0;
+  app.downloader.remove = async () => { calls++; };
+  await app.checkDownloads();
+  assert.equal(calls, 1);
+  assert.ok(existsSync(source));
+});
