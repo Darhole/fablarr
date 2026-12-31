@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { folders, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
-import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, linkBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
+import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
@@ -561,7 +561,7 @@ export class App {
           && previous.revision === this.store.matchRevision) return;
       const files = t.done ? await this.downloader.files(t.hash) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
-      const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg);
+      const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg, this.store);
       const { ignoreWords } = this.store.settings();
       const fits = this.store
         .items("wanted")
@@ -613,17 +613,27 @@ export class App {
       const books = all.filter((f) => f.wanted && isBook(item.kind, f.name));
       if (!picked && books.length > 1 && judge(d.name, item).reasons.includes(BOX_SET_REASON))
         throw new NeedsAttention("This looks like a box set. Choose the files for this book");
-      if (!picked && alreadyLinked(item.kind, savePath, all, this.cfg))
+      if (!picked && alreadyLinked(item.kind, savePath, all, this.cfg, this.store))
         throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
-      const target = linkBook(item, savePath, files, this.cfg, !!picked);
-      this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
-      this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
-      this.store.log(`${item.title} is in the library`, item.id);
+      const protocol = hash.startsWith("u") ? "usenet" : "torrent";
+      if (protocol === "usenet" && this.cfg.layout?.usenet === "move" && t.shared)
+        throw new NeedsAttention("Several jobs share this folder. Choose Copy before importing");
+      await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {
+        if (!current() || this.store.item(item.id).status === "have") throw new Error("The book changed during import");
+        this.store.together(() => {
+          this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
+          this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
+          this.store.rememberFiles(item.id, made);
+          this.store.log(`${item.title} is in the library`, item.id);
+        });
+      });
       return null;
     } catch (e) {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;
       if (current()) this.#needsAttention(hash, problem);
+      else if (this.store.download(hash)?.status === "imported")
+        this.store.log("Imported, but could not finish moving files. Check Downloads", owner);
       return problem;
     }
   }

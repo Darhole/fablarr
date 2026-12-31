@@ -216,3 +216,19 @@ test("unchanged unmatched downloads skip repeated file reads until a book change
   await app.checkDownloads();
   assert.equal(app.store.item(item.id).status, "have");
 });
+
+test("recognizes a copied file under another hash after reopening the database", async () => {
+  const { app, cfg, qbit } = await setup();
+  await app.saveLayout({ ...app.connections.media(cfg), torrent: "copy" });
+  app.add("audiobook", harbor);
+  const t = addByHand(qbit, "a", "Mira J. Holloway - Tidewater 02 - The Glass Harbor");
+  finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["H/h.m4b"]);
+  await app.checkDownloads();
+  app.store.close();
+  const { App } = await import("../src/app.ts");
+  const next = new App(cfg);
+  t.hash = "b".repeat(40);
+  await next.checkDownloads();
+  assert.equal(next.store.download(t.hash)?.status, "imported");
+  next.store.close();
+});

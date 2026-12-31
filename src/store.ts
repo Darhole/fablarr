@@ -81,6 +81,8 @@ export class Store {
         wantNarrator TEXT, status TEXT NOT NULL, path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER,
         format TEXT, size INTEGER,
         UNIQUE (kind, key));
+      CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, itemId INTEGER, name TEXT, destination TEXT);
+      CREATE INDEX IF NOT EXISTS importsByBook ON imports(itemId);
       CREATE TABLE IF NOT EXISTS downloads (
         hash TEXT PRIMARY KEY, kind TEXT NOT NULL, itemId INTEGER, name TEXT NOT NULL,
         status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, note TEXT);
@@ -232,6 +234,15 @@ export class Store {
     // A finished import stays known. One still under way has no book now, and matches again if the book comes back.
     this.#db.prepare("UPDATE downloads SET itemId = NULL, note = NULL, status = CASE status WHEN 'imported' THEN status ELSE 'unmatched' END WHERE itemId = ?").run(id);
     this.#db.prepare("DELETE FROM items WHERE id = ?").run(id);
+  }
+
+  rememberFiles(itemId: number, files: { source: string; name: string; destination: string }[]) {
+    const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
+    for (const f of files) save.run(f.source, itemId, f.name, f.destination);
+  }
+  importedFile(source: string) {
+    return this.#db.prepare("SELECT path, name, destination FROM imports JOIN items ON items.id = imports.itemId WHERE source = ? AND status = 'have'")
+      .get(source) as { path: string; name: string; destination: string } | undefined;
   }
 
   downloads(): Download[] {

@@ -1,7 +1,6 @@
-// Puts finished books in the library with hard links.
-// Safety rules: never writes to, moves or deletes a download; never reuses or
-// overwrites an existing book folder; stops when it isn't sure.
-import { linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { identity, incomplete, transfer, unchanged, type Imported } from "./transfer.ts";
+import type { Store } from "./store.ts";
 import path from "node:path";
 import { folders, realFolder, type Folders } from "./media.ts";
 import { FORMATS, norm, withoutZeros } from "./match.ts";
@@ -160,6 +159,7 @@ const visible = (dir: string) => readdirSync(dir, { withFileTypes: true }).filte
 
 /** The files of one book folder, including its disc folders but no other folders. */
 function bookFiles(dir: string): string[] {
+  if (lstatSync(path.join(dir, incomplete), { throwIfNoEntry: false })) return [];
   return visible(dir).flatMap((e) => {
     const full = path.join(dir, e.name);
     return e.isFile() ? [full] : e.isDirectory() && DISC.test(e.name) ? bookFiles(full) : [];
@@ -236,19 +236,25 @@ function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: 
 }
 
 /** True when every book file already has a second link, so it was imported before. */
-export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[], cfg: Folders): boolean {
+export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[], cfg: Folders, store?: Store): boolean {
   const main = files.filter((f) => f.wanted && isBook(kind, f.name));
   try {
-    return main.length > 0 && main.every((f) => statSync(source(kind, savePath, f.name, cfg, f.size)).nlink > 1);
+    return main.length > 0 && main.every(f => {
+      const file = source(kind, savePath, f.name, cfg, f.size);
+      if (statSync(file).nlink > 1) return true;
+      const saved = store?.importedFile(identity(file));
+      return saved && unchanged(path.join(saved.path, saved.name), saved.destination);
+    });
   } catch {
     return false;
   }
 }
 
-/** Links the files into a new folder. Undoes only its own links if anything fails. */
-export function linkBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false): string {
+/** Imports the files into a new folder. Undoes only its own files if anything fails. */
+export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
+  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => void = () => {}) {
   const sizes = new Map(files.map(f => [f.name, f.size]));
-  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!), to: l.to }));
+  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!), to: l.to, size: sizes.get(l.from)! }));
   const { library } = folders(cfg, item.kind);
   const targetStat = realFolder(cfg.mediaDir, library);
   for (const kind of ["audiobook", "ebook"] as const) {
@@ -262,33 +268,8 @@ export function linkBook(item: Named, savePath: string, files: TorrentFile[], cf
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
   mkdirSync(path.dirname(target), { recursive: true });
-  try {
-    mkdirSync(target);
-  } catch (e: any) {
-    if (e.code === "EEXIST") throw new NeedsAttention("This book's folder already exists in the library");
-    throw e;
-  }
-
-  const madeFiles: string[] = [];
-  const madeDirs = [target];
-  try {
-    for (const { from, to } of sources) {
-      const dest = path.join(target, to);
-      const dir = path.dirname(dest);
-      if (!madeDirs.includes(dir)) {
-        mkdirSync(dir);
-        madeDirs.push(dir);
-      }
-      linkSync(from, dest); // fails rather than overwrite
-      madeFiles.push(dest);
-      if (statSync(from).ino !== statSync(dest).ino) throw new Error("The link doesn't point to the download");
-    }
-  } catch (e) {
-    for (const f of madeFiles) unlinkSync(f);
-    for (const d of madeDirs.reverse()) rmdirSync(d);
-    if ((e as NodeJS.ErrnoException).code === "EXDEV") throw new NeedsAttention("Hard links need the download and library on the same disk and mount");
-    throw e;
-  }
+  realFolder(cfg.mediaDir, path.dirname(target));
+  await transfer(target, sources, cfg.layout?.[protocol] ?? "link", made => commit(target, made));
   return target;
 }
 
@@ -305,7 +286,7 @@ interface Found {
 export function scanLibrary(cfg: Folders, kind: Kind): Found[] {
   const foldersIn = (dir: string) => {
     try {
-      return visible(dir).filter((e) => e.isDirectory()).map((e) => ({ name: e.name, dir: path.join(dir, e.name) }));
+      return visible(dir).filter((e) => e.isDirectory() && !lstatSync(path.join(dir, e.name, incomplete), { throwIfNoEntry: false })).map((e) => ({ name: e.name, dir: path.join(dir, e.name) }));
     } catch {
       return [];
     }

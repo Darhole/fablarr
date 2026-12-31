@@ -141,6 +141,7 @@ export class Connections {
 
   media(cfg: Config): Layout {
     return cfg.layout ?? {
+      torrent: "link", usenet: "link",
       audiobook: { ...folders(cfg, "audiobook"), remote: "" },
       ebook: { ...folders(cfg, "ebook"), remote: "" },
     };

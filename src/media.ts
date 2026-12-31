@@ -4,9 +4,10 @@ import { CATEGORY, type Config } from "./config.ts";
 import type { Kind } from "./types.ts";
 
 export const kinds: Kind[] = ["audiobook", "ebook"];
+export type Method = "link" | "fallback" | "copy" | "move";
 export type Layout = Record<Kind, {
   library: string; downloads: string; remote: string; category: string; naming: string;
-}>;
+}> & { torrent?: Exclude<Method, "move">; usenet?: Method };
 export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
 
 export function folders(cfg: Folders, kind: Kind) {
@@ -33,7 +34,10 @@ function overlaps(a: string, b: string) {
 }
 
 export function layout(cfg: Folders, data: Layout): Layout {
-  const result = {} as Layout;
+  const { torrent = "link", usenet = "link" } = data;
+  const methods = ["link", "fallback", "copy"];
+  if (!methods.includes(torrent) || ![...methods, "move"].includes(usenet)) throw new Error("Choose an import method");
+  const result = { torrent, usenet } as Layout;
   for (const kind of kinds) {
     const { library, downloads, remote, category, naming } = data[kind];
     if (typeof category !== "string" || !category.trim() || category.length > 100 || /[\x00-\x1f]/.test(category))
@@ -66,8 +70,11 @@ export function realFolder(root: string, dir: string) {
   return lstatSync(current);
 }
 
-export function folderProblem(cfg: Folders) {
+export function folderProblem(cfg: Folders & Partial<Pick<Config, "qbit" | "usenet">>) {
   const problems = [];
+  const torrents = cfg.qbit?.username || cfg.qbit?.apiKey || cfg.qbit?.password;
+  const links = (torrents || !cfg.usenet) && (cfg.layout?.torrent ?? "link") === "link"
+    || cfg.usenet && (cfg.layout?.usenet ?? "link") === "link";
   for (const kind of kinds) {
     const { library, downloads } = folders(cfg, kind);
     try {
@@ -75,7 +82,7 @@ export function folderProblem(cfg: Folders) {
       const target = realFolder(cfg.mediaDir, library);
       accessSync(downloads, constants.R_OK | constants.X_OK);
       accessSync(library, constants.R_OK | constants.W_OK | constants.X_OK);
-      if (source.dev !== target.dev) problems.push(`${library} and ${downloads} must share a filesystem`);
+      if (links && source.dev !== target.dev) problems.push(`${library} and ${downloads} must share a filesystem`);
       if (source.dev === target.dev && source.ino === target.ino) problems.push("Library and downloads must be separate");
     } catch {
       problems.push(`Check ${downloads} and ${library}. Use real, readable folders and a writable library`);

@@ -118,7 +118,7 @@ export function connections(prowlarrChanged) {
   const draw = {
     media: ({ layout }) => media(layout, () => load("media")),
     prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
-    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit", "media")),
+    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit")),
     usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => load("usenet")),
     hardcover: ({ fields }) => connection("hardcover", "Hardcover", fields, () => load("hardcover")),
     password: ({ passwordFixed }) => h("section", {}, h("h2", {}, "Fablarr password"), passwordFixed ? line("Password set in compose.yml") : passwordForm()),
@@ -135,7 +135,14 @@ export function connections(prowlarrChanged) {
 
 function media(layout, reload) {
   const inputs = {};
-  const sections = [];
+  const methods = {};
+  const sections = ["torrent", "usenet"].map(protocol => {
+    const choices = [["link", "Hard link"], ["fallback", "Hard link, or copy if unsupported"], ["copy", "Copy"]];
+    if (protocol === "usenet") choices.push(["move", "Move"]);
+    methods[protocol] = h("select", {}, choices.map(([value, text]) => h("option", { value, selected: layout[protocol] === value }, text)));
+    return h("label", {}, protocol === "torrent" ? "Finished torrents" : "Finished Usenet jobs", methods[protocol]);
+  });
+  sections.push(line("Hard link needs a shared filesystem and mount. Move removes only imported Usenet files after checking the copies."));
   const mappings = [];
   const result = notice("");
   for (const [kind, title] of [["audiobook", "Audiobooks"], ["ebook", "Ebooks"]]) {
@@ -153,10 +160,10 @@ function media(layout, reload) {
     mappings.push(input("remote", title + " download folder on the client"));
   }
   return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
-    line("Use full paths inside Fablarr. Each library and its downloads must share a filesystem. Saving scans the folders and leaves existing files in place."),
+    line("Use full paths inside Fablarr. Saving scans the folders and leaves existing files in place."),
     sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
     mappings, button("Save folders", async () => {
-      const data = {};
+      const data = { torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))
         data[kind] = Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value]));
       try {

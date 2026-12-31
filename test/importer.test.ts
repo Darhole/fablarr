@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, renameSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { alreadyLinked, bookFacts, groupFiles, linkBook, planFiles, safeName, scanLibrary, targetDir } from "../src/importer.ts";
+import { alreadyLinked, bookFacts, groupFiles, importBook, planFiles, safeName, scanLibrary, targetDir } from "../src/importer.ts";
 import type { Kind } from "../src/types.ts";
 import { testConfig } from "./fakes.ts";
 import { book, file } from "./setup.ts";
@@ -21,10 +21,10 @@ function setup(names: string[], folder = "Audiobooks") {
   return { cfg, files: names.map(name => ({ ...file(name), size: Buffer.byteLength(name) })), src };
 }
 
-test("hard-links a book and leaves the download alone", () => {
+test("hard-links a book and leaves the download alone", async () => {
   const { cfg, files, src } = setup(["Harbor/book.m4b", "Harbor/cover.jpg", "Harbor/readme.exe"]);
   const before = statSync(src("Harbor/book.m4b"));
-  const dir = linkBook(item, SAVE, files, cfg);
+  const dir = await importBook(item, SAVE, files, cfg);
   assert.equal(path.relative(cfg.mediaDir, dir), "Audiobooks/Mira J. Holloway/Tidewater/02 - The Glass Harbor");
   assert.deepEqual(readdirSync(dir).sort(), ["book.m4b", "cover.jpg"]);
   const after = statSync(src("Harbor/book.m4b"));
@@ -34,31 +34,31 @@ test("hard-links a book and leaves the download alone", () => {
   assert.ok(alreadyLinked("audiobook", SAVE, files, cfg));
 });
 
-test("never touches a book folder that already exists", () => {
+test("never touches a book folder that already exists", async () => {
   const { cfg, files, src } = setup(["Harbor/book.m4b"]);
   const dir = targetDir(cfg, item);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "book.m4b"), "the copy I already had");
-  assert.throws(() => linkBook(item, SAVE, files, cfg), /already exists/);
+  await assert.rejects(() => importBook(item, SAVE, files, cfg), /already exists/);
   assert.equal(readFileSync(path.join(dir, "book.m4b"), "utf8"), "the copy I already had");
   assert.equal(statSync(src("Harbor/book.m4b")).nlink, 1);
 });
 
-test("undoes only its own links when one fails", () => {
+test("undoes only its own links when one fails", async () => {
   const { cfg, files, src } = setup(["Harbor/book.m4b"]);
-  assert.throws(() => linkBook(item, SAVE, [...files, file("Harbor/missing.jpg")], cfg));
+  await assert.rejects(() => importBook(item, SAVE, [...files, file("Harbor/missing.jpg")], cfg));
   assert.ok(!existsSync(targetDir(cfg, item)));
   // Same name twice makes the second link fail after the first worked.
-  assert.throws(() => linkBook(item, SAVE, [...files, files[0]!], cfg, true), /EEXIST/);
+  await assert.rejects(() => importBook(item, SAVE, [...files, files[0]!], cfg, true), /EEXIST/);
   assert.ok(!existsSync(targetDir(cfg, item)));
   assert.equal(statSync(src("Harbor/book.m4b")).nlink, 1);
   assert.equal(readFileSync(src("Harbor/book.m4b"), "utf8"), "Harbor/book.m4b");
 });
 
-test("keeps disc folders and reuses folder spellings", () => {
+test("keeps disc folders and reuses folder spellings", async () => {
   const { cfg, files } = setup(["Harbor/Disc 1/01.mp3", "Harbor/Disc 2/01.mp3"]);
   mkdirSync(path.join(cfg.mediaDir, "Audiobooks/Mira J Holloway/tidewater"), { recursive: true });
-  const dir = linkBook(item, SAVE, files, cfg);
+  const dir = await importBook(item, SAVE, files, cfg);
   assert.equal(path.relative(cfg.mediaDir, dir), "Audiobooks/Mira J Holloway/tidewater/02 - The Glass Harbor");
   assert.deepEqual(readdirSync(dir).sort(), ["Disc 1", "Disc 2"]);
 });
@@ -143,30 +143,30 @@ test("refuses a download with no book or an unsafe path", () => {
   assert.throws(() => from("audiobook", ["../../x.m4b"], true), /unsafe/);
 });
 
-test("a book in format folders goes in as one plain book", () => {
+test("a book in format folders goes in as one plain book", async () => {
   const { cfg, files } = setup(["Low/EPUB/Low.epub", "Low/PDF/Low.pdf", "Low/EPUB/cover.jpg", "Low/PDF/cover.jpg"], "Ebooks");
-  const dir = linkBook({ kind: "ebook", ...book("Low Tide") }, "/host/media/Downloads/Ebooks", files, cfg);
+  const dir = await importBook({ kind: "ebook", ...book("Low Tide") }, "/host/media/Downloads/Ebooks", files, cfg);
   assert.deepEqual(readdirSync(dir).sort(), ["Low.epub", "cover.jpg"]);
   assert.deepEqual(scanLibrary(cfg, "ebook").map((f) => f.title), ["Low Tide"]);
   assert.equal(bookFacts(dir, "ebook").format, "epub");
 });
 
-test("refuses files outside Downloads", () => {
+test("refuses files outside Downloads", async () => {
   const { cfg } = setup([]);
   const secret = path.join(cfg.mediaDir, "secret.m4b");
   writeFileSync(secret, "x");
   symlinkSync(secret, path.join(cfg.mediaDir, "Downloads/Audiobooks/link.m4b"));
-  assert.throws(() => linkBook(item, SAVE, [file("link.m4b")], cfg), /normal file/);
-  assert.throws(() => linkBook(item, "/host/elsewhere", [file("a.m4b")], cfg), /media folder/);
-  assert.throws(() => linkBook(item, "/host/media", [file("secret.m4b")], cfg), /Downloads/);
+  await assert.rejects(() => importBook(item, SAVE, [file("link.m4b")], cfg), /normal file/);
+  await assert.rejects(() => importBook(item, "/host/elsewhere", [file("a.m4b")], cfg), /media folder/);
+  await assert.rejects(() => importBook(item, "/host/media", [file("secret.m4b")], cfg), /Downloads/);
 });
 
-test("a link inside the library can't send a book outside it", () => {
+test("a link inside the library can't send a book outside it", async () => {
   const { cfg, files } = setup(["a.m4b"]);
   const outside = path.join(cfg.mediaDir, "Audiobooks-archive");
   mkdirSync(outside);
   symlinkSync(outside, path.join(cfg.mediaDir, "Audiobooks/Mira West"));
-  assert.throws(() => linkBook({ kind: "audiobook", ...book("Low Tide", { series: "Tides" }) }, SAVE, files, cfg), /outside the library/);
+  await assert.rejects(() => importBook({ kind: "audiobook", ...book("Low Tide", { series: "Tides" }) }, SAVE, files, cfg), /outside the library/);
   assert.deepEqual(readdirSync(outside), []);
 });
 
@@ -177,9 +177,9 @@ test("makes safe folder names", () => {
   assert.throws(() => safeName(".."));
 });
 
-test("reads the library back", () => {
+test("reads the library back", async () => {
   const { cfg, files } = setup(["Harbor/book.m4b"]);
-  linkBook(item, SAVE, files, cfg);
+  await importBook(item, SAVE, files, cfg);
   assert.deepEqual(scanLibrary(cfg, "audiobook").map((f) => [f.author, f.series, f.seriesNo, f.title]), [["Mira J. Holloway", "Tidewater", "2", "The Glass Harbor"]]);
 });
 
@@ -192,13 +192,13 @@ test("dots and spaces can't climb out of a folder, and huge torrents are still q
   assert.ok(performance.now() - start < 1500);
 });
 
-test("neither root can redirect imports through a symbolic link", () => {
+test("neither root can redirect imports through a symbolic link", async () => {
   for (const dir of ["Downloads", "Audiobooks"]) {
     const { cfg, files, src } = setup(["book.m4b"]);
     const root = path.join(cfg.mediaDir, dir);
     renameSync(root, root + "-real");
     symlinkSync(dir === "Downloads" ? root + "-real" : src(""), root);
-    assert.throws(() => linkBook(item, SAVE, files, cfg), /folder/);
+    await assert.rejects(() => importBook(item, SAVE, files, cfg), /folder/);
     assert.deepEqual(readdirSync(src("")), ["book.m4b"]);
     assert.equal(statSync(src("book.m4b")).nlink, 1);
   }
@@ -217,24 +217,65 @@ test("custom media pairs map remote paths, keep hard links and scan all naming s
     mkdirSync(downloads, { recursive: true });
     assert.equal(folderProblem(cfg), null);
     writeFileSync(downloads + "/one.m4b", "x");
-    const dir = linkBook(item, remote, [file("one.m4b")], cfg);
+    const dir = await importBook(item, remote, [file("one.m4b")], cfg);
     assert.ok(dir.startsWith(library + "/"));
     assert.equal(statSync(downloads + "/one.m4b").ino, statSync(dir + "/one.m4b").ino);
     assert.equal(scanLibrary(cfg, "audiobook")[0]?.title, item.title);
-    assert.throws(() => linkBook(item, remote + "-elsewhere", [file("one.m4b")], cfg), /mapping/);
+    await assert.rejects(() => importBook(item, remote + "-elsewhere", [file("one.m4b")], cfg), /mapping/);
     for (const bad of [downloads, downloads + "/sub", library + "/../outside", "/outside"])
       assert.throws(() => layout(cfg, { ...data, audiobook: { ...data.audiobook, library: bad } }));
     assert.throws(() => layout(cfg, { ...data, ebook: { ...data.ebook, remote: remote + "/child" } }));
   }
 });
 
-test("a mismatched file stops the whole import", () => {
+test("a mismatched file stops the whole import", async () => {
   const { cfg, files, src } = setup(["book.m4b", "cover.jpg"]);
   const save = SAVE;
   const wrong = files.map(f => ({ ...f }));
   wrong[1]!.size++;
-  assert.throws(() => linkBook(item, save, wrong, cfg), /file size/);
+  await assert.rejects(() => importBook(item, save, wrong, cfg), /file size/);
   assert.equal(statSync(src("book.m4b")).nlink, 1);
   assert.ok(!existsSync(targetDir(cfg, item)));
-  assert.ok(existsSync(linkBook(item, save, files, cfg)));
+  assert.ok(existsSync(await importBook(item, save, files, cfg)));
+});
+
+test("copy and move check every file first, and leave unrelated downloads alone", async () => {
+  const { layout, folders } = await import("../src/media.ts");
+  for (const method of ["copy", "move", "fallback"] as const) {
+    const { cfg, files, src } = setup(["job/book.m4b", "job/cover.jpg", "job/notes.txt"]);
+    const original = statSync(src("job/book.m4b"));
+    const data = { audiobook: folders(cfg, "audiobook"), ebook: folders(cfg, "ebook"), usenet: method };
+    cfg.layout = layout(cfg, data);
+    assert.throws(() => layout(cfg, { ...data, torrent: "move" as any }));
+    const run = (list = files) => importBook(item, SAVE, list, cfg, true, "usenet");
+    await assert.rejects(run([...files, files[0]!]), /EEXIST/);
+    assert.ok(!existsSync(targetDir(cfg, item)));
+    assert.equal(statSync(src("job/book.m4b")).ino, original.ino);
+    const dir = await run();
+    assert.equal(statSync(dir + "/book.m4b").ino === original.ino, method === "fallback");
+    assert.equal(existsSync(src("job/book.m4b")), method !== "move");
+    assert.equal(existsSync(src("job/cover.jpg")), method !== "move");
+    assert.ok(existsSync(src("job/notes.txt")));
+    assert.equal(readFileSync(dir + "/book.m4b", "utf8"), "job/book.m4b");
+  }
+});
+
+test("a stopped copy is invisible even with a complete disc, and isn't reused", async () => {
+  const { cfg, files } = setup(["book.m4b"]);
+  const dir = targetDir(cfg, item);
+  mkdirSync(dir + "/Disc 1", { recursive: true });
+  writeFileSync(dir + "/.fablarr-incomplete", "");
+  writeFileSync(dir + "/Disc 1/track.mp3", "partial");
+  assert.deepEqual(scanLibrary(cfg, "audiobook"), []);
+  await assert.rejects(importBook(item, SAVE, files, cfg), /already exists/);
+  assert.equal(readFileSync(dir + "/Disc 1/track.mp3", "utf8"), "partial");
+});
+
+test("a rejected commit leaves the originals in place even with Move", async () => {
+  const { cfg, files, src } = setup(["book.m4b"]);
+  const { folders } = await import("../src/media.ts");
+  cfg.layout = { audiobook: folders(cfg, "audiobook"), ebook: folders(cfg, "ebook"), usenet: "move" };
+  await assert.rejects(importBook(item, SAVE, files, cfg, true, "usenet", () => { throw new Error("cancelled"); }), /cancelled/);
+  assert.ok(existsSync(src("book.m4b")));
+  assert.ok(!existsSync(targetDir(cfg, item)));
 });
