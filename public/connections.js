@@ -129,7 +129,7 @@ export function connections(prowlarrSaved) {
   const panels = Object.fromEntries(Object.keys(draw).map(name => [name, h("div", {}, line("Loading…"))]));
   async function load(...names) {
     const saved = await api("GET", "/connections");
-    for (const name of names) panels[name].replaceChildren(draw[name](saved));
+    for (const name of names) panels[name].replaceChildren(...[draw[name](saved)].flat());
   }
   async function reload(name) {
     await refresh(false);
@@ -159,14 +159,28 @@ function media(layout, bin, formats, reload) {
   const deletion = h("input", { type: "checkbox", checked: layout.deleteBooks });
   const inputs = {};
   const methods = {};
-  const sections = ["torrent", "usenet"].map(protocol => {
+  const importing = ["torrent", "usenet"].map(protocol => {
     const choices = [["link", "Hard link"], ["fallback", "Hard link, or copy if unsupported"], ["copy", "Copy"]];
     if (protocol === "usenet") choices.push(["move", "Move"]);
     methods[protocol] = h("select", {}, choices.map(([value, text]) => h("option", { value, selected: layout[protocol] === value }, text)));
     return h("label", {}, protocol === "torrent" ? "Finished torrents" : "Finished Usenet jobs", methods[protocol]);
   });
-  sections.push(line("Hard link needs a shared filesystem and mount. Move removes only imported Usenet files after checking the copies."));
-  const mappings = [];
+  importing.push(line("Hard link needs a shared filesystem and mount. Move removes only imported Usenet files after checking the copies."));
+  const books = [], upgrades = [], bins = [], mappings = [];
+  /** What only matters with an option on is hidden until then. Once shown it stays, so it can't vanish while someone types. */
+  const shown = new Set();
+  function showOptions() {
+    for (const [kind, fields] of Object.entries(inputs)) {
+      fields.cutoff.closest("label").hidden = !fields.upgrade.checked;
+      if (deletion.checked || fields.upgrade.checked || fields.bin.value !== "" || bin.some(entry => entry.kind === kind)) shown.add(kind);
+      for (const field of [fields.bin, fields.days]) field.closest("label").hidden = !shown.has(kind);
+    }
+    binHints.hidden = !shown.size;
+    upgradeHint.hidden = !Object.values(inputs).some(fields => fields.upgrade.checked);
+  }
+  const upgradeHint = line("Needs a recycle bin, where the previous version goes. Upgrades need a clear English match with the same year and, for audiobooks, the same narrators. Automatic search checks weekly, after wanted books.");
+  const binHints = h("div", {}, line("Create each bin on its library disk, outside libraries and Downloads. A hard-linked download keeps seeding and using disk space."),
+    line("Expired books are permanently removed. A changed book or a folder Fablarr cannot verify stays in place."));
   const result = notice("");
   for (const [kind, title] of [["audiobook", "Audiobooks"], ["ebook", "Ebooks"]]) {
     const values = layout[kind];
@@ -184,48 +198,50 @@ function media(layout, bin, formats, reload) {
     const file = input("filePattern", "File pattern · include {Title}");
     fields.rename = h("input", { type: "checkbox", checked: values.rename });
     const sample = h("div", { role: "status" });
+    const names = line("Use {Author}, {Title}, {Subtitle}, {Series}, {SeriesNo}, {Year}, {Narrator}, {Publisher}, {Language}, {Format} and, in files, {Part}.");
     let timer, revision = 0;
     function preview() {
       pattern.hidden = fields.naming.value !== "custom";
       file.hidden = !fields.rename.checked;
+      names.hidden = pattern.hidden && file.hidden;
       const current = ++revision;
       clearTimeout(timer);
       timer = setTimeout(async () => {
         try {
-          const names = await api("POST", "/names", { kind, ...readFields(fields) });
-          if (current === revision) sample.replaceChildren(...names.map(name => line(name)));
+          const examples = await api("POST", "/names", { kind, ...readFields(fields) });
+          if (current === revision) sample.replaceChildren(...examples.map(name => line(name)));
         } catch (e) { if (current === revision) sample.textContent = e.message; }
       }, 180);
     }
     preview();
-    sections.push(h("div", { class: "editor", oninput: preview }, h("h3", {}, title), input("library", "Library folder"),
+    books.push(h("section", { class: "editor", oninput: preview }, h("h2", {}, title), input("library", "Library folder"),
       input("downloads", "Download folder"), input("category", "Category or label (unused by Deluge)"),
       h("label", {}, "New book folders", fields.naming), pattern,
       h("label", { class: "check" }, fields.rename, "Rename files"), file,
-      line("Use {Author}, {Title}, {Subtitle}, {Series}, {SeriesNo}, {Year}, {Narrator}, {Publisher}, {Language}, {Format} and, in files, {Part}."),
-      sample, input("bin", "Recycle bin folder"), h("label", {}, "Days to keep books (0 keeps forever)", fields.days),
-      h("label", { class: "check" }, fields.upgrade, "Upgrade books when a better format turns up"),
-      h("label", {}, "Stop upgrading at", fields.cutoff),
-      line("Requires a recycle bin. The previous version goes there. Upgrades need a clear English match with the same year and, for audio, narrators. Automatic search checks weekly after Wanted.")));
+      names, sample));
+    upgrades.push(h("label", { class: "check" }, fields.upgrade, "Upgrade " + title.toLowerCase() + " when a better format turns up"),
+      h("label", {}, "Stop upgrading " + title.toLowerCase() + " at", fields.cutoff));
+    bins.push(input("bin", title + " recycle bin folder"), h("label", {}, "Days to keep deleted " + title.toLowerCase() + " (0 keeps them forever)", fields.days));
     mappings.push(input("remote", title + " download folder on the client"));
   }
-  return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
-    line("Use full paths inside Fablarr. Saving scans the folders and leaves existing files in place."),
-    sections, h("h2", {}, "Recycle bin"),
-    h("label", { class: "check" }, deletion, "Let Fablarr delete book files"),
-    line("Create each bin on its library disk, outside libraries and Downloads. A hard-linked download keeps seeding and using disk space."),
-    line("Expired entries are permanently removed. A changed book or a folder Fablarr cannot verify stays in place."), entries,
-    h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
-    mappings, button("Save folders", async () => {
+  showOptions();
+  return [...books,
+    h("section", { class: "editor" }, h("h2", {}, "Importing"), importing),
+    h("section", { class: "editor", oninput: showOptions }, h("h2", {}, "Deleting and upgrades"),
+      h("label", { class: "check" }, deletion, "Let Fablarr delete book files"), upgrades, upgradeHint, bins, binHints, entries),
+    h("section", { class: "editor" }, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
+    mappings),
+    h("section", { class: "editor" }, line("Use full paths inside Fablarr. Saving scans the folders and leaves existing files in place."), result, h("div", { class: "actions" },
+      button("Rename existing books", chooseBooks), button("Save Media Management", async () => {
       const data = { deleteBooks: deletion.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))
         data[kind] = readFields(fields);
       try {
         await api("POST", "/media", data);
         await reload();
-        toast("Folders saved");
+        toast("Media Management saved");
       } catch (e) { result.textContent = e.message; }
-    }, { class: "main" }), result, button("Rename existing books", chooseBooks));
+    }, { class: "main" })))];
 }
 
 function readFields(fields) {
@@ -302,14 +318,14 @@ function seeding(saved, client, reload) {
     line("Older Transmission installs keep their client limits until you save here."),
     line("Only jobs sent by Fablarr with a verified full import qualify. Shared files, uncertain goals and manual selections stay. Deleting files is permanent."),
     torrents, removal("usenet", "usenetFiles", "Usenet jobs"),
-    button("Save seeding and cleanup", async () => {
+    h("div", { class: "actions" }, button("Save seeding and cleanup", async () => {
       const data = { mode: selection.hidden ? "client" : mode.value, ratio: Number(ratio.value), days: time.hidden ? 0 : Number(days.value) };
       for (const [key, input] of Object.entries(checks)) data[key] = input.checked;
       if (!cleanup()) data.torrents = data.torrentFiles = false;
       await api("POST", "/seeding", data);
       await reload();
       toast("Seeding and cleanup saved");
-    }, { class: "main" }));
+    }, { class: "main" })));
   section.setClient = value => {
     client = value;
     mode.onchange();

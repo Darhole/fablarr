@@ -39,8 +39,9 @@ export async function transfer(target: string, sources: { from: string; to: stri
   commit: (files: Imported[]) => string | void) {
   let final = target;
   const nodes = new Map<string, string>();
+  // A copy has no node here, as Docker Desktop can give a new file another number moments later.
   const same = (file: string, original: string, stamp: string) =>
-    unchanged(file, stamp) && nodeId(file) === nodes.get(original);
+    unchanged(file, stamp) && (!nodes.has(original) || nodeId(file) === nodes.get(original));
   for (const f of sources) nodes.set(f.from, nodeId(f.from));
   const planned = sources.map(f => ({ ...f, source: identity(f.from) }));
   const marker = path.join(target, incomplete);
@@ -86,7 +87,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       }
       const destination = identity(dest);
       made.push({ from, source, name: to, destination });
-      nodes.set(dest, nodeId(dest));
+      if (!copy) nodes.set(dest, nodeId(dest));
       if (copy) await flush(dest);
       if (lstatSync(dest).size !== size || (!copy && nodes.get(from) !== nodes.get(dest))) throw new Error("The imported file didn't match the download");
     }

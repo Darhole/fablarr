@@ -162,6 +162,7 @@ dd { margin: 0; }
 .book-actions { margin: 20px 0 28px; justify-content: flex-start; }
 .editor > * { min-width: 0; }
 .editor h3, .editor p { margin: 0; }
+.editor .check { padding: 0; }
 .editor, .series-list { display: grid; gap: 15px; }
 .series-list select { justify-self: start; }
 @media (max-width: 1000px) {

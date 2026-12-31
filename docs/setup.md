@@ -161,7 +161,7 @@ See [using the recycle bin](using.md#delete-and-restore-books) and [upgrade chec
 
 Leave each field empty when replacing the media root with the client's media root gives the correct path. Otherwise enter the **full download folder as the client sees it**, as in the last column above. Use absolute Unix paths. Both sides must see the same files. Mapping a name does not transfer files or mount a remote disk.
 
-**Save folders** saves both sections. Check warnings before unlocking. If linking fails, check the mounts or choose a copy option.
+**Save Media Management** saves everything on this tab. Check warnings before unlocking. If linking fails, check the mounts or choose a copy option.
 
 ## Change or reset the password
 
@@ -272,7 +272,7 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Deluge refuses the password or reports no connection | Use the Web UI password and the `/json` path. Open the Web UI and connect it to the intended daemon. |
 | rTorrent refuses the request | Check the proxy’s HTTP Basic login and XML-RPC path, usually `/RPC2`. Keep the raw SCGI socket private. |
 | Test works but a job is missing from Activity | Check [how your client identifies manual downloads](using.md#torrents-you-add-yourself), then allow 20 seconds. For Deluge, the job’s save path must match the configured download folder exactly. |
-| Media paths changed | Check the mount and `MEDIA_DIR`. In **Media Management**, correct all four paths and press **Save folders** to resume imports and automatic searches. |
+| Media paths changed | Check the mount and `MEDIA_DIR`. In **Media Management**, correct all four paths and press **Save Media Management** to resume imports and automatic searches. |
 | Transmission has both book labels | Remove the extra label from the job. Fablarr pauses client checks until each job has at most one book label. |
 | rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
 | "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
