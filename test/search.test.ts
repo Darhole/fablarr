@@ -409,3 +409,24 @@ test("one failed alternate title keeps the other answer and a warning", async ()
   assert.equal((await app.search(app.add("ebook", book("Northern Lights")).id)).length, 1);
   assert.match(app.indexers.problems[1]!, /through Prowlarr/);
 });
+
+test("a disabled indexer stops a redirect before the next fetch", async () => {
+  const { app, settings } = await setup();
+  let enabled = true, followed = false;
+  const url = await serve((req, res) => {
+    if (req.url === "/api/v1/indexer") return void res.end(JSON.stringify([{ id: 1, name: "Example Books", protocol: "torrent", enable: enabled }]));
+    if (req.url === "/first") {
+      enabled = false;
+      return void res.writeHead(302, { location: "/second" }).end();
+    }
+    followed = true;
+    res.end();
+  });
+  await app.saveConnection("prowlarr", { PROWLARR_URL: url, PROWLARR_API_KEY: "test-key" });
+  settings();
+  const item = app.add("ebook", book("Low Tide"));
+  const [release] = app.store.setReleases(item.id, [{ title: "Low Tide", verdict: "match", reasons: [], format: "epub",
+    site: "Example Books", siteId: 1, size: 10, seeders: 3, url: url + "/first" }]);
+  await assert.rejects(app.grab(release!.id), /changed/);
+  assert.equal(followed, false);
+});

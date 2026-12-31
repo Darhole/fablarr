@@ -114,8 +114,8 @@ export class Prowlarr {
   async fetchTorrent(url: string, check?: () => void, redirects = 0): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
-    if (url.startsWith("magnet:")) return { magnet: url };
     await check?.();
+    if (url.startsWith("magnet:")) return { magnet: url };
     let res: Response;
     try {
       res = await fetch(url, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });

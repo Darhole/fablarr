@@ -377,11 +377,6 @@ export class App {
     checkStillNeeded(item);
     if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
     const direct = this.store.direct().find(d => d.id === release.siteId);
-    if (direct) this.checkDirect(direct);
-    else if (!(await this.#approvedSites()).some(s => s.id === release.siteId)) throw new Error("That indexer is switched off in Settings");
-
-    this.store.release(release.id); // A settings change may have invalidated the result while checking Prowlarr.
-    checkStillNeeded(this.store.item(item.id));
     if (allowed && !allowed()) throw new Error("Searching was switched off");
     // Claimed first, so the book can't be changed while the torrent is on its way.
     this.store.updateItem(item.id, { status: "downloading", note: null });
@@ -398,7 +393,8 @@ export class App {
       };
       const recheck = async () => {
         check();
-        if (!direct && !(await this.#approvedSites()).some(s => s.id === release.siteId))
+        if (direct) return;
+        if (!(await this.#approvedSites()).some(s => s.id === release.siteId))
           throw new Error("That indexer is switched off in Settings");
         check();
       };
@@ -421,8 +417,8 @@ export class App {
         }
         this.#stillClaimed(item.id);
         if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
-        check();
-        if (!there) await this.downloader.add(data, category, remote, recheck);
+        if (there) await recheck();
+        else await this.downloader.add(data, category, remote, recheck);
       }
       this.#stillClaimed(item.id);
     } catch (e) {

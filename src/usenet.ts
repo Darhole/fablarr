@@ -22,7 +22,7 @@ export function checkNzb(file: Buffer, key = "") {
     /^(\s*(?:<\?xml [^?]*\?>\s*)?)<!DOCTYPE nzb PUBLIC "-\/\/newzBin\/\/DTD NZB 1\.1\/\/EN"\s+"http:\/\/www\.newzbin\.com\/DTD\/nzb\/nzb-1\.1\.dtd">/, "$1");
   let start = 0, end = 0;
   let segments = 0;
-  const root = xml(Buffer.from(text), ({ name, attrs, text, start: offset }, parent, after) => {
+  const root = xml(text, ({ name, attrs, text, start: offset }, parent, after) => {
     if (name === "head") {
       if (end || parent?.name !== "nzb") throw new Error("Invalid NZB header");
       start = offset;
@@ -145,7 +145,7 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = fa
   const root = lstatSync(local);
   if (!chosen && root.isDirectory()) {
     if (job.shared) throw new Error("Several jobs share this folder. In Review, choose Match files and select only this book");
-    if (!job.submitted || !(root.birthtimeMs > job.submitted))
+    if (!job.submitted || !(Math.floor(root.birthtimeMs) > job.submitted))
       throw new Error("This folder may predate the job. In Review, choose Match files and select only this book");
   }
   const files: TorrentFile[] = [];

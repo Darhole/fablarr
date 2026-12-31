@@ -142,6 +142,8 @@ test("clearing one source leaves the other source's choices intact", async () =>
   assert.equal(results.length, 2);
   settings({ siteIds: [], identities: {} });
   assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [d.id]);
+  await app.saveConnection("prowlarr", { PROWLARR_URL: "http://other.invalid", PROWLARR_API_KEY: "new" });
+  assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [d.id]);
   app.store.setReleases(item.id, results);
   app.store.saveDirect(d, true);
   assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [1]);

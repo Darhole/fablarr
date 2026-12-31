@@ -355,8 +355,9 @@ export class Store {
     const last = this.#db.prepare("SELECT value FROM settings WHERE key = 'prowlarrAddress'").get();
     if (last?.value === address) return;
     if (last) {
-      this.saveSettings({ ...this.settings(), siteIds: [], identities: {}, autoSearch: false });
-      this.#clearProwlarr();
+      const saved = this.settings();
+      this.saveSettings({ ...saved, siteIds: [], identities: {}, autoSearch: false });
+      if (!saved.siteIds.length) this.#clearProwlarr();
     }
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('prowlarrAddress', ?)").run(address);
   }

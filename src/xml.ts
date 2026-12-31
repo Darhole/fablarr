@@ -13,9 +13,9 @@ interface Element {
 }
 
 /** Visits elements as they close. Keeps only the current branch in memory. */
-export function xml(data: Buffer, visit: (element: Element, parent: Element | undefined, end: number) => void) {
+export function xml(data: Buffer | string, visit: (element: Element, parent: Element | undefined, end: number) => void) {
   const bad = new Error("Expected valid XML without a DTD");
-  const input = new TextDecoder("utf-8", { fatal: true }).decode(data);
+  const input = typeof data === "string" ? data : new TextDecoder("utf-8", { fatal: true }).decode(data);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(input)) throw bad;
   const stack: Element[] = [];
   let root = "", i = 0, count = 0;
