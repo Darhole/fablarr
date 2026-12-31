@@ -21,6 +21,7 @@ const OTHER_LANGUAGE = new Set(
     "portuguese por swedish swe danish dan norwegian nor finnish fin hungarian hun czech cze ces japanese jpn chinese chi " +
     "zho korean kor greek gre ell hindi hin arabic ara turkish tur").split(" "),
 );
+export const BOX_SET_REASON = "Looks like a box set";
 const UNIT = /^(kbps|kbs|kb|khz|hz|h|hr|hrs|hours|min|mins|minutes|mb|gb|mib|gib)$/;
 const NUMBER_WITH_UNIT = /^\d+(p\d+)?(kbps|kbs|kb|k|khz|hz|h|hr|hrs|min|mins|m|mb|gb|mib|gib)$/;
 const BITRATES = new Set(["32", "48", "56", "62", "63", "64", "96", "125", "126", "127", "128", "192", "256", "320"]);
@@ -143,7 +144,8 @@ export function judge(
   const reasons: string[] = [];
   const range = /\b(books?|vols?|volumes?)\s*#?\d+\s*(-|–|to|&|,)\s*#?\d+/i.test(releaseTitle);
   if (range || other.some((w) => BOX_SET.has(w)) || / box set /.test(` ${other.join(" ")} `))
-    reasons.push("Looks like a box set");
+    reasons.push(BOX_SET_REASON);
+  if (/\b\d+ ?of ?\d+\b/i.test(releaseTitle)) reasons.push("Looks like only part of the book");
 
   if (!fullTitle) reasons.push(`"${afterColon}" isn't named`);
 

@@ -519,7 +519,7 @@ test("ordinary disc folders are one book, with names Silo knows", () => {
   assert.deepEqual(to(["L/Disc 1 - Dawn/01.mp3", "L/Disc 2 - Dusk/01.mp3"]), ["Disc 1/01.mp3", "Disc 2/01.mp3"]);
   assert.deepEqual(to(["L/CD1/01.mp3", "L/CD2/01.mp3"]), ["CD1/01.mp3", "CD2/01.mp3"]);
   assert.throws(() => to(["L/01/a1.mp3", "L/02/a1.mp3"]), /could be 2 books/);
-  assert.deepEqual(to(["L/10/a1.mp3", "L/2/a1.mp3"], true), ["Disc 1/a1.mp3", "Disc 2/a1.mp3"]);
+  assert.deepEqual(to(["L/10/a1.mp3", "L/2/a1.mp3"], true), ["Disc 2/a1.mp3", "Disc 1/a1.mp3"]); // 2 comes before 10
   assert.throws(() => to(["S/Low Tide CD1/01.mp3", "S/High Tide CD1/01.mp3"]), /could be 2 books/);
 });
 
@@ -600,4 +600,20 @@ test("an author's initial isn't a narrator", () => {
   assert.equal(judge("Low Tide - J. West [M4B]", want("Low Tide", "Jane West", "John West")).verdict, "unsure");
   assert.equal(judge("On Writing - S. King [M4B]", want("On Writing", "Stephen King", "Stephen King")).verdict, "unsure");
   assert.equal(judge("On Writing - S. King read by S. King [M4B]", want("On Writing", "Stephen King", "Stephen King")).verdict, "match");
+});
+
+test("a box set asks which files, and parts are never taken for the whole", async () => {
+  const { app, cfg, qbit } = await setup(() => [{ title: "Tides Trilogy Books 1-3 - Dawn - Mira West [MP3]", seeders: 5, file: "x" }]);
+  const item = app.add("audiobook", book("Dawn", { series: "Tides", seriesNo: "1" }));
+  await app.search(item.id);
+  await app.grab(app.store.releases(item.id)[0]!.id);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["T/01 - Dawn.mp3", "T/02 - Noon.mp3"]);
+  await app.checkDownloads();
+  assert.match(app.store.item(item.id).note!, /box set/);
+  await app.assign(qbit.torrents[0]!.hash, item.id, ["T/01 - Dawn.mp3"]);
+  assert.deepEqual(readdirSync(app.store.item(item.id).path!), ["01 - Dawn.mp3"]);
+  const nested = ["Part 1/CD1/01.mp3", "Part 1/CD2/01.mp3", "Part 2/CD1/01.mp3"].map(file);
+  assert.deepEqual(planFiles("audiobook", nested, true).links.map((l) => l.to), ["Disc 1/01.mp3", "Disc 2/01.mp3", "Disc 3/01.mp3"]);
+  const second: Wanted = { kind: "audiobook", ...book("Low Tide", { series: "Tides", seriesNo: "2" }), wantNarrator: null };
+  assert.equal(judge("Low Tide (2 of 2) - Mira West [M4B]", second).verdict, "unsure");
 });

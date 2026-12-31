@@ -181,9 +181,11 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
     throw new NeedsAttention(`This download could be ${found.length} books. Choose the files for this one`);
 
   // Several folders confirmed as one book become its discs, in order.
-  const inOrder = folders.map((f) => f.flat()).sort((a, b) => a[0]!.localeCompare(b[0]!, "en", { numeric: true }));
-  const main = inOrder.flatMap((here, i) =>
-    here.map((from) => ({ from, to: folders.length > 1 ? `Disc ${i + 1}/${path.posix.basename(from)}` : place(kind, from).to })));
+  const inOrder = [...new Set(found.flat().map((n) => path.posix.dirname(n)))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const main = found.flat().map((from) => ({
+    from,
+    to: folders.length > 1 ? `Disc ${inOrder.indexOf(path.posix.dirname(from)) + 1}/${path.posix.basename(from)}` : place(kind, from).to,
+  }));
   const roots = new Set(main.map((l) => place(kind, l.from).root));
   const taken = new Set(main.map((l) => l.to.toLowerCase()));
   // Each folder may have its own cover. The first is enough.

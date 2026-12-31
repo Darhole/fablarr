@@ -5,7 +5,7 @@ import { CATEGORY, Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, linkBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
-import { clearMatches, judge, rank } from "./match.ts";
+import { BOX_SET_REASON, clearMatches, FORMATS, judge, rank } from "./match.ts";
 import { Prowlarr } from "./prowlarr.ts";
 import { QBit, type Torrent } from "./qbit.ts";
 import { Store, type StoredRelease } from "./store.ts";
@@ -348,6 +348,9 @@ export class App {
         this.store.log(`${item.title} was already in the library, so its download was left alone`, item.id);
         return null;
       }
+      const audioOrText = all.filter((f) => f.wanted && FORMATS[item.kind].some((x) => f.name.toLowerCase().endsWith(`.${x}`)));
+      if (!picked && audioOrText.length > 1 && judge(d.name, item).reasons.includes(BOX_SET_REASON))
+        throw new NeedsAttention("This looks like a box set. Choose the files for this book");
       if (!picked && alreadyLinked(item.kind, t.savePath, all, this.cfg))
         throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
