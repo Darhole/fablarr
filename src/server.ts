@@ -75,6 +75,7 @@ function book(v: any): Book {
 export function createWebServer(app: App): Server {
   const { store } = app;
   const requests = new Requests(app);
+  const started = Date.now(); // the count of changes begins again with each start
   const digest = (s: string) => createHash("sha256").update(s).digest();
 
   /** Other names are refused, so a website can't point its own name at this app and use it through your browser. */
@@ -171,10 +172,12 @@ export function createWebServer(app: App): Server {
     const route = `${req.method} ${path.replace(ID, "<id>")}`;
 
     if (route === "GET /state") {
-      const state = { items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked: app.cfg.locked, problems: { ...app.problems, hardcover: app.lookup.hardcover.problem } };
-      // The page asks every few seconds and says what it already has, so a long list is only sent again once something changes.
-      const version = digest(JSON.stringify(state)).toString("hex");
-      return url.searchParams.get("have") === version ? null : { ...state, version };
+      const locked = app.cfg.locked;
+      const problems = { ...app.problems, hardcover: app.lookup.hardcover.problem };
+      // The page asks every few seconds and says what it already has, so a long list is only put together again once something changes.
+      const version = digest(JSON.stringify([started, store.revision(), locked, problems])).toString("hex");
+      if (url.searchParams.get("have") === version) return null;
+      return { version, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
     }
     if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));

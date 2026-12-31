@@ -45,6 +45,9 @@ test("the page API gives details, choices and only its own files", async () => {
   assert.equal(await get(`/api/state?have=${version}`), null); // nothing new, so nothing is sent
   app.setNarrator(item.id, "Tom Reyes");
   assert.equal((await get(`/api/state?have=${version}`)).items[0].wantNarrator, "Tom Reyes");
+  const { version: later } = await get("/api/state");
+  app.problems.qbittorrent = "Offline";
+  assert.equal((await get(`/api/state?have=${later}`)).problems.qbittorrent, "Offline");
   const full = await get(`/api/items/${item.id}`);
   assert.deepEqual([full.description, full.history.length], ["A long story", 1]);
   assert.doesNotMatch(JSON.stringify(await get(`/api/items/${item.id}/releases`)), /hidden|"url"/);

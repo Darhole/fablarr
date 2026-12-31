@@ -142,6 +142,27 @@ async function missingBooks(example, members, kind) {
     h("p", {}, button("Whole series", () => wholeSeries(example))));
 }
 
+/** Draws the first items, then more whenever the end comes near, so a big library opens quickly. */
+function asYouScroll(items, draw, box) {
+  const end = h("div", {});
+  let drawn = 0;
+  const more = () => {
+    end.before(...items.slice(drawn, drawn += 120).map(draw));
+    if (drawn >= items.length) end.remove();
+  };
+  box.append(end);
+  more();
+  const watcher = new IntersectionObserver(([seen]) => {
+    if (!seen.isIntersecting) return;
+    more();
+    // Looks again, in case the end is still near.
+    watcher.unobserve(end);
+    if (end.isConnected) watcher.observe(end);
+  }, { rootMargin: "1500px" });
+  if (end.parentNode) watcher.observe(end);
+  return box;
+}
+
 export function library() {
   const books = state.items.filter(item => item.status === "have");
   const params = new URLSearchParams(location.hash.split("?")[1]);
@@ -212,21 +233,22 @@ export function library() {
 
   function render() {
     terms = fold(input.value.trim()).split(/\s+/);
-    let tiles;
+    let found, tile;
     if (grouped) {
       const entries = groups(filtered, tab).filter(([name]) => contains(name));
       if (sort === "most") entries.sort((a, b) => b[1].length - a[1].length);
-      tiles = entries.map(([name, items]) => groupTile(tab, name, items, params));
+      found = entries;
+      tile = ([name, items]) => groupTile(tab, name, items, params);
     } else {
-      const matching = filtered.filter(searchMatches);
-      tiles = matching.map(book => {
+      found = filtered.filter(searchMatches);
+      tile = book => {
         if (!tilesByBook.has(book)) tilesByBook.set(book, bookTile(book, list, series));
         return tilesByBook.get(book);
-      });
+      };
     }
     const restricted = active.length || input.value;
-    status.textContent = grouped ? tiles.length + " " + (tiles.length === 1 ? fields[tab] : tabs[tab]).toLowerCase()
-      : count(tiles.length);
+    status.textContent = grouped ? found.length + " " + (found.length === 1 ? fields[tab] : tabs[tab]).toLowerCase()
+      : count(found.length);
     chips.replaceChildren();
     if (restricted || grouped) chips.append(status);
     for (const key of active) {
@@ -236,7 +258,7 @@ export function library() {
     }
     if (restricted) chips.append(h("a", { class: "lib-clear", href: reset }, "Clear all"));
     if (example) chips.append(button("Show missing books", () => missingBooks(example, members, params.get("kind"))));
-    results.replaceChildren(tiles.length ? h("div", { class: list ? "lib-list" : "lib-grid" }, tiles)
+    results.replaceChildren(found.length ? asYouScroll(found, tile, h("div", { class: list ? "lib-list" : "lib-grid" }))
       : h("div", { class: "empty" }, restricted ? "No matches. " : "No " + tabs[tab].toLowerCase() + " yet. ",
         h("a", { href: restricted ? reset : "#library" }, restricted ? "Clear all" : "View all books")));
   }

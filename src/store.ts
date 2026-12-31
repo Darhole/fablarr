@@ -137,6 +137,11 @@ export class Store {
     if (!has) this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
 
+  /** Goes up with every change to the records, so it's the same only if nothing changed. */
+  revision(): number {
+    return (this.#db.prepare("SELECT total_changes() AS n").get() as any).n;
+  }
+
   #item(row: any): Item {
     const { book, key: _key, ...rest } = row;
     return { ...NOTHING_KNOWN, ...JSON.parse(book), ...rest };
