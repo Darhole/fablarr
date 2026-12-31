@@ -50,8 +50,9 @@ test("a release that doesn't state its format can be accepted, but not one in a 
   const list = [{ title: "Low Tide Mira West", seeders: 50 }, { title: "Low Tide Mira West LIT", seeders: 50 }, { title: "Low Tide Mira West EPUB", seeders: 2 }];
   assert.equal(order(list, {}, want("ebook")).clear, "2");
   assert.equal(order(list, settings, want("ebook")).clear, "20");
-  for (const more of ["Audiobook", "Unabridged 64kbps", "read by Tom Reyes", "10 hrs"])
+  for (const more of ["Audiobook", "Unabridged 64kbps", "read by Tom Reyes", "10 hrs", "64k", "64kb", "10h 30m", "44 hz", "VBR", "Chapterized"])
     assert.equal(order([{ title: "Low Tide Mira West " + more, seeders: 50 }], settings, want("ebook")).clear, "", more);
+  assert.equal(order([{ title: "H. Mira West - Low Tide 3 MB", seeders: 50 }], settings, want("ebook", { authors: ["H. Mira West"] })).clear, "0");
   const audio = quality({ formats: ["m4b", "unknown"] });
   for (const more of ["ebook", "e-book"]) assert.equal(order([{ title: "Low Tide Mira West " + more, seeders: 50 }], audio).clear, "", more);
   assert.equal(order([{ title: "Low Tide Mira West Unabridged Audiobook", seeders: 50 }], audio).clear, "0");
@@ -78,6 +79,7 @@ test("preferred words go first and stop being a doubt, and avoided ones wait for
   assert.equal(order([{ seeders: 90 }, atmos], { preferWords: ["Dolby-Atmos"] }).clear, "10");
   assert.equal(order([{ title: "Low Tide Mira West Second M4B", seeders: 1 }], { preferWords: ["second edition"] }).clear, "");
   assert.equal(judge("Low Tide Mira West Book 3 M4B", want("audiobook", { series: "Tidewater", seriesNo: "2" }), { preferWords: ["book 3"] }).verdict, "no");
+  assert.equal(judge("Low Tide Part 2 M4B Mira West", want("audiobook", { series: "Tidewater", seriesNo: "2" }), { preferWords: ["part"] }).verdict, "unsure");
   const avoided = order([{ title: "Low Tide Mira West read by Tom Reyes M4B", seeders: 90 }, { seeders: 1 }], { avoidWords: ["tom reyes", "Low Tide", "..."] });
   assert.deepEqual([avoided.clear, avoided.reasons[0]], ["1", "Has words you avoid: tom reyes"]);
 });
@@ -88,10 +90,12 @@ test("the poster's name at the end of a Usenet title isn't a doubt", () => {
     assert.equal(verdict("Mira.West.Low.Tide." + end, "usenet"), "match");
     assert.equal(verdict("Mira.West.Low.Tide." + end, "torrent"), "unsure");
   }
+  for (const name of ["NZBGeek", "PARTiSAN", "DiSCO", "BooKWoRM"]) assert.equal(verdict("Mira.West.Low.Tide.2019.EPUB-" + name, "usenet"), "match", name);
   assert.equal(verdict("Mira.West-Low.Tide-M4B-WEB-2019-GRPNAME", "usenet", "audiobook"), "match");
   for (const title of ["Mira.West.EPUB.Low.Tide-Returns", "Mira West Low Tide EPUB-Returns", "Mira.West.Low.Tide.Returns.EPUB-GRPNAME", "Mira.West.Low.Tide.EPUB-2"])
     assert.equal(verdict(title, "usenet"), "unsure", title);
-  for (const end of ["Part1", "CD1", "DISC2", "Book2", "VOL2", "v2", "Sample", "SAMPLE", "preview", "Romanian", "UKRAINIAN", "Returns"])
+  for (const end of ["Part1", "CD1", "DISC2", "Book2", "VOL2", "v2", "Sample", "SAMPLE", "preview", "Romanian", "UKRAINIAN", "Returns",
+    "PartOne", "PARTII", "PartA", "Part1of3", "CD1of2", "DVD1", "S01", "SAMPLES", "Sample1", "DE", "PL"])
     assert.equal(verdict(`Mira.West.Low.Tide.2019.EPUB-${end}`, "usenet"), "unsure", end);
   assert.equal(verdict("Mira.West.Low.Tide.EPUB-German", "usenet"), "no");
 });
@@ -115,6 +119,9 @@ test("imports and upgrades follow the chosen format order", async () => {
   const release = { title, size: 1, seeders: 1, site: "", siteId: 1, url: "" };
   assert.ok(improvement(item, title, {}, release));
   assert.ok(!improvement(item, title, quality({ formats: ["mp3"] }), release));
+  const mp3 = title.replace("M4B", "MP3"), ogg = { ...item, format: "ogg" };
+  assert.ok(!improvement(ogg, mp3, {}, { ...release, title: mp3 })); // better, but not ticked
+  assert.ok(improvement(ogg, mp3, quality({ formats: ["m4b", "mp3"] }), { ...release, title: mp3 }));
   assert.ok(!improvement(item, title, { avoidWords: ["english"] }, release));
   assert.ok(!improvement({ ...item, runtimeMin: 600 }, title, quality({ smallest: 20 }), release));
   cfg.layout = { ...app.connections.media(cfg) };

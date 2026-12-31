@@ -18,7 +18,7 @@ Deleted books are listed in **Settings > Media Management > Deleting and upgrade
 
 ## Format upgrades
 
-[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. If you stop at MP3, books in MP3 or M4B are left alone. “Better” follows your format order under [Quality](#quality), and can include a format you haven't ticked there. Only the format counts, not the bitrate.
+[Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. If you stop at MP3, books in MP3 or M4B are left alone. “Better” follows your format order under [Quality](#quality), and only formats ticked there are fetched. Only the format counts, not the bitrate.
 
 With automatic search on, Fablarr looks for upgrades about once a week per book, after wanted books. **Look for an upgrade**, on a book, looks right away and can start a download.
 

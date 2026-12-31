@@ -1,4 +1,4 @@
-import { FORMATS, formatOrder, judge, norm } from "./match.ts";
+import { DEFAULT_QUALITY, FORMATS, formatOrder, judge, norm } from "./match.ts";
 import { folders, type Folders } from "./media.ts";
 import type { Store } from "./store.ts";
 import type { Choosing, Item, Release } from "./types.ts";
@@ -25,11 +25,11 @@ function edition(item: Item, title: string, opts: Choosing & Partial<Release> = 
   return result;
 }
 
-/** `release` is given while choosing, when its size and any words to avoid count too. */
+/** `release` is given while choosing, when the ticked formats, its size and any words to avoid count too. */
 export function improvement(item: Item, title: string, settings: Choosing, release?: Release) {
-  const { quality, avoidWords } = settings;
+  const { quality = DEFAULT_QUALITY, avoidWords } = settings;
   const result = edition(item, title, release && { quality, avoidWords, size: release.size, published: release.published });
   const order = formatOrder(item.kind, settings);
-  if (!result?.format || order.indexOf(result.format) >= order.indexOf(item.format ?? "")) return;
+  if (!result?.format || release && !quality[item.kind].formats.includes(result.format) || order.indexOf(result.format) >= order.indexOf(item.format ?? "")) return;
   return result;
 }
