@@ -34,7 +34,7 @@ export async function setup(results: (q: string) => FakeRelease[] = (q) => [{ ti
   open.push(prowlarr, qbit);
   const cfg = testConfig({ prowlarr: { url: prowlarr.url, apiKey: "test-key" }, qbit: { url: qbit.url, apiKey: "", username: "u", password: "pw" } });
   const app = new App(cfg);
-  const settings = (o: Partial<Settings> = {}) => app.store.saveSettings({ autoSearch: false, siteIds: [1], ignoreWords: [], ...o });
+  const settings = (o: Partial<Settings> = {}) => app.store.saveSettings({ ...app.store.settings(), autoSearch: false, siteIds: [1], ignoreWords: [], ...o });
   settings();
   return { app, cfg, prowlarr, qbit, settings };
 }

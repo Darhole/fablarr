@@ -1,4 +1,4 @@
-import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, closeDialog } from "./ui.js";
+import { $, h, button, api, toast, refresh, state, icon, line, rows, kindName, cover, openDialog, closeDialog } from "./ui.js";
 import { library } from "./library.js";
 import { add, historyList, wantedRow } from "./books.js";
 import { assign } from "./choose.js";
@@ -13,7 +13,7 @@ const wantedBooks = () => state.items.filter(i => i.status !== "have");
 function decisions() {
   const downloads = state.downloads.filter(d => ["attention", "unmatched"].includes(d.status));
   const books = wantedBooks().filter(i => i.choices || (i.status === "attention" && !downloads.some(d => d.itemId === i.id)));
-  return { books, downloads };
+  return { asks: state.asks, books, downloads };
 }
 
 const empty = (symbol, title, detail) => h("div", { class: "empty" }, icon(symbol), h("h2", {}, title), detail);
@@ -46,11 +46,29 @@ function downloadRow(d) {
     })));
 }
 
+/** Someone's request for a book, when requests wait for a yes. */
+function askRow(a) {
+  const decide = async (answer, data) => {
+    await api("POST", `/asks/${a.id}/${answer}`, data);
+    closeDialog();
+    await refresh();
+  };
+  const reason = h("input", { type: "text", maxLength: 300 });
+  return h("li", {}, cover(a), h("div", { class: "grow" }, h("strong", {}, a.title),
+    line(a.authors.join(", ")), line(kindName(a.kind), "Asked for by " + a.name, new Date(a.askedAt).toLocaleDateString())),
+  h("div", { class: "actions" },
+    button("Approve", () => decide("approve"), { class: "main" }),
+    button("Decline", () => openDialog("Decline " + a.title, h("div", { class: "editor" },
+      h("label", {}, "Reason, if you like. " + a.name + " will see it.", reason),
+      button("Decline", () => decide("decline", { reason: reason.value }), { class: "main" }))))));
+}
+
 function review() {
-  const { books, downloads } = decisions();
-  if (!books.length && !downloads.length)
+  const { asks, books, downloads } = decisions();
+  if (!asks.length && !books.length && !downloads.length)
     return [heading("Review"), empty("check", "Nothing needs a decision", "Books and downloads that need your help will appear here.")];
   return [heading("Review"),
+    ...section("Requests", asks, askRow),
     ...section("Choose a version", books.filter(i => i.choices), wantedRow),
     ...section("Match downloads", downloads, downloadRow),
     ...section("Check books", books.filter(i => !i.choices), wantedRow)];
@@ -67,6 +85,16 @@ function activity() {
     h("h2", {}, "History"), historyList(state.history)];
 }
 
+/** Saves by itself, as people can turn up while the page is open. */
+function personRow(p) {
+  if (p.admin) return h("div", { class: "person" }, h("strong", {}, p.name), line("Admin"));
+  const allowed = h("input", { type: "checkbox", checked: p.allowed });
+  const max = h("input", { type: "number", min: 0, value: p.max ?? "", placeholder: "Usual", ariaLabel: "Limit for " + p.name });
+  allowed.onchange = max.onchange = () => api("POST", "/people", { id: p.id, allowed: allowed.checked, max: max.value === "" ? null : max.valueAsNumber })
+    .then(() => toast("Saved for " + p.name), e => toast(e.message));
+  return h("div", { class: "person" }, h("strong", {}, p.name), h("label", { class: "check" }, allowed, "May ask"), h("label", { class: "limit" }, "Limit", max));
+}
+
 function settings() {
   const s = state.settings;
   const sites = h("div", {}, line("Checking Prowlarr…"));
@@ -78,6 +106,14 @@ function settings() {
     sites.replaceChildren(...boxes.map(x => h("label", { class: "check" }, x.input, x.name + (x.enabled ? "" : " (off in Prowlarr)"))));
     if (!boxes.length) sites.append(line("No sites in Prowlarr yet"));
   }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
+  const number = (value, min, props) => h("input", { type: "number", min, value: value ?? "", ...props });
+  const newPeople = h("input", { type: "checkbox", checked: s.newPeople });
+  const askFirst = h("input", { type: "checkbox", checked: s.askFirst });
+  const maxAsks = number(s.maxAsks, 0, { ariaLabel: "Books per person" });
+  const askDays = number(s.askDays, 1, { ariaLabel: "Days" });
+  const people = h("div");
+  api("GET", "/people").then(list => people.replaceChildren(...list.map(personRow)))
+    .catch(e => people.replaceChildren(h("p", { class: "warn" }, e.message)));
   return [heading("Settings"), h("div", { class: "preferences" },
     h("section", {}, h("h2", {}, "Sites to search"), line("Fablarr only searches the sites you select."), sites),
     h("section", {}, h("h2", {}, "Automatic search"),
@@ -85,10 +121,16 @@ function settings() {
       line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then the most seeders.")),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")),
       line("Separate words with commas."), words),
+    h("section", {}, h("h2", {}, "Requests from other people"),
+      h("label", { class: "check" }, newPeople, "New people may ask for books"),
+      h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
+      h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
+      line("Audiobooks and ebooks count together. Admins have no limit."), people),
     button("Save changes", async () => {
       await api("POST", "/settings", { autoSearch: auto.checked,
         siteIds: boxes ? boxes.filter(b => b.input.checked).map(b => b.id) : s.siteIds,
-        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
+        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean),
+        newPeople: newPeople.checked, askFirst: askFirst.checked, maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
       await refresh(false);
       toast("Settings saved");
     }, { class: "main" }))];
@@ -134,9 +176,9 @@ function draw() {
 }
 const serviceNames = { prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" };
 document.addEventListener("snapshot", ({ detail }) => {
-  const { books, downloads } = decisions();
+  const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";
-  $("review-count").textContent = books.length + downloads.length || "";
+  $("review-count").textContent = asks.length + books.length + downloads.length || "";
   $("activity-count").textContent = state.downloads.filter(d => d.status === "downloading").length || "";
   const problems = Object.entries(state.problems).filter(([, p]) => p);
   $("problems").replaceChildren(...(state.locked ? [h("p", {}, icon("lock"), "Download searches and downloads are locked.")] : []),

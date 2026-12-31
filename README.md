@@ -28,6 +28,10 @@ Anything the release title doesn't settle, such as a box set or an unexpected wo
 
 See [compose.example.yml](compose.example.yml). Other devices on the network open it at `http://<address>:8787`. The connection isn't encrypted, so don't open that port to the internet.
 
+## Requests from other people
+
+[Fablarr for Silo](https://github.com/Darhole/fablarr-silo) lets people ask for books inside Silo. Its API.md describes the calls. Asking only adds a book to the wanted list. In Settings you choose who may ask, how many books each person gets, and whether requests wait for you in Review. By default everyone may ask, for 10 books every 7 days.
+
 ## Settings
 
 Set these as environment variables. For a secret, use `NAME_FILE` to give the path of a file that holds it.
@@ -47,6 +51,7 @@ Set these as environment variables. For a secret, use `NAME_FILE` to give the pa
 | `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
 | `ALLOWED_HOSTS` | | Extra names you open it with. IP addresses, `localhost` and `.local` names always work |
 | `APP_PASSWORD` | | Asks for this password, with any username. Needed before other devices can open it |
+| `REQUEST_KEY` | | Lets another app, such as Fablarr for Silo, ask for books on people's behalf. It opens nothing else. Without it, no app can ask |
 
 qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by hand are picked up too.
 
@@ -58,6 +63,7 @@ qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by h
 | `src/importer.ts` | Hard-links books into the library |
 | `src/prowlarr.ts`, `src/qbit.ts`, `src/lookup.ts`, `src/hardcover.ts` | Talk to the other services |
 | `src/app.ts` | Ties it together |
+| `src/requests.ts` | Lets another app ask for books, with limits for each person |
 | `src/store.ts`, `src/server.ts` | Records, and the web page's API |
 | `public/library.js`, `books.js`, `choose.js` | The library, book details, and choosing a version, edition or files |
 | `public/app.js`, `ui.js` | The other pages, and shared buttons and dialogs |
