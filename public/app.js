@@ -190,19 +190,20 @@ function prowlarrIndexers() {
 }
 
 function searching() {
-  const { settings: s, sitesVersion } = state;
-  /** What the box was drawn from. It's only sent if someone changed it, as a new Prowlarr address switches it off elsewhere. */
-  let drawn = { autoSearch: s.autoSearch, sitesVersion };
-  const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
+  const s = state.settings;
+  const auto = h("input", { type: "checkbox", disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
     .map(([value, title]) => h("option", { value, selected: s.preference === value }, title)));
   const retention = h("input", { type: "number", min: 0, value: s.retention });
   const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
-  const follow = () => {
-    if (state.sitesVersion !== drawn.sitesVersion) auto.checked = state.settings.autoSearch;
+  // The box is only sent if someone changed it, as it can be switched off elsewhere meanwhile.
+  let drawn;
+  const drawAuto = () => {
     drawn = { autoSearch: state.settings.autoSearch, sitesVersion: state.sitesVersion };
+    auto.checked = drawn.autoSearch;
   };
+  drawAuto();
   const content = [
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
@@ -216,10 +217,9 @@ function searching() {
       await saveSettings({ ...(auto.checked !== drawn.autoSearch && { autoSearch: auto.checked, sitesVersion: drawn.sitesVersion }),
         preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
         ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
-      auto.checked = state.settings.autoSearch;
-      follow();
+      drawAuto();
     }, { class: "main" })];
-  return { content, follow };
+  return { content, prowlarrSaved: () => { if (state.sitesVersion !== drawn.sitesVersion) drawAuto(); } };
 }
 
 function requests() {
@@ -252,7 +252,7 @@ function settings() {
   const sites = prowlarrIndexers();
   const search = searching();
   const services = connections(() => {
-    search.follow();
+    search.prowlarrSaved();
     return sites.load();
   });
   const panels = {
