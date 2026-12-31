@@ -13,10 +13,10 @@ export interface Site {
   identity: string;
 }
 
-/** A number can be reused after an indexer is replaced. Never expose its connection fields. */
+/** A number can be reused after an indexer is replaced, but not the time it was added. Never expose its connection fields. */
 export function siteIdentity(i: any): string {
   const urls = (i.fields ?? []).filter((f: any) => /^(baseUrl|apiPath|url)$/i.test(f.name)).map((f: any) => f.value);
-  return createHash("sha256").update(JSON.stringify([i.name, i.implementation, i.definitionName, i.configContract, urls])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([i.name, i.implementation, i.definitionName, i.configContract, i.added, urls])).digest("hex");
 }
 
 export class Prowlarr {

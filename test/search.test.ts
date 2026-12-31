@@ -1,4 +1,5 @@
 // Searching Prowlarr, picking a release and handing it to qBittorrent, and the lock that stops all of it.
+import { siteIdentity } from "../src/prowlarr.ts";
 import assert from "node:assert/strict";
 import { statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,7 +9,7 @@ import { loadConfig } from "../src/config.ts";
 import { Prowlarr } from "../src/prowlarr.ts";
 import { QBit } from "../src/qbit.ts";
 import { finish, tempDir, type FakeRelease } from "./fakes.ts";
-import { book, harbor, serve, setup } from "./setup.ts";
+import { book, harbor, serve, setup, serveApp } from "./setup.ts";
 
 const RESULTS: FakeRelease[] = [
   { title: "The Glass Harbor by Mira J. Holloway [ENG / M4B]", seeders: 40, file: "few.m4b" },
@@ -309,4 +310,25 @@ test("reused indexer numbers cannot search or fetch a saved result", async () =>
     assert.equal(app.store.settings().autoSearch, false);
     assert.deepEqual(app.store.releases(item.id), []);
   }
+});
+
+test("a slow save can't undo a newer one", async () => {
+  const { app, settings } = await setup();
+  settings({ autoSearch: false, siteIds: [] });
+  const url = await serveApp(app);
+  const sites = await app.prowlarr.sites();
+  let answer = () => {};
+  app.prowlarr.sites = () => new Promise((r) => { answer = () => r(sites); });
+  const slow = fetch(`${url}/api/settings`, { method: "POST", headers: { "content-type": "application/json", authorization: "Basic " + btoa(":" + app.cfg.password) }, body: JSON.stringify({
+    sitesVersion: app.connections.sitesVersion, siteIds: [1], identities: { 1: sites[0]!.identity }, autoSearch: true, ignoreWords: [] }) });
+  await new Promise((r) => setTimeout(r, 50));
+  settings({ ignoreWords: ["newer"] });
+  answer();
+  assert.equal((await slow).status, 400);
+  assert.deepEqual([app.store.settings().autoSearch, app.store.settings().ignoreWords], [false, ["newer"]]);
+});
+
+test("an indexer added again is a different one", () => {
+  const site = { name: "Example", implementation: "Torznab", added: "2026-01-01T00:00:00Z" };
+  assert.notEqual(siteIdentity(site), siteIdentity({ ...site, added: "2026-02-01T00:00:00Z" }));
 });

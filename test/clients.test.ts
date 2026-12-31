@@ -145,7 +145,7 @@ test("rTorrent accepts namespaced sizes and rejects incomplete rows", async () =
   const url = await serve(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
-    const rows = body.includes("d.multicall2") ? [[hash, "Set", dir + "/Set", category, 42, 42, 1, 0]]
+    const rows = body.includes("d.multicall2") ? [[hash, "Set", dir + "/Set", category, 40, 42, 1, 0]]
       : [["Disc 1/A.m4b", 40, 1], ["Disc 2/B.m4b", 2, 0]];
     const xml = rows.map(r => "<array><data>" + r.map(v => typeof v === "number"
       ? `<${tag}>${v}</${tag}>` : `<string>${v}</string>`).join("") + "</data></array>").join("");
@@ -154,7 +154,8 @@ test("rTorrent accepts namespaced sizes and rejects incomplete rows", async () =
   const cfg = testConfig({ client: "rTorrent" });
   cfg.qbit.url = url;
   const c = client(cfg);
-  assert.equal((await c.list(category))[0]?.savePath, dir + "/Set");
+  const [job] = await c.list(category);
+  assert.deepEqual([job?.savePath, job?.done], [dir + "/Set", true]); // finished, though one file was left out
   assert.deepEqual((await c.files(hash)).map(f => [f.name, f.size, f.wanted]), [["Disc 1/A.m4b", 40, true], ["Disc 2/B.m4b", 2, false]]);
   tag = "unknown";
   await assert.rejects(c.files(hash), /dialect/);

@@ -55,7 +55,8 @@ export class RTorrent implements Client {
       r.slice(0, 4).some(v => typeof v !== "string") || !r.slice(4).every(Number.isSafeInteger)))
       throw new Error("Unexpected rTorrent job details. Check the XML-RPC dialect");
     return (category: string) => rows.filter(r => r[3] === category).map(([hash, name, dir, , done, size, complete, hashing]) =>
-      torrent(hash, name, dir, size ? done / size : 0, !!complete && !hashing, false));
+      // Files left out on purpose keep the byte count below the full size, so "complete" decides.
+      torrent(hash, name, dir, complete ? 1 : size ? Math.min(done / size, 0.999) : 0, !!complete && !hashing, false));
   }
 
   async files(hash: string) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearMatches, judge, type Wanted } from "../src/match.ts";
+import { clearMatches, judge, rank, type Wanted } from "../src/match.ts";
 import { book } from "./setup.ts";
 
 const want = (o: Partial<Wanted> = {}): Wanted => ({
@@ -117,4 +117,15 @@ test("most seeders wins, but only among clear matches in the right format", () =
   const a = "The Glass Harbor by Mira Holloway";
   assert.equal(clearMatches([r(`${a} M4B`, 20), r(`${a} (Tom Reyes) M4B`, 90), r(`${a} MP3`, 900), r(`${a} Abridged M4B`, 5000)])[0]!.seeders, 90);
   assert.equal(clearMatches([r(`${a} M4B`, 0), r(`${a} MP3`, 900)]).length, 0);
+});
+
+test("a release with several formats is judged by its best one", () => {
+  const ebook = { kind: "ebook" as const, title: "The Glass Harbor", authors: ["Mira J. Holloway"] };
+  check("The Glass Harbor by Mira J. Holloway [ENG / AZW3 EPUB LIT MOBI PDF]", "match", undefined, ebook);
+  check("The Glass Harbor by Mira J. Holloway [ENG / LIT]", "unsure", /Format not stated/, ebook);
+  const r = (title: string, seeders: number) => ({ title, seeders, site: "x", siteId: 1, size: 1, url: "", ...judge(title, want(ebook)) });
+  const list = [r("The Glass Harbor by Mira J. Holloway [PDF]", 2000), r("The Glass Harbor by Mira J. Holloway Oddword [EPUB]", 916),
+    r("The Glass Harbor by Mira J. Holloway [EPUB LIT PDF]", 22)];
+  assert.deepEqual(rank(list).map((x) => x.seeders), [22, 916, 2000]); // clear match, then the preferred format
+  assert.deepEqual(clearMatches(list).map((x) => x.seeders), [22]);
 });

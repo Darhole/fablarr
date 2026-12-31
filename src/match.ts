@@ -8,9 +8,11 @@ export const FORMATS: Record<Kind, string[]> = {
   ebook: ["epub", "azw3", "mobi", "azw", "pdf", "fb2", "cbz", "cbr"],
 };
 
+/** Formats a release may name beside a better one. By themselves they count as "Format not stated". */
+const OTHER_FORMATS = "lit lrf prc pdb rtf txt doc docx djvu htmlz aax aaxc wma wav alac";
 const NOISE = new Set(
   ("a an the and by of read narrated narrator written author audiobook audiobooks audio book books novel ebook ebooks " +
-    "unabridged eng english en series vol volume bk no number chapterized chaptered chapters kbps khz vbr cbr " +
+    "unabridged eng english en series vol volume bk no number chapterized chaptered chapters kbps khz vbr cbr " + OTHER_FORMATS + " " +
     [...FORMATS.audiobook, ...FORMATS.ebook].join(" ")).split(" "),
 );
 const BOX_SET = new Set(
@@ -189,7 +191,8 @@ const ORDER = { match: 0, unsure: 1, no: 2 };
 
 export function rank<T extends Release & Judgement>(releases: T[]): T[] {
   const seeders = (r: T) => r.seeders ?? 0.5; // unknown is better than none
-  return [...releases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || seeders(b) - seeders(a));
+  const other = (r: T) => Number(r.format !== "m4b" && r.format !== "epub"); // the first choice of each kind
+  return [...releases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || other(a) - other(b) || seeders(b) - seeders(a));
 }
 
 /** The releases that can be downloaded without asking, best first. */

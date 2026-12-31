@@ -64,11 +64,14 @@ export function choose(item) {
       content.replaceChildren(empty("No versions found."));
       return;
     }
-    const sorted = [...releases].sort((a, b) => (b.seeders ?? 0.5) - (a.seeders ?? 0.5)); // unknown is better than none
+    // Preferred format first, then most seeders. An unknown count is better than none.
+    const other = (r) => Number(r.format !== "m4b" && r.format !== "epub");
+    const sorted = [...releases].sort((a, b) => other(a) - other(b) || (b.seeders ?? 0.5) - (a.seeders ?? 0.5));
     const seeded = sorted.filter((release) => release.seeders !== 0);
-    // The matcher may flag a release solely because it uses a fallback format.
+    // A release in another format is only recommended if none that might be right has the preferred one.
+    const preferred = seeded.some((release) => release.verdict === "unsure" && !other(release));
     const recommended = seeded.find((release) => release.verdict === "match") ??
-      seeded.find((release) => release.reasons.join() === `Only ${release.format?.toUpperCase()}`);
+      (preferred ? null : seeded.find((release) => release.reasons.join() === `Only ${release.format?.toUpperCase()}`));
     const row = (release) => h("li", { class: "choice-row" },
       h("div", { class: "grow" },
         h("div", { class: "choice-verdict" }, verdicts[release.verdict],

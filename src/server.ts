@@ -218,7 +218,10 @@ export function createWebServer(app: App): Server {
     if (route === "POST /settings") {
       const ids: number[] = Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isSafeInteger(id) && (id as number) > 0) : [];
       const identities: Record<number, string> = {};
+      const before = JSON.stringify(store.settings());
       const sites = ids.length ? await app.prowlarr.sites() : [];
+      // A newer save, such as switching automatic search off, may have finished while this one waited.
+      if (JSON.stringify(store.settings()) !== before) throw new Error("Settings were just changed. Reload Settings");
       if (data.sitesVersion !== app.connections.sitesVersion || revision !== app.password.revision) throw new Error("Reload Settings");
       for (const id of ids) {
         const site = sites.find(s => s.id === id && s.enabled);
