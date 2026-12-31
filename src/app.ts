@@ -5,7 +5,7 @@ import { CATEGORY, Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, linkBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
-import { best, judge, rank } from "./match.ts";
+import { clearMatches, judge, rank } from "./match.ts";
 import { Prowlarr } from "./prowlarr.ts";
 import { QBit, type Torrent } from "./qbit.ts";
 import { Store, type StoredRelease } from "./store.ts";
@@ -14,6 +14,16 @@ import type { Book, Item, Kind } from "./types.ts";
 
 const KINDS: Kind[] = ["audiobook", "ebook"];
 const DAY = 24 * 60 * 60 * 1000;
+const GONE = "It's no longer in qBittorrent";
+
+/** The download belongs to another book, or was ignored. */
+class UsedBefore extends Error {}
+
+/** Just what describes the book, without where the app is up to with it. */
+function bookOf(item: Item): Book {
+  const { id: _i, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = item;
+  return book;
+}
 
 export class App {
   readonly cfg: Config;
@@ -50,6 +60,8 @@ export class App {
     if (known) return known;
     const dir = targetDir(this.cfg.mediaDir, { ...book, kind });
     const have = holdsBook(dir, kind);
+    const same = have && this.store.items().find((i) => i.path === dir);
+    if (same) return same; // the same folder under a slightly different title
     const item = this.store.addItem(kind, book, have ? "have" : "wanted", have ? dir : null);
     this.store.log(have ? `${book.title} was already in the library` : `Added ${book.title} (${kind}) to the wanted list`, item.id);
     if (have) this.store.updateItem(item.id, bookFacts(dir, kind));
@@ -58,8 +70,10 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
+    const paths = new Set(this.store.items().filter((i) => i.status === "have").map((i) => i.path));
     for (const kind of KINDS)
       for (const f of scanLibrary(this.cfg.mediaDir, kind)) {
+        if (paths.has(f.path)) continue;
         const known = this.store.findItem(kind, { title: f.title, authors: [f.author] });
         if (known) {
           if (known.status !== "have") this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
@@ -77,20 +91,27 @@ export class App {
       else if (item.status === "have" && item.path && !item.format) this.store.updateItem(item.id, bookFacts(item.path, item.kind));
   }
 
-  /** Looks up the cover and details for one book that doesn't have them. */
+  /** Looks up one book that has no details yet, or that's still missing its cover or description. */
   async fillDetails(now = Date.now()): Promise<void> {
-    const item = this.store.withoutDetails().find((i) => (this.#detailsAfter.get(i.id) ?? 0) <= now);
+    const due = (i: Item) => (this.#detailsAfter.get(i.id) ?? 0) <= now;
+    const bare = this.store.withoutDetails().find(due);
+    const item = bare ?? this.store.items().find((i) => (!i.cover || !i.description) && due(i));
     if (!item) return;
-    this.#detailsAfter.set(item.id, now + 60 * 60 * 1000);
-    const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = item;
-    const match = (await this.lookup.byId(item.sourceId).catch(() => null)) ?? (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
+    this.#detailsAfter.set(item.id, now + (bare ? DAY / 24 : DAY));
+    const book = bare ? await this.#findDetails(item) : await this.lookup.fillBlanks(bookOf(item));
     // It may have been changed or removed meanwhile.
-    const current = this.store.withoutDetails().find((i) => i.id === id);
-    if (!current || bookKey(current) !== bookKey(item)) return;
+    const current = this.store.items().find((i) => i.id === item.id);
+    if (!current || JSON.stringify(bookOf(current)) !== JSON.stringify(bookOf(item))) return;
+    this.store.updateBook(item.id, book);
+    if (bare) this.#detailsAfter.delete(item.id); // so its blanks can be filled next
+  }
+
+  async #findDetails(item: Item): Promise<Book> {
+    const match = (await this.lookup.byId(item.sourceId).catch(() => null)) ??
+      (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
+    if (!match) return bookOf(item);
     // Folder names stay in charge of the title, author and series.
-    this.store.updateBook(id, match
-      ? { ...match, title: book.title, authors: book.authors, series: book.series ?? match.series, seriesNo: book.seriesNo ?? match.seriesNo }
-      : book);
+    return { ...match, title: item.title, authors: item.authors, series: item.series ?? match.series, seriesNo: item.seriesNo ?? match.seriesNo };
   }
 
   // Searching
@@ -102,16 +123,15 @@ export class App {
   async #search(item: Item): Promise<StoredRelease[]> {
     if (this.cfg.locked) throw new Locked();
     const sites = () => this.store.settings().siteIds;
-    try {
-      const found = await this.prowlarr.search(item, sites);
-      this.problems.prowlarr = null;
-      item = this.store.item(item.id); // it may have been changed or removed meanwhile
-      this.store.updateItem(item.id, { lastSearch: Date.now() });
-      return this.store.setReleases(item.id, rank(found.filter((r) => sites().includes(r.siteId)).map((r) => ({ ...r, ...judge(r.title, item, this.store.settings()) }))));
-    } catch (e) {
+    const found = await this.prowlarr.search(item, sites).catch((e) => {
       if (sites().length) this.problems.prowlarr = message(e);
       throw e;
-    }
+    });
+    this.problems.prowlarr = null;
+    item = this.store.item(item.id); // it may have been changed or removed meanwhile
+    this.store.updateItem(item.id, { lastSearch: Date.now() });
+    const wanted = found.filter((r) => sites().includes(r.siteId));
+    return this.store.setReleases(item.id, rank(wanted.map((r) => ({ ...r, ...judge(r.title, item, this.store.settings()) }))));
   }
 
   // Changing what a book is
@@ -136,8 +156,8 @@ export class App {
   }
 
   setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): void {
-    const { id, kind: _k, status: _s, path: _p, note: _n, addedAt: _a, lastSearch: _l, wantNarrator: _w, format: _f, size: _z, ...book } = this.#changeable(itemId);
-    this.store.updateBook(id, {
+    const book = bookOf(this.#changeable(itemId));
+    this.store.updateBook(itemId, {
       ...book, ...change,
       seriesId: change.series === book.series ? book.seriesId : null,
       // A subtitle such as "Tides, Book 3" may be what was just corrected.
@@ -159,7 +179,8 @@ export class App {
     return this.#oneAtATime(() => this.#grab(this.store.release(releaseId)));
   }
 
-  async #grab(release: StoredRelease, allowed = () => true): Promise<void> {
+  /** `allowed` is only given when the app chose the release itself. */
+  async #grab(release: StoredRelease, allowed?: () => boolean): Promise<void> {
     if (this.cfg.locked) throw new Locked();
     const item = this.store.item(release.itemId);
     if (item.status === "have") throw new Error("This book is already in the library");
@@ -177,10 +198,11 @@ export class App {
       const used = this.store.download(hash);
       if (used && used.itemId !== item.id && (used.itemId || used.status === "imported")) {
         const title = used.itemId ? this.store.item(used.itemId).title : "another book";
-        throw new Error(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
+        throw new UsedBefore(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
       }
       this.#stillClaimed(item.id);
-      if (!allowed() || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
+      if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
+      if ((allowed && !allowed()) || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
       if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
       this.#stillClaimed(item.id);
     } catch (e) {
@@ -196,20 +218,35 @@ export class App {
     if (this.store.item(itemId).status !== "downloading") throw new Error("This book changed while its download was being fetched");
   }
 
-  /** Searches for one wanted book and downloads it if there's a clear match. */
-  searchAndGrab(itemId: number, allowed = () => true): Promise<boolean> {
+  /**
+   * Searches for one wanted book and downloads the best clear match. It never picks a download that was ignored or
+   * used before, and tries the next one instead. `automaticAt` is the time of an automatic search, which has to still
+   * be wanted when its turn comes.
+   */
+  searchAndGrab(itemId: number, automaticAt?: number): Promise<boolean> {
     return this.#oneAtATime(async () => {
-      if (!allowed()) return false; // things may have changed while this waited its turn
+      const allowed = () => automaticAt === undefined || this.store.settings().autoSearch;
       const item = this.store.item(itemId);
+      if (automaticAt !== undefined) {
+        if (!allowed() || item.status !== "wanted" || (item.lastSearch ?? 0) >= automaticAt - DAY) return false;
+      } else if (item.status === "have") throw new Error("This book is already in the library");
+      else if (item.status === "downloading") throw new Error("This book is already downloading");
+
       const releases = await this.#search(item);
-      const pick = best(releases);
-      if (pick) {
+      const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored").map((d) => d.name));
+      const matches = clearMatches(releases);
+      for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {
         if (!allowed()) return false;
-        await this.#grab(pick, allowed);
-        return true;
+        try {
+          await this.#grab(pick, allowed);
+          return true;
+        } catch (e) {
+          if (!(e instanceof UsedBefore)) throw e;
+        }
       }
-      const maybe = releases.filter((r) => r.verdict === "unsure").length;
-      this.store.updateItem(itemId, { note: maybe ? `${maybe} possible ${maybe === 1 ? "match needs" : "matches need"} your choice` : "Nothing found yet" });
+      const maybe = releases.filter((r) => r.verdict !== "no").length;
+      const choice = `${maybe} possible ${maybe === 1 ? "match needs" : "matches need"} your choice`;
+      this.store.updateItem(itemId, { note: !maybe ? "Nothing found yet" : matches.length ? `The clear matches were ignored or used before. ${choice}` : choice });
       return false;
     });
   }
@@ -224,7 +261,7 @@ export class App {
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
     if (!next) return;
     try {
-      await this.searchAndGrab(next.id, () => this.store.settings().autoSearch && ["wanted", "downloading"].includes(this.store.item(next.id).status));
+      await this.searchAndGrab(next.id, now);
     } catch (e) {
       this.#searchAfter = now + 60 * 60 * 1000;
       this.store.log(`Automatic search paused for an hour: ${message(e)}`);
@@ -243,7 +280,7 @@ export class App {
           const present = new Set(torrents.map((t) => t.hashV1));
           for (const d of this.store.downloads())
             if (d.kind === kind && d.status === "downloading" && !present.has(d.hash))
-              this.#needsAttention(d.hash, "It's no longer in qBittorrent");
+              this.#needsAttention(d.hash, GONE);
         }
         this.problems.qbittorrent = null;
       } catch (e) {
@@ -270,6 +307,11 @@ export class App {
       };
       this.store.saveDownload(d);
       if (item) this.store.updateItem(item.id, { status: "downloading", note: null });
+    }
+    if (d.status === "attention" && d.note === GONE && d.itemId && this.#decides(d.itemId, d.hash)) {
+      d = { ...d, status: "downloading", note: null }; // it's back
+      this.store.saveDownload(d);
+      this.store.updateItem(d.itemId!, { status: "downloading", note: null });
     }
     if (d.status !== "downloading" && d.status !== "unmatched") return;
     if (d.progress !== t.progress || d.note !== t.problem) {

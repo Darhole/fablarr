@@ -142,7 +142,8 @@ export function createWebServer(app: App): Server {
     if (is(/^POST \/items\/(\d+)\/edition$/)) return app.setEdition(Number(m![1]), book(data.book));
     if (is(/^POST \/items\/(\d+)\/details$/)) {
       const { title, authors, series, seriesNo } = book({ ...data, authors: [data.author], sourceId: "edited" });
-      return app.setDetails(Number(m![1]), { title, authors, series, seriesNo: series ? seriesNo : null });
+      const others = store.item(Number(m![1])).authors.slice(1).filter((a) => a !== authors[0]);
+      return app.setDetails(Number(m![1]), { title, authors: [...authors, ...others], series, seriesNo: series ? seriesNo : null });
     }
     if (is(/^DELETE \/items\/(\d+)$/)) return store.removeItem(Number(m![1]));
     if (is(/^POST \/releases\/(\d+)\/grab$/)) return app.grab(Number(m![1]));

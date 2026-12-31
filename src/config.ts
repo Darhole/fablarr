@@ -29,6 +29,7 @@ export interface Config {
   qbit: { url: string; apiKey: string; username: string; password: string };
   audibleUrl: string;
   openLibraryUrl: string;
+  appleUrl: string;
   /** Optional. Without a key, Hardcover is left out. */
   hardcover: { url: string; apiKey: string };
 }
@@ -53,6 +54,7 @@ export function loadConfig(): Config {
     },
     audibleUrl: read("AUDIBLE_URL", "https://api.audible.com"),
     openLibraryUrl: read("OPENLIBRARY_URL", "https://openlibrary.org"),
+    appleUrl: read("APPLE_URL", "https://itunes.apple.com"),
     hardcover: {
       url: read("HARDCOVER_URL", "https://api.hardcover.app/v1/graphql"),
       apiKey: read("HARDCOVER_API_KEY").replace(/^Bearer\s+/i, ""),

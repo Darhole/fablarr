@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { best, judge, type Wanted } from "../src/match.ts";
+import { clearMatches, judge, type Wanted } from "../src/match.ts";
 
 const want = (o: Partial<Wanted> = {}): Wanted => ({
   kind: "audiobook", title: "The Glass Harbor", subtitle: null, authors: ["Mira J. Holloway"], narrators: ["Tom Reyes"],
@@ -60,6 +60,6 @@ test("handles numbers in titles, decimals and ignored words", () => {
 test("most seeders wins, but only among clear matches in the right format", () => {
   const r = (title: string, seeders: number) => ({ title, seeders, site: "x", siteId: 1, size: 1, url: "", ...judge(title, want()) });
   const a = "The Glass Harbor by Mira Holloway";
-  assert.equal(best([r(`${a} M4B`, 20), r(`${a} (Tom Reyes) M4B`, 90), r(`${a} MP3`, 900), r(`${a} Abridged M4B`, 5000)])!.seeders, 90);
-  assert.equal(best([r(`${a} M4B`, 0), r(`${a} MP3`, 900)]), null);
+  assert.equal(clearMatches([r(`${a} M4B`, 20), r(`${a} (Tom Reyes) M4B`, 90), r(`${a} MP3`, 900), r(`${a} Abridged M4B`, 5000)])[0]!.seeders, 90);
+  assert.equal(clearMatches([r(`${a} M4B`, 0), r(`${a} MP3`, 900)]).length, 0);
 });

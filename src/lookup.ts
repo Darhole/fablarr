@@ -1,5 +1,6 @@
 // Finds books by name. Audible comes first, as it knows the narrators. Hardcover
 // adds missing series and books without an audiobook, then Open Library the rest.
+// Apple Books is the backup, for books the others barely know or have no cover or description for.
 import { Hardcover } from "./hardcover.ts";
 import { norm, splitTitle } from "./match.ts";
 import type { Book } from "./types.ts";
@@ -9,11 +10,13 @@ const GROUPS = "series,contributors,product_desc,product_attrs,product_extended_
 export class Lookup {
   #audible: string;
   #openLibrary: string;
+  #apple: string;
   readonly hardcover: Hardcover;
-  constructor(cfg: { audibleUrl: string; openLibraryUrl: string; hardcover: { url: string; apiKey: string } }) {
+  constructor(cfg: { audibleUrl: string; openLibraryUrl: string; appleUrl: string; hardcover: { url: string; apiKey: string } }) {
     this.hardcover = new Hardcover(cfg.hardcover);
     this.#audible = cfg.audibleUrl;
     this.#openLibrary = cfg.openLibraryUrl;
+    this.#apple = cfg.appleUrl;
   }
 
   async #json(url: string): Promise<any> {
@@ -34,13 +37,35 @@ export class Lookup {
       this.#json(`${this.#openLibrary}/search.json?${o}`),
       this.hardcover.find(query),
     ]);
-    if ([audible, open, hardcover].every((r) => r.status === "rejected")) throw new Error("Couldn't reach the book lookups");
+    const nothing = [audible, open, hardcover].every((r) => r.status === "rejected");
     const books = merge(
       audible.status === "fulfilled" ? fromAudible(audible.value.products) : [],
       hardcover.status === "fulfilled" ? hardcover.value : [],
     );
     if (open.status === "fulfilled") books.push(...fromOpenLibrary(open.value.docs));
-    return unique(books);
+    const found = unique(books);
+    if (found.length >= 3) return found;
+    const apple = await this.#searchApple(query).catch(() => null);
+    if (nothing && !apple) throw new Error("Couldn't reach the book lookups");
+    return unique([...found, ...(apple ?? [])]);
+  }
+
+  async #searchApple(term: string): Promise<Book[]> {
+    const q = new URLSearchParams({ term, media: "ebook", entity: "ebook", country: "US", limit: "25" });
+    return fromApple((await this.#json(`${this.#apple}/search?${q}`)).results);
+  }
+
+  /** Fills what a book is still missing from Apple Books, and leaves the rest alone. */
+  async fillBlanks(book: Book): Promise<Book> {
+    const apple = (await this.#searchApple(`${book.title} ${book.authors[0]}`)).find((b) => bookKey(b) === bookKey(book));
+    if (!apple) return book;
+    return {
+      ...book,
+      cover: book.cover ?? apple.cover,
+      description: book.description ?? apple.description,
+      year: book.year ?? apple.year,
+      genres: book.genres.length ? book.genres : apple.genres,
+    };
   }
 
   /** One Audible book by its ID. */
@@ -154,6 +179,29 @@ function fromOpenLibrary(docs: any[] = []): Book[] {
       publisher: null,
       language: null,
     }));
+}
+
+export function fromApple(results: any[] = []): Book[] {
+  return results
+    .map((r) => ({
+      title: String(r.trackName ?? "").trim(),
+      subtitle: null,
+      authors: String(r.artistName ?? "").split(/, | & /).filter(Boolean),
+      narrators: [],
+      series: null,
+      seriesNo: null,
+      seriesId: null,
+      year: Number(String(r.releaseDate ?? "").slice(0, 4)) || null,
+      cover: /^https:/.test(r.artworkUrl100 ?? "") ? String(r.artworkUrl100).replace(/\/\d+x\d+bb\./, "/600x600bb.") : null,
+      sourceId: `apple:${r.trackId}`,
+      genres: (r.genres ?? []).filter((g: string) => g !== "Books").slice(0, 3).map(String),
+      description: plainText(r.description),
+      runtimeMin: null,
+      publisher: null,
+      language: "English",
+    }))
+    // Apple doesn't say which language a book is in, so its description has to show it.
+    .filter((b) => b.title && b.authors.length && (b.description?.match(/\b(the|and|of|with)\b/gi)?.length ?? 0) >= 3);
 }
 
 /** Tells books apart. "Tidewater: A Novel" is just "Tidewater", but "Tidewater: First Light" is its own book. */

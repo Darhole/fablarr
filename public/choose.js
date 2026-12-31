@@ -230,7 +230,7 @@ export function assign(download) {
     book.value = String(options.find((item) => item.id === download.itemId)?.id ?? (options.length === 1 ? options[0].id : ""));
     const group = h("select", {},
       h("option", { value: "", disabled: true }, "Choose files"),
-      !alreadyImported && h("option", { value: "all" }, "All files"),
+      !alreadyImported && h("option", { value: "all" }, groups.length > 1 ? "All files, as one book" : "All files"),
       groups.map((entry, index) => h("option", { value: String(index) },
         [entry.name, entry.format?.toUpperCase(), entry.size > 0 && size(entry.size)].filter(Boolean).join(" · "))));
     group.value = groups.length === 1 ? (alreadyImported ? "0" : "all") : "";

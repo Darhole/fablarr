@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { test } from "node:test";
-import { fromAudible, plainText } from "../src/lookup.ts";
+import { listen } from "./fakes.ts";
+import { fromAudible, Lookup, plainText } from "../src/lookup.ts";
 
 const product = (o: object) => ({ asin: "B000000001", title: "Low Tide", authors: [{ name: "Mira Holloway" }], language: "english", format_type: "unabridged", content_type: "Product", ...o });
 
@@ -22,6 +24,26 @@ test("reads genres and turns descriptions into plain text", () => {
   assert.deepEqual(b!.genres, ["Children's", "Fantasy"]);
   assert.equal(b!.description, "One & two\nxThree’s");
   assert.equal(plainText("<br>"), null);
+});
+
+test("Apple Books only fills in blanks, and only for the same book", async () => {
+  const item = (o: object) => ({ trackName: "Low Tide", artistName: "Mira Holloway & Bo Lee", releaseDate: "2020-01-01", genres: ["Fantasy", "Books"], trackId: 5,
+    artworkUrl100: "https://img.invalid/x.jpg/100x100bb.jpg", description: "The sea and the shore, with a bit of <b>salt</b>.", ...o });
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    asked.push(new URL(req.url!, "http://x").searchParams.get("term")!);
+    res.end(JSON.stringify({ results: [item({ description: "Das Meer und der Strand" }), item({}), item({ trackName: "Only Here" })] }));
+  });
+  const appleUrl = await listen(server);
+  const none = "http://127.0.0.1:1";
+  const lookup = new Lookup({ audibleUrl: none, openLibraryUrl: none, appleUrl, hardcover: { url: none, apiKey: "" } });
+  const [bare] = fromAudible([product({ release_date: "2019-05-05" })]);
+  const full = await lookup.fillBlanks(bare!);
+  assert.deepEqual([full.year, full.cover, full.genres, full.sourceId], [2019, "https://img.invalid/x.jpg/600x600bb.jpg", ["Fantasy"], bare!.sourceId]);
+  assert.deepEqual(await lookup.fillBlanks({ ...bare!, title: "High Tide" }), { ...bare!, title: "High Tide" });
+  assert.deepEqual((await lookup.find("low tide")).map((b) => b.title), ["Low Tide", "Only Here"]);
+  assert.deepEqual(asked, ["Low Tide Mira Holloway", "High Tide Mira Holloway", "low tide"]);
+  server.close();
 });
 
 test("leaves introduction writers out of the authors", () => {

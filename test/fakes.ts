@@ -119,6 +119,6 @@ export function testConfig(over: Partial<Config> = {}): Config {
   return {
     locked: false, port: 0, bind: "127.0.0.1", dataDir: tempDir(), mediaDir, qbitMediaDir: "/host/media", allowedHosts: [], password: "",
     prowlarr: { url: "http://127.0.0.1:1", apiKey: "test-key" }, qbit: { url: "http://127.0.0.1:1", apiKey: "", username: "u", password: "pw" },
-    audibleUrl: "http://127.0.0.1:1", openLibraryUrl: "http://127.0.0.1:1", hardcover: { url: "http://127.0.0.1:1", apiKey: "" }, ...over,
+    audibleUrl: "http://127.0.0.1:1", openLibraryUrl: "http://127.0.0.1:1", appleUrl: "http://127.0.0.1:1", hardcover: { url: "http://127.0.0.1:1", apiKey: "" }, ...over,
   };
 }

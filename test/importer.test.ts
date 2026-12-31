@@ -68,7 +68,9 @@ test("a leading The doesn't split a series over two folders", () => {
 });
 
 test("stops for anything that isn't clearly one book", () => {
-  assert.throws(() => planFiles("audiobook", [file("Set/One/a.m4b"), file("Set/Two/b.m4b")], true), /several books/);
+  const two = [file("Set/One/a.m4b"), file("Set/Two/b.m4b")];
+  assert.throws(() => planFiles("audiobook", two), /could be 2 books/);
+  assert.deepEqual(planFiles("audiobook", two, true).links.map((l) => l.to), ["Disc 1/a.m4b", "Disc 2/b.m4b"]);
   assert.throws(() => planFiles("audiobook", [file("Set/One.m4b"), file("Set/Two.m4b")]), NeedsAttention);
   assert.equal(planFiles("audiobook", [file("Set/One.m4b"), file("Set/Two.m4b")], true).links.length, 2);
   assert.equal(planFiles("audiobook", [file("B/Part 1.m4b"), file("B/Part 2.m4b")]).links.length, 2);

@@ -63,12 +63,21 @@ export interface Group {
   size: number;
 }
 
-/** The folder a file's book is in, looking past disc folders and ones named after a format, such as "EPUB". */
-const bookDir = (kind: Kind, n: string) => {
+/**
+ * Where a book file belongs. Disc folders ("CD1", "Low Tide CD1", "Disc 1 - Dawn") and folders named after a format
+ * ("EPUB") are looked past. Files with the same key are in the same book's folder.
+ */
+function place(kind: Kind, n: string): { root: string; key: string; to: string } {
   const dir = path.posix.dirname(n);
-  const name = path.posix.basename(dir);
-  return (kind === "audiobook" && DISC.test(name)) || FORMATS[kind].includes(name.toLowerCase()) ? path.posix.dirname(dir) : dir;
-};
+  const folder = path.posix.basename(dir);
+  const file = path.posix.basename(n);
+  const root = path.posix.dirname(dir);
+  const disc = kind === "audiobook" ? /^(?:(.*)[^a-z0-9])?(?:disc|disk|cd|part|pt)[ ._-]*(\d+)(?!\d)/i.exec(folder) : null;
+  // Silo only knows a disc folder by a plain name, so others are given one.
+  if (disc) return { root, key: `${root}|${norm(disc[1] ?? "")}`, to: `${DISC.test(folder) ? folder : `Disc ${Number(disc[2])}`}/${file}` };
+  if (FORMATS[kind].includes(folder.toLowerCase())) return { root, key: `${root}|`, to: file };
+  return { root: dir, key: `${dir}|`, to: file };
+}
 const isBook = (kind: Kind, n: string) => FORMATS[kind].includes(ext(n));
 const ANY_PART = /\b(part|pt|disc|disk|cd)[ ._-]*\d+(\s*of\s*\d+)?|\b\d+\s*of\s*\d+/gi;
 /** A file's name without its format or part number: "Low Tide Part 2 (PDF).pdf" is "low tide". */
@@ -104,9 +113,9 @@ function sets(kind: Kind, names: string[]): string[][] {
 /** Splits a download into what look like separate books, for a person to pick from. */
 export function groupFiles(kind: Kind, files: TorrentFile[]): Group[] {
   const names = files.filter((f) => f.wanted && isBook(kind, f.name)).map((f) => f.name);
-  return [...Map.groupBy(names, (n) => bookDir(kind, n))].flatMap(([dir, here]) =>
+  return [...Map.groupBy(names, (n) => place(kind, n).key).values()].flatMap((here) =>
     sets(kind, here).map((set) => ({
-      name: path.posix.basename(set.length === 1 || dir === "." ? set[0]! : dir),
+      name: path.posix.basename(set.length === 1 || place(kind, set[0]!).root === "." ? set[0]! : place(kind, set[0]!).root),
       format: ext(set[0]!),
       files: set,
       size: files.filter((f) => set.includes(f.name)).reduce((sum, f) => sum + f.size, 0),
@@ -118,9 +127,9 @@ export function onlyChosen(kind: Kind, files: TorrentFile[], chosen: string[]): 
   if (!chosen.length || !chosen.every((c) => files.some((f) => f.name === c && f.wanted && isBook(kind, c))))
     throw new NeedsAttention("Those files aren't in this download");
   const stems = new Set(chosen.map(stem));
-  const shared = new Set(files.filter((f) => isBook(kind, f.name) && !chosen.includes(f.name) && !stems.has(stem(f.name))).map((f) => bookDir(kind, f.name)));
-  const dirs = new Set(chosen.map((c) => bookDir(kind, c)));
-  return files.filter((f) => (isBook(kind, f.name) ? chosen.includes(f.name) : dirs.has(bookDir(kind, f.name)) && !shared.has(bookDir(kind, f.name))));
+  const shared = new Set(files.filter((f) => isBook(kind, f.name) && !chosen.includes(f.name) && !stems.has(stem(f.name))).map((f) => place(kind, f.name).root));
+  const roots = new Set(chosen.map((c) => place(kind, c).root));
+  return files.filter((f) => (isBook(kind, f.name) ? chosen.includes(f.name) : roots.has(place(kind, f.name).root) && !shared.has(place(kind, f.name).root)));
 }
 
 /** The format and total size of a book folder. */
@@ -162,24 +171,24 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
   if (!format) throw new NeedsAttention(`No ${kind} files in this download`);
 
   // Every book file counts here, whatever its format, so a second book is never quietly left out.
-  const dirs = [...new Set(books.map((n) => bookDir(kind, n)))];
-  if (dirs.length > 1) throw new NeedsAttention("This download holds several books");
-  const found = sets(kind, books);
-  // Several files can be confirmed as one book, but only in one format. Otherwise some would be left out.
+  const folders = [...Map.groupBy(books, (n) => place(kind, n).key).values()].map((here) => sets(kind, here));
+  const found = folders.flat();
+  // A person can say that several files are one book, but only in one format. Otherwise some would be left out.
   if (found.length > 1 && (!confirmed || found.some((set) => ext(set[0]!) !== format)))
     throw new NeedsAttention(`This download could be ${found.length} books. Choose the files for this one`);
 
-  const main = found.flat();
-  const root = dirs[0]!;
-  const extras = names.filter((n) => EXTRAS[kind].test(n) && !isBook(kind, n) && bookDir(kind, n) === root);
-  // Folders named after a format are left out, as Silo and the scan below don't look inside them.
-  const links = [...main, ...extras].map((from) => {
-    const [first, ...rest] = path.posix.relative(root, from).split("/");
-    return { from, to: rest.length && FORMATS[kind].includes(first!.toLowerCase()) ? rest.join("/") : [first, ...rest].join("/") };
-  });
-  // Each format's folder may have its own cover. The first is enough.
-  const taken = new Set(links.slice(0, main.length).map((l) => l.to.toLowerCase()));
-  return { links: links.filter((l, i) => i < main.length || (!taken.has(l.to.toLowerCase()) && taken.add(l.to.toLowerCase()))) };
+  // Several folders confirmed as one book become its discs, in order.
+  const inOrder = folders.map((f) => f.flat()).sort((a, b) => a[0]!.localeCompare(b[0]!, "en", { numeric: true }));
+  const main = inOrder.flatMap((here, i) =>
+    here.map((from) => ({ from, to: folders.length > 1 ? `Disc ${i + 1}/${path.posix.basename(from)}` : place(kind, from).to })));
+  const roots = new Set(main.map((l) => place(kind, l.from).root));
+  const taken = new Set(main.map((l) => l.to.toLowerCase()));
+  // Each folder may have its own cover. The first is enough.
+  const extras = names
+    .filter((n) => EXTRAS[kind].test(n) && !isBook(kind, n) && roots.has(place(kind, n).root))
+    .map((from) => ({ from, to: folders.length > 1 ? path.posix.basename(from) : place(kind, from).to }))
+    .filter((l) => !taken.has(l.to.toLowerCase()) && taken.add(l.to.toLowerCase()));
+  return { links: [...main, ...extras] };
 }
 
 /** Turns a path as qBittorrent sees it into the same file as this app sees it. */

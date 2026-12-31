@@ -18,7 +18,7 @@ Anything the release title doesn't settle, such as a box set or an unexpected wo
 - It never moves, renames, edits or deletes a download, and torrents it adds seed without limit.
 - It never overwrites a book. If the folder exists, it stops and tells you.
 - It only searches the Prowlarr sites you tick in Settings. None are ticked at first, and automatic search starts switched off.
-- It talks to Prowlarr and qBittorrent, plus Audible, Hardcover and Open Library for book details, and nothing else. Covers load in your browser from those last three.
+- It talks to Prowlarr and qBittorrent, plus Audible, Hardcover, Open Library and Apple Books for book details, and nothing else. Covers load in your browser from those last four.
 
 ## Try it
 

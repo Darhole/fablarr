@@ -30,14 +30,15 @@ function wanted() {
 function downloadRow(d) {
   const live = d.status === "downloading";
   const imported = d.status === "imported";
+  const ignored = d.status === "ignored";
   return h("li", {}, icon("download"), h("div", { class: "grow" }, h("strong", {}, d.name),
-    line(kindName(d.kind), live ? Math.floor(d.progress * 100) + "%" : imported ? "Imported"
+    line(kindName(d.kind), live ? Math.floor(d.progress * 100) + "%" : imported ? "Imported" : ignored ? "Ignored"
       : d.status === "unmatched" ? "Choose a book for this download" : "Check the files"),
     d.note && h("div", { class: "warn" }, d.note),
     live && h("progress", { value: d.progress, "aria-label": "Progress" })),
   h("div", { class: "actions" },
-    !live && button(imported ? "Import another book" : "Match files", () => assign(d), { class: imported ? "" : "main" }),
-    !imported && button("Ignore", async () => {
+    !live && button(imported ? "Import another book" : "Match files", () => assign(d), { class: imported || ignored ? "" : "main" }),
+    !imported && !ignored && button("Ignore", async () => {
       await api("POST", "/downloads/" + d.hash + "/ignore");
       await refresh();
       toast("Ignored. The download stays in qBittorrent.");
@@ -58,9 +59,12 @@ function review() {
 function activity() {
   const active = state.downloads.filter(d => ["downloading", "attention", "unmatched"].includes(d.status));
   const imported = state.downloads.filter(d => d.status === "imported");
+  const ignored = state.downloads.filter(d => d.status === "ignored");
   return [heading("Activity"), active.length ? rows(active, downloadRow) : line("No active downloads"),
     ...(imported.length ? [h("details", { class: "imports" }, h("summary", {}, "Imported downloads (" + imported.length + ")"),
-      rows(imported, downloadRow))] : []), h("h2", {}, "History"), historyList(state.history)];
+      rows(imported, downloadRow))] : []),
+    ...(ignored.length ? [h("details", { class: "imports" }, h("summary", {}, "Ignored downloads (" + ignored.length + ")"),
+      rows(ignored, downloadRow))] : []), h("h2", {}, "History"), historyList(state.history)];
 }
 
 function settings() {

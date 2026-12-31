@@ -179,7 +179,7 @@ export function rank<T extends Release & Judgement>(releases: T[]): T[] {
   return [...releases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || b.seeders - a.seeders);
 }
 
-/** The release to download without asking, if there is one. */
-export function best<T extends Release & Judgement>(releases: T[]): T | null {
-  return rank(releases).find((r) => r.verdict === "match" && r.seeders > 0) ?? null;
+/** The releases that can be downloaded without asking, best first. */
+export function clearMatches<T extends Release & Judgement>(releases: T[]): T[] {
+  return rank(releases).filter((r) => r.verdict === "match" && r.seeders > 0);
 }

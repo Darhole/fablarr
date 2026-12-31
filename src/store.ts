@@ -122,7 +122,8 @@ export class Store {
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {
     this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(id);
-    this.#db.prepare("UPDATE downloads SET itemId = NULL, status = 'ignored' WHERE itemId = ?").run(id);
+    // A finished import stays known. One still under way has no book now, and matches again if the book comes back.
+    this.#db.prepare("UPDATE downloads SET itemId = NULL, note = NULL, status = CASE status WHEN 'imported' THEN status ELSE 'unmatched' END WHERE itemId = ?").run(id);
     this.#db.prepare("DELETE FROM items WHERE id = ?").run(id);
   }
 
