@@ -6,7 +6,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 
 ## What it does
 
-- **Library:** browse by author, series, narrator or genre, with search, filters, and a list of the books missing from each series.
+- **Library:** browse by author, series, narrator or genre, with search and filters. Each series shows which books you're missing.
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
 - **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
