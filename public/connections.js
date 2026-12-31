@@ -135,6 +135,20 @@ export function connections(prowlarrChanged) {
 }
 
 function media(layout, bin, formats, reload) {
+  const entries = h("div");
+  function showBin(limit = 20) {
+    entries.replaceChildren(...bin.slice(0, limit).map(entry => h("div", { class: "actions" },
+      line(entry.title, entry.kind, new Date(entry.at).toLocaleDateString()),
+      button("Restore", async () => {
+        await api("POST", "/restore", { id: entry.id });
+        bin = bin.filter(b => b.id !== entry.id);
+        showBin(limit);
+        await refresh(false);
+        toast("Restored " + entry.title);
+      }))));
+    if (bin.length > limit) entries.append(button("Show more", () => showBin(limit + 20)));
+  }
+  showBin();
   const deletion = h("input", { type: "checkbox", checked: layout.deleteBooks });
   const inputs = {};
   const methods = {};
@@ -185,7 +199,7 @@ function media(layout, bin, formats, reload) {
       sample, input("bin", "Recycle bin folder"), h("label", {}, "Days to keep books (0 keeps forever)", fields.days),
       h("label", { class: "check" }, fields.upgrade, "Upgrade books when a better format turns up"),
       h("label", {}, "Stop upgrading at", fields.cutoff),
-      line("Requires a recycle bin. The previous version goes there. With automatic search on, upgrades are checked weekly after Wanted.")));
+      line("Requires a recycle bin. The previous version goes there. Upgrades need a clear English match with the same year and, for audio, narrators. Automatic search checks weekly after Wanted.")));
     mappings.push(input("remote", title + " download folder on the client"));
   }
   return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
@@ -193,12 +207,7 @@ function media(layout, bin, formats, reload) {
     sections, h("h2", {}, "Recycle bin"),
     h("label", { class: "check" }, deletion, "Let Fablarr delete book files"),
     line("Create each bin on its library disk, outside libraries and Downloads. A hard-linked download keeps seeding and using disk space."),
-    bin.slice(0, 20).map(entry => h("div", {}, line(entry.title, entry.kind, new Date(entry.at).toLocaleDateString()),
-      button("Restore", async () => {
-        await api("POST", "/restore", { id: entry.id });
-        await refresh(false);
-        toast("Restored " + entry.title);
-      }))),
+    line("Expired entries are permanently removed. A changed book or a folder Fablarr cannot verify stays in place."), entries,
     h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
     mappings, button("Save folders", async () => {
       const data = { deleteBooks: deletion.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };

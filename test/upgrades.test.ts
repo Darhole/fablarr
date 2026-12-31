@@ -109,3 +109,48 @@ test("a restart before, between or after the two renames restores the original",
     again.store.close();
   }
 });
+
+test("a naming change during download keeps the old path, and a full database rolls back both moves", async t => {
+  for (const full of [false, true]) {
+    const { app, cfg, item, dir, layout, qbit } = await library();
+    await app.saveLayout(layout);
+    assert.ok(await app.upgrade(item.id));
+    await app.saveLayout({ ...layout, audiobook: { ...layout.audiobook, naming: "custom", pattern: "{Format}/{Author}/{Title}" } });
+    if (full) t.mock.method(app.store, "rememberFiles", () => { throw new Error("database full"); });
+    finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["new.m4b"]);
+    await app.checkDownloads();
+    app.scan();
+    assert.equal(app.store.items().length, 1);
+    assert.equal(app.store.item(item.id).path, dir);
+    assert.equal(app.store.bin().length, full ? 0 : 1);
+    assert.equal(existsSync(dir + "/original.mp3"), full);
+    assert.equal(existsSync(dir + "/new.m4b"), !full);
+    assert.deepEqual(app.store.moves(), []);
+  }
+});
+
+test("the selected stopping format can leave a lower priority version in place", async () => {
+  const { app, layout, item, prowlarr } = await library();
+  layout.audiobook.cutoff = "mp3";
+  await app.saveLayout(layout);
+  await assert.rejects(app.upgrade(item.id), /eligible/);
+  assert.equal(prowlarr.searches.length, 0);
+});
+
+test("all new features off leaves the library, client and search untouched", async () => {
+  const { app, item, dir, qbit, prowlarr } = await library();
+  const { addByHand } = await import("./setup.ts");
+  const job = addByHand(qbit, "e", "Other");
+  job.state = "error";
+  await app.autoSearch();
+  await app.checkDownloads();
+  await app.emptyBin(Infinity);
+  await assert.rejects(app.deleteBook(item.id), /off/);
+  await assert.rejects(app.upgrade(item.id), /eligible/);
+  await assert.rejects(app.blockAndRetry(job.hash));
+  assert.equal(app.store.blocks().length, 0);
+  assert.equal(app.store.bin().length, 0);
+  assert.equal(prowlarr.searches.length, 0);
+  assert.equal(qbit.torrents.length, 1);
+  assert.equal(readFileSync(dir + "/original.mp3", "utf8"), "old");
+});

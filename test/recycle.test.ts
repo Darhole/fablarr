@@ -133,3 +133,14 @@ test("a bin on another filesystem is refused before moving anything", async t =>
   finally { mock.mock.restore(); syncBuiltinESMExports(); }
   assert.ok(existsSync(dir));
 });
+
+test("leaving the list and restoring keeps the book identity and does not touch the hard-linked download", async () => {
+  const { app, layout, item, dir, source } = await library();
+  await app.saveLayout(layout);
+  await app.deleteBook(item.id, (await app.deleteBook(item.id))!.token, false);
+  assert.equal(app.store.itemIfThere(item.id), null);
+  await app.restore(app.store.bin()[0]!.id);
+  app.scan();
+  assert.equal(app.store.item(item.id).path, dir);
+  assert.equal(statSync(source).ino, statSync(dir + "/book.pdf").ino);
+});

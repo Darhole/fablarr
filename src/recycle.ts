@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } 
 import path from "node:path";
 import { norm } from "./match.ts";
 import { isBook } from "./importer.ts";
-import { folders, realFolder, type Folders } from "./media.ts";
+import { folders, kinds, realFolder, type Folders } from "./media.ts";
 import { identity } from "./transfer.ts";
 import type { Store } from "./store.ts";
 import type { Item, Kind } from "./types.ts";
@@ -28,6 +28,13 @@ export function binFolder(cfg: Folders, kind: Kind) {
   const book = realFolder(cfg.mediaDir, library);
   const trash = realFolder(cfg.mediaDir, bin);
   if (book.dev !== trash.dev || book.ino === trash.ino) throw new Error("Use a separate recycle bin on the library disk");
+  for (const k of kinds) {
+    const f = folders(cfg, k);
+    for (const dir of [f.library, f.downloads, ...(k !== kind && f.bin ? [f.bin] : [])]) {
+      const other = lstatSync(dir, { throwIfNoEntry: false });
+      if (other?.dev === trash.dev && other.ino === trash.ino) throw new Error("Use separate folders for recycle bins");
+    }
+  }
   return bin;
 }
 
@@ -37,7 +44,9 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
   const dirs = [dir];
   const files = [];
   let size = 0;
+  const directories = [];
   for (const folder of dirs) {
+    directories.push([path.relative(dir, folder), lstatSync(folder).ino]);
     for (const name of readdirSync(folder).sort()) {
       const file = path.join(folder, name);
       const s = lstatSync(file);
@@ -51,7 +60,7 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
       }
     }
   }
-  const stamp = createHash("sha256").update(JSON.stringify([root.dev, root.ino, files, dirs.map(d => path.relative(dir, d))])).digest("hex");
+  const stamp = createHash("sha256").update(JSON.stringify([root.dev, root.ino, files, directories])).digest("hex");
   return { dirs, files, stamp, size };
 }
 
@@ -164,9 +173,15 @@ export function restore(cfg: Folders, store: Store, id: string) {
 export function expire(cfg: Folders, store: Store, now = Date.now()) {
   for (const entry of store.bin()) {
     const { days } = folders(cfg, entry.item.kind);
-    if (!days || entry.at + days * 86400000 > now) continue;
+    const settings = folders(cfg, entry.item.kind);
+    if ((!cfg.layout?.deleteBooks && !settings.upgrade) || !days || entry.at + days * 86400000 > now) continue;
     const { files, dirs } = recorded(cfg, entry);
-    for (const f of files) unlinkSync(path.join(entry.file, f.name));
+    for (const f of files) {
+      const file = path.join(entry.file, f.name);
+      realFolder(cfg.mediaDir, path.dirname(file));
+      if (identity(file) !== f.identity) throw new Error("A recycled file changed during expiry");
+      unlinkSync(file);
+    }
     for (const d of dirs.reverse()) rmdirSync(d);
     store.forgetEntry(entry.id);
     store.log("Expired from recycle bin: " + entry.item.title);

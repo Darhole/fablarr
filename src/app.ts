@@ -58,7 +58,7 @@ export class App {
   folders: string | null = null;
   categories: string | null = null;
   /** Last problem with each service, or null when it's fine. */
-  readonly problems: { cleanup?: string | null; usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
+  readonly problems: { bin?: string | null; cleanup?: string | null; usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
   #unmatched = new Map<string, { signature: string; until: number; revision: number }>();
@@ -112,13 +112,19 @@ export class App {
   emptyBin(now = Date.now()) {
     return this.#oneAtATime(async () => {
       this.#ready();
-      if (this.cfg.layout?.deleteBooks || KINDS.some(k => this.cfg.layout?.[k].upgrade)) expire(this.cfg, this.store, now);
+      try {
+        if (this.cfg.layout?.deleteBooks || KINDS.some(k => this.cfg.layout?.[k].upgrade)) expire(this.cfg, this.store, now);
+        this.problems.bin = null;
+      } catch (e) {
+        this.problems.bin = "Could not safely empty the recycle bin. " + message(e);
+        throw e;
+      }
     });
   }
 
   rename(books: { id: number; token?: string }[]) {
     return this.#oneAtATime(async () => {
-      if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
+      this.#ready();
       if (!Array.isArray(books) || !books.length || books.length > 100) throw new Error("Choose 1 to 100 books");
       return books.map(({ id, token }) => {
         try { return renameBook(this.cfg, this.store, id, token); }
@@ -197,6 +203,7 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
+    if (this.store.moves().length) this.connections.layoutProblem = INTERRUPTED;
     this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
     if (this.connections.layoutProblem || !existsSync(this.cfg.mediaDir)) return;
     this.store.together(() => this.#scan());
@@ -625,8 +632,9 @@ export class App {
       .items("wanted")
       .filter((i) => i.lastSearch !== -1 && (i.lastSearch ?? 0) < now - DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
+    if (!next && !KINDS.some(k => this.cfg.layout?.[k].upgrade)) return;
     const active = new Set(this.store.downloads().filter(d => d.status === "downloading").map(d => d.itemId));
-    const upgrade = !next && KINDS.some(k => this.cfg.layout?.[k].upgrade) && this.store.items("have")
+    const upgrade = !next && this.store.items("have")
       .filter(i => !active.has(i.id) && upgradable(this.cfg, i) && (i.lastSearch ?? 0) < now - 7 * DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
     const chosen = next || upgrade;
@@ -680,7 +688,7 @@ export class App {
     const note = limit ? retryLimit : "Download blocked. Choose another version";
     this.store.together(() => {
       this.store.block(sent.attempt!);
-      this.store.saveDownload({ ...d, status: "ignored", note: blockedNote });
+      this.store.saveDownload({ ...d, status: !manual && !settings.autoSearch ? "attention" : "ignored", note: blockedNote });
       if (!other && item.status !== "have") this.store.updateItem(id, { status: "attention", note });
       this.store.log(d.name + " · " + note, id);
     });
@@ -733,6 +741,7 @@ export class App {
 
   /** Reads the client, matches new torrents to wanted books and imports finished ones. */
   async checkDownloads(): Promise<void> {
+    if (this.store.moves().length) this.connections.layoutProblem = INTERRUPTED;
     this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
     if (this.connections.layoutProblem) return;
     return this.#oneAtATime(async () => {
