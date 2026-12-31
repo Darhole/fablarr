@@ -124,7 +124,8 @@ export function connections(prowlarrSaved) {
     qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => reload("qbit")),
     usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => reload("usenet")),
     hardcover: ({ fields }) => connection("hardcover", "Hardcover", fields, () => reload("hardcover")),
-    password: ({ passwordFixed }) => h("section", {}, h("h2", {}, "Fablarr password"), passwordFixed ? line("Password set in compose.yml") : passwordForm()),
+    password: ({ passwordFixed, version }) => h("section", {}, h("h2", {}, "Fablarr password"), passwordFixed ? line("Password set in compose.yml") : passwordForm(),
+      h("p", { class: "soft" }, "Fablarr " + version)),
   };
   const panels = Object.fromEntries(Object.keys(draw).map(name => [name, h("div", {}, line("Loading…"))]));
   async function load(...names) {

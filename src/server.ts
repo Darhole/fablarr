@@ -28,6 +28,8 @@ function pageFile(pathname: string): { file: URL; type: string } | null {
   const file = new URL(`../public/${name}`, import.meta.url);
   return existsSync(file) ? { file, type: TYPES[name.split(".").pop()!]! } : null;
 }
+
+const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 /** Other apps ask for books here. It has its own key, which opens nothing else. */
 const REQUEST_API = "/api/requests/v1/";
 const HEADERS = {
@@ -191,7 +193,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /connections") return { bin: store.bin().map(({ id, item, at, problem }) => ({ id, title: item.title, kind: item.kind, at, problem })),
-      formats: FORMATS, fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
+      formats: FORMATS, fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password), version: VERSION };
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
     if (route === "GET /sites") {
       const list = await app.sites();
