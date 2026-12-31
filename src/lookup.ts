@@ -1,5 +1,6 @@
-// Finds books by name. Audible gives series and narrators; Open Library fills in
-// books that have no audiobook.
+// Finds books by name. Audible comes first, as it knows the narrators. Hardcover
+// adds missing series and books without an audiobook, then Open Library the rest.
+import { Hardcover } from "./hardcover.ts";
 import { norm } from "./match.ts";
 import type { Book } from "./types.ts";
 
@@ -8,7 +9,9 @@ const GROUPS = "series,contributors,product_desc,product_attrs,media";
 export class Lookup {
   #audible: string;
   #openLibrary: string;
-  constructor(cfg: { audibleUrl: string; openLibraryUrl: string }) {
+  readonly hardcover: Hardcover;
+  constructor(cfg: { audibleUrl: string; openLibraryUrl: string; hardcover: { url: string; apiKey: string } }) {
+    this.hardcover = new Hardcover(cfg.hardcover);
     this.#audible = cfg.audibleUrl;
     this.#openLibrary = cfg.openLibraryUrl;
   }
@@ -22,18 +25,23 @@ export class Lookup {
   async find(query: string): Promise<Book[]> {
     const a = new URLSearchParams({ keywords: query, num_results: "20", response_groups: GROUPS, image_sizes: "500" });
     const o = new URLSearchParams({ q: query, limit: "15", fields: "key,title,subtitle,author_name,first_publish_year,cover_i" });
-    const [audible, open] = await Promise.allSettled([
+    const [audible, open, hardcover] = await Promise.allSettled([
       this.#json(`${this.#audible}/1.0/catalog/products?${a}`),
       this.#json(`${this.#openLibrary}/search.json?${o}`),
+      this.hardcover.find(query),
     ]);
-    if (audible.status === "rejected" && open.status === "rejected") throw new Error("Couldn't reach the book lookups");
-    const books = audible.status === "fulfilled" ? fromAudible(audible.value.products) : [];
+    if ([audible, open, hardcover].every((r) => r.status === "rejected")) throw new Error("Couldn't reach the book lookups");
+    const books = merge(
+      audible.status === "fulfilled" ? fromAudible(audible.value.products) : [],
+      hardcover.status === "fulfilled" ? hardcover.value : [],
+    );
     if (open.status === "fulfilled") books.push(...fromOpenLibrary(open.value.docs));
     return unique(books);
   }
 
   /** Every book in a series, in order. */
   async series(seriesId: string): Promise<Book[]> {
+    if (seriesId.startsWith("hardcover:")) return unique(await this.hardcover.series(Number(seriesId.slice(10))));
     if (!/^[A-Z0-9]{10}$/.test(seriesId)) throw new Error("Unknown series");
     const s = await this.#json(`${this.#audible}/1.0/catalog/products/${seriesId}?response_groups=relationships`);
     const ids: string[] = (s.product?.relationships ?? [])
@@ -66,7 +74,7 @@ export function fromAudible(products: any[] = [], seriesId?: string): Book[] {
       return {
         title: withoutNarrator(p.title),
         subtitle: p.subtitle ? String(p.subtitle) : null,
-        authors: p.authors.map((a: any) => String(a.name)).filter((n: string) => !/ - /.test(n)),
+        authors: p.authors.map((a: any) => String(a.name)).filter((n: string) => !/ [-–—] /.test(n)),
         narrators: (p.narrators ?? []).map((n: any) => String(n.name)),
         series: s ? withoutNarrator(s.title) : null,
         seriesNo: no,
@@ -99,7 +107,30 @@ function fromOpenLibrary(docs: any[] = []): Book[] {
 export const bookKey = (b: { title: string; authors: string[] }) =>
   `${norm(b.authors[0] ?? "")}|${norm(b.title.split(":")[0]!)}`;
 
+/** Fills in series Audible doesn't know, then adds the books only Hardcover has. */
+export function merge(audible: Book[], hardcover: Book[]): Book[] {
+  const byKey = new Map(hardcover.map((b) => [bookKey(b), b]));
+  // Both may name a series differently. Using one name keeps a series in one folder.
+  const sameSeries = new Map<string, Book>();
+  const books = audible.map((a) => {
+    const h = byKey.get(bookKey(a));
+    if (!h?.series) return a;
+    if (a.series && a.seriesNo) {
+      if (a.seriesNo === h.seriesNo) sameSeries.set(h.seriesId!, a);
+      return a;
+    }
+    return { ...a, series: h.series, seriesNo: h.seriesNo, seriesId: h.seriesId };
+  });
+  const known = new Set(books.map(bookKey));
+  for (const h of hardcover) {
+    if (known.has(bookKey(h))) continue;
+    const s = h.seriesId ? sameSeries.get(h.seriesId) : undefined;
+    books.push(s ? { ...h, series: s.series, seriesId: s.seriesId } : h);
+  }
+  return books;
+}
+
 function unique(books: Book[]): Book[] {
   const seen = new Set<string>();
-  return books.filter((b) => !seen.has(bookKey(b)) && seen.add(bookKey(b)));
+  return books.filter((b) => !/^(summary|study guide|analysis) (of|to|for)\b/i.test(b.title) && !seen.has(bookKey(b)) && seen.add(bookKey(b)));
 }

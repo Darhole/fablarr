@@ -18,7 +18,7 @@ Anything the release title doesn't settle, such as a box set or an unexpected wo
 - It never moves, renames, edits or deletes a download, and torrents it adds seed without limit.
 - It never overwrites a book. If the folder exists, it stops and tells you.
 - It only searches the Prowlarr sites you tick in Settings. None are ticked at first, and automatic search starts switched off.
-- It talks to Prowlarr, qBittorrent, Audible and Open Library (for book details), and nothing else. Covers load in your browser from those last two.
+- It talks to Prowlarr and qBittorrent, plus Audible, Hardcover and Open Library for book details, and nothing else. Covers load in your browser from those last three.
 
 ## Try it
 
@@ -40,6 +40,7 @@ Set these as environment variables. For a secret, use `NAME_FILE` to give the pa
 | `QBIT_URL` | `http://host.docker.internal:8080` | |
 | `QBIT_API_KEY` | | qBittorrent 5.2 or newer. Otherwise use the next two |
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | | |
+| `HARDCOVER_API_KEY` | | Optional. Fills in series, mostly for ebooks. A key with only `read:catalog` is enough |
 | `MEDIA_DIR` | `/mnt/media` | Holds `Downloads`, `Audiobooks` and `Ebooks`, all on one disk |
 | `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The same folder as qBittorrent sees it |
 | `DATA_DIR` | `/config` | Where it keeps its records |
@@ -55,7 +56,7 @@ qBittorrent categories: `Audiobooks` and `Ebooks`. Torrents you add to them by h
 |---|---|
 | `src/match.ts` | Decides whether a release is the right book, and picks one |
 | `src/importer.ts` | Hard-links books into the library |
-| `src/prowlarr.ts`, `src/qbit.ts`, `src/lookup.ts` | Talk to the other services |
+| `src/prowlarr.ts`, `src/qbit.ts`, `src/lookup.ts`, `src/hardcover.ts` | Talk to the other services |
 | `src/app.ts` | Ties it together |
 | `src/store.ts`, `src/server.ts` | Records, and the web page's API |
 | `public/` | The web page |

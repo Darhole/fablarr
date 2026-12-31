@@ -57,7 +57,7 @@ async function refresh(redraw = true) {
   $("wanted-count").textContent = wanted || "";
   $("activity-count").textContent = attention || "";
   $("problems").replaceChildren(...(state.locked ? [h("p", {}, "Searching and downloading are locked. Nothing can reach a tracker.")] : []), ...Object.entries(state.problems).filter(([, p]) => p)
-    .map(([name, p]) => h("p", {}, `${name === "prowlarr" ? "Prowlarr" : "qBittorrent"}: ${p}`)));
+    .map(([name, p]) => h("p", {}, `${{ prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" }[name]}: ${p}`)));
   if (redraw) draw();
 }
 

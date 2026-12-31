@@ -16,6 +16,11 @@ test("drops the narrator from titles and series", () => {
   assert.deepEqual([b!.title, b!.series], ["Low Tide", "Tidewater"]);
 });
 
+test("leaves introduction writers out of the authors", () => {
+  const [b] = fromAudible([product({ authors: [{ name: "Mira Holloway" }, { name: "Ana Poe — Introduction" }, { name: "Bo Lee - translator" }] })]);
+  assert.deepEqual(b!.authors, ["Mira Holloway"]);
+});
+
 test("leaves out abridged, dramatized and split editions", () => {
   assert.equal(fromAudible([product({ format_type: "abridged" }), product({ title: "Low Tide (Dramatized Adaptation)" }), product({ title: "Low Tide (1 of 3) [Dramatized Adaptation]" }), product({ language: "german" })]).length, 0);
 });

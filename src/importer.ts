@@ -30,10 +30,12 @@ export function safeName(name: string): string {
   return clean.slice(0, 150).trim();
 }
 
-/** Uses the folder that's already there when only the spelling differs, such as "J. K." and "J.K.". */
+/** Uses the folder that's already there when only the spelling differs, such as "J. K." and "J.K.", or a leading "The". */
 function existingSpelling(parent: string, name: string): string {
+  const plain = (s: string) => norm(s).replace(/^(the|a|an) /, "");
   try {
-    const same = readdirSync(parent, { withFileTypes: true }).find((e) => e.isDirectory() && norm(e.name) === norm(name));
+    const folders = readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory());
+    const same = folders.find((e) => norm(e.name) === norm(name)) ?? folders.find((e) => plain(e.name) === plain(name));
     return same?.name ?? name;
   } catch {
     return name;

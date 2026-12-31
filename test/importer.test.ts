@@ -61,6 +61,12 @@ test("keeps disc folders and reuses folder spellings", () => {
   assert.deepEqual(readdirSync(dir).sort(), ["Disc 1", "Disc 2"]);
 });
 
+test("a leading The doesn't split a series over two folders", () => {
+  const cfg = testConfig();
+  mkdirSync(path.join(cfg.mediaDir, "Audiobooks/Mira J. Holloway/The Tidewater"), { recursive: true });
+  assert.equal(path.relative(cfg.mediaDir, targetDir(cfg.mediaDir, item)), "Audiobooks/Mira J. Holloway/The Tidewater/02 - The Glass Harbor");
+});
+
 test("stops for anything that isn't clearly one book", () => {
   assert.throws(() => planFiles("audiobook", [file("Set/One/a.m4b"), file("Set/Two/b.m4b")], true), /several books/);
   assert.throws(() => planFiles("audiobook", [file("Set/One.m4b"), file("Set/Two.m4b")]), NeedsAttention);
