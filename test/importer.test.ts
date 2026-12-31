@@ -182,3 +182,12 @@ test("reads the library back", () => {
   linkBook(item, SAVE, files, cfg);
   assert.deepEqual(scanLibrary(cfg.mediaDir, "audiobook").map((f) => [f.author, f.series, f.seriesNo, f.title]), [["Mira J. Holloway", "Tidewater", "2", "The Glass Harbor"]]);
 });
+
+test("dots and spaces can't climb out of a folder, and huge torrents are still quick", () => {
+  for (const name of [". ..", ".. .", " . . "]) assert.throws(() => safeName(name), /no usable name/);
+  assert.equal(safeName(". ..Hidden"), "Hidden");
+  const files = Array.from({ length: 10_000 }, (_, i) => file(`S/Title ${i >> 1} x${i >> 1}.${i % 2 ? "epub" : "pdf"}`));
+  const start = performance.now();
+  assert.equal(groupFiles("ebook", files).length, 5000);
+  assert.ok(performance.now() - start < 1500);
+});

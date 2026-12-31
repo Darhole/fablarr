@@ -56,7 +56,7 @@ export class Store {
   #db: DatabaseSync;
 
   constructor(dataDir: string) {
-    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 }); // saved links can hold the Prowlarr key
     this.#db = new DatabaseSync(path.join(dataDir, "fablarr.db"));
     this.#db.exec(`
       PRAGMA journal_mode = WAL;

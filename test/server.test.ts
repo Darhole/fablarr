@@ -1,6 +1,6 @@
 // The web API.
 import assert from "node:assert/strict";
-import { get } from "node:http";
+import { get, request } from "node:http";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { plainText } from "../src/lookup.ts";
@@ -102,4 +102,18 @@ test("huge answers and awkward descriptions can't freeze the app", async () => {
   plainText("<".repeat(1_000_000));
   plainText("<p".repeat(500_000));
   assert.ok(performance.now() - start < 500);
+});
+
+test("site numbers have to be real, and split letters stay whole", async () => {
+  const { app } = await setup();
+  const url = await serveApp(app);
+  const { port } = new URL(url);
+  const save = (chunks: Buffer[]) => new Promise((done) => {
+    const req = request({ port, method: "POST", path: "/api/settings", headers: { "content-type": "application/json" } }, (res) => done(res.resume().statusCode));
+    chunks.forEach((c, i) => setTimeout(() => (i === chunks.length - 1 ? req.end(c) : req.write(c)), i * 30));
+  });
+  const body = Buffer.from(JSON.stringify({ siteIds: [-2, 0, 3, "4", 1.5], ignoreWords: ["café"] }));
+  const middle = body.indexOf(0xc3) + 1; // between the two bytes of the é
+  assert.equal(await save([body.subarray(0, middle), body.subarray(middle)]), 200);
+  assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[3], ["café"]]);
 });

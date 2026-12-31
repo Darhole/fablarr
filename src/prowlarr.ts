@@ -79,14 +79,16 @@ export class Prowlarr {
   }
 
   #throughProwlarr(url: string): boolean {
+    // qBittorrent reads one link per line, so a line break could carry a second address.
+    if (/[\u0000-\u001f\u007f]/.test(url)) return false;
     return url.startsWith("magnet:") || (URL.canParse(url) && new URL(url).origin === new URL(this.#url).origin);
   }
 
   /** Gets the torrent through Prowlarr. Refuses any link that would go straight to a site. */
   async fetchTorrent(url: string): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
-    if (url.startsWith("magnet:")) return { magnet: url };
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
+    if (url.startsWith("magnet:")) return { magnet: url };
     let res: Response;
     try {
       res = await fetch(url, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
@@ -94,7 +96,7 @@ export class Prowlarr {
       throw new Error("Couldn't get the torrent from Prowlarr");
     }
     const to = res.headers.get("location");
-    if (to?.startsWith("magnet:")) return { magnet: to };
+    if (to?.startsWith("magnet:") && this.#throughProwlarr(to)) return { magnet: to };
     if (to) throw new Error("Prowlarr is set to redirect for this site. Turn off Redirect for it in Prowlarr");
     if (!res.ok) throw new Error(`Prowlarr couldn't get the torrent (error ${res.status})`);
     return { file: await readBody(res) };

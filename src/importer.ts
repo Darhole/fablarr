@@ -32,7 +32,7 @@ export function safeName(name: string): string {
     .replace(/[\u0000-\u001f\u007f<>"|?*]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^\.+/, "");
+    .replace(/^[.\s]+/, "");
   if (!clean) throw new NeedsAttention("The book has no usable name for its folder");
   return clean.slice(0, 150).trim();
 }
@@ -90,10 +90,13 @@ function sets(kind: Kind, names: string[]): string[][] {
   // A format is only left out when a better one has every one of its files.
   const id = (n: string) => `${path.posix.dirname(place(kind, n).to)}|${stem(n)}|${partOf(n)}`;
   const kept: string[][] = [];
+  const known: Set<string>[] = [];
   for (const format of FORMATS[kind]) {
     const same = names.filter((n) => ext(n) === format);
-    const covered = kept.some((better) => same.every((n) => better.some((k) => id(k) === id(n))));
-    if (same.length && !covered) kept.push(same);
+    const ids = new Set(same.map(id));
+    if (!same.length || known.some((better) => ids.isSubsetOf(better))) continue;
+    kept.push(same);
+    known.push(ids);
   }
   // "Book 1 - Low Tide" and "Book 2 - High Tide" are different books, however they're numbered inside.
   return kept.flatMap((same) => groupBy(same, bookNo)).flatMap((same) => {
@@ -116,6 +119,7 @@ export interface Group {
 /** Splits a download into what look like separate books, for a person to pick from. */
 export function groupFiles(kind: Kind, files: TorrentFile[]): Group[] {
   const names = files.filter((f) => f.wanted && isBook(kind, f.name)).map((f) => f.name);
+  const sizes = new Map(files.map((f) => [f.name, f.size]));
   return setsByFolder(kind, names).flat().map((set) => {
     const first = set[0]!;
     const { root } = place(kind, first);
@@ -123,7 +127,7 @@ export function groupFiles(kind: Kind, files: TorrentFile[]): Group[] {
       name: path.posix.basename(set.length === 1 || root === "." ? first : root),
       format: ext(first),
       files: set,
-      size: files.filter((f) => set.includes(f.name)).reduce((sum, f) => sum + f.size, 0),
+      size: set.reduce((sum, n) => sum + sizes.get(n)!, 0),
     };
   });
 }
