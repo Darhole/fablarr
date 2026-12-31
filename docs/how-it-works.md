@@ -43,7 +43,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Privacy.** Download and tracker links are kept out of the page. Unexpected errors are shown without their details.
 
-**The page.** A password is needed from other devices, wrong guesses are slowed down, and other websites can't use it through your browser. Text from other services is never treated as code.
+**The page.** The latest setup code from the server log is required to create the first password. Other APIs and background tasks wait. The page checks a password on every request. Fablarr saves a salted scrypt hash and remembers a verified sign-in with a temporary key in memory. Wrong guesses are slowed down. Text from other services is never treated as code.
 
 **Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
 
@@ -65,6 +65,7 @@ Covers load in your browser straight from the last four.
 | File | What it does |
 |---|---|
 | `src/main.ts`, `src/config.ts` | Starting up, and settings |
+| `src/password.ts`, `src/connections.ts` | First setup, sign-in and service settings |
 | `src/app.ts` | Ties it together: adding, searching, downloading, following and importing |
 | `src/match.ts` | Judges releases and puts them in order |
 | `src/importer.ts` | Works out which files are the book, and links them |

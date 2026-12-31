@@ -40,6 +40,9 @@ What's downloading, what's been imported or ignored, and a history.
 
 ## Settings
 
+- **Connections** lets you test and save Prowlarr, qBittorrent and Hardcover separately. Save one before editing the next. Leave a saved secret blank to keep it. For a different address, enter the login again.
+- **Fablarr password** lets you change it with the current one. [Forgot it?](setup.md#change-or-reset-the-password)
+
 - **Sites to search:** only the ones you tick are ever searched.
 - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
 - **Words to ignore in titles:** for labels a site adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.

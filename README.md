@@ -15,6 +15,10 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 
 It works on phones and computers, in light and dark. It has no packages to install and no build step: only Node 24 or newer, or Docker.
 
+## Install with Docker
+
+Copy the example Compose file, set your account, folders and network, then start the container. Use the code in its log to set a password and connect your services in Settings. The [setup guide](docs/setup.md) walks through each step.
+
 ## Guides
 
 - [Set it up](docs/setup.md): install, settings, updating, backups and unlocking
@@ -27,7 +31,7 @@ It works on phones and computers, in light and dark. It has no packages to insta
 npm run demo
 ```
 
-Open http://127.0.0.1:8799. The demo uses made-up books, a pretend Prowlarr and qBittorrent, and a temporary folder, so nothing is really downloaded. Looking up real books on the Add page does go online.
+Open http://127.0.0.1:8799. Sign in with any username and `test-owner`. The demo uses made-up books, a pretend Prowlarr and qBittorrent, and a temporary folder, so nothing is really downloaded. Looking up real books on the Add page does go online.
 
 ## It starts locked
 

@@ -19,46 +19,56 @@
 
 ## Install
 
-Open a terminal in the folder with Fablarr's code.
+Use a trusted home network. The connection uses plain HTTP. Keep the port off the internet.
 
-1. Make your own copy of the example, and folders for its records and secrets:
+1. Open a terminal in the folder with Fablarr’s code. Make a private data folder and copy the example.
 
    ```sh
+   mkdir -m 700 data
    cp compose.example.yml compose.yml
-   mkdir -p data secrets
    ```
 
-2. Edit `compose.yml`:
-   - **`user`:** the account that owns the media folder. `id -u` and `id -g` show its two numbers. It needs to be able to write to `data` and the library folders.
-   - **`/path/to/media`:** in both places. `QBIT_MEDIA_DIR` is that folder as qBittorrent sees it.
-   - **`arr_default`:** the Docker network Prowlarr is on. `docker network ls` lists yours.
-   - **`PROWLARR_URL` and `QBIT_URL`:** the addresses Fablarr can reach them at from inside Docker.
-3. Save the Prowlarr key, the qBittorrent key and a new Fablarr password in `secrets/`, as `prowlarr_api_key`, `qbit_api_key` and `fablarr_password`. Make the files readable only by you, and use a password you don't use anywhere else.
-4. Start it:
+2. Edit `compose.yml`. Set `user` to the numbers from `id -u` and `id -g` for the account that owns the folders. Replace `/path/to/media` with the full path to your media folder. Change `arr_default` to Prowlarr’s Docker network. If Prowlarr runs outside Docker, remove the bottom `networks` section. Keep `TRACKER_ACCESS: "off"` to keep downloads locked.
+3. Start Fablarr and get the latest setup code.
 
    ```sh
    docker compose up -d --build
+   docker compose logs fablarr
    ```
 
-5. Open `http://<this computer's address>:8787`. Any username works, with the password you chose.
+4. Open `http://<server address>:8787`. Paste the code and choose a unique password of at least 12 characters. Sign in with any username and that password. Each restart replaces an unused code.
+5. In **Settings > Connections**, enter each service’s address as seen from Docker. Use **Test**, then the service’s **Save** button before moving on.
+   - **Prowlarr** usually uses `http://prowlarr:9696` on the same Docker network. Paste its API key.
+   - **qBittorrent** on a Mac running Docker Desktop usually uses `http://host.docker.internal:8080`. Enter a key or its username and password. Enter the full media path **as qBittorrent sees it**, without `Downloads` at the end.
+   - **Hardcover** is optional. Paste its catalogue key if you have one.
 
-Books already in `Author/Title/` or `Author/Series/02 - Title/` folders are listed straight away. Their covers and details are looked up one at a time in the background, which can take hours for a large library.
+Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, site selections and automatic search. Check any folder or category warnings. Fablarr checks qBittorrent every 20 seconds. Only qBittorrent itself can confirm it has permission to write downloads.
 
-The connection isn't encrypted. Keep it on your home network, and don't forward the port on your router.
+Existing books in `Author/Title/` or `Author/Series/02 - Title/` appear after the library scan. Covers and details fill in gradually.
 
-If you use a qBittorrent username and password instead of a key:
+## Change or reset the password
 
-1. In `compose.yml`, replace the `QBIT_API_KEY_FILE` line with `QBIT_USERNAME` and `QBIT_PASSWORD_FILE: /run/secrets/qbit_password`.
-2. Change `qbit_api_key` to `qbit_password` in both secrets lists, and save the password as `secrets/qbit_password`.
+Use **Settings > Fablarr password** with your current password. If you forgot it, run these commands in the install folder on the server. The middle command removes only the saved page password.
+
+```sh
+docker compose stop fablarr
+docker compose run --rm --no-deps fablarr node -e "new (require('node:sqlite').DatabaseSync)('/config/fablarr.db').exec(\"DELETE FROM settings WHERE key='passwordHash'\")"
+docker compose up -d
+docker compose logs fablarr
+```
+
+Use the new setup code to choose a password. If you use `APP_PASSWORD` or `APP_PASSWORD_FILE`, change that value instead and run `docker compose up -d --force-recreate`.
 
 ## Settings
+
+Existing installations keep their Compose settings. Values in Compose take priority and appear read-only. A login set there also fixes the address so the page can’t send it elsewhere. To change it, edit Compose and recreate the container.
 
 These are environment variables. For a secret, add `_FILE` to the name and give the path of a file that holds it, such as `APP_PASSWORD_FILE`. `TRACKER_ACCESS` can't be set from a file.
 
 | Name | Default | Meaning |
 |---|---|---|
 | `TRACKER_ACCESS` | locked | Exactly `on` allows searching and downloading. Anything else keeps it locked |
-| `APP_PASSWORD` | | The password for the page. It won't open to other devices without one |
+| `APP_PASSWORD` | | The password for the page. If omitted, use the setup code on first visit |
 | `PROWLARR_URL` | `http://prowlarr:9696` | |
 | `PROWLARR_API_KEY` | | |
 | `QBIT_URL` | `http://host.docker.internal:8080` | |
@@ -106,7 +116,7 @@ Keep the request key private. Anyone with it can ask for books as a Silo admin, 
 
 ## Update and back up
 
-Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and `secrets` separately.
+Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and `secrets` separately.
 
 ```sh
 mkdir -p backups
@@ -122,7 +132,7 @@ Fablarr updates its records when it starts. To go back, stop it, move the whole 
 | What you see | What to check |
 |---|---|
 | "This address isn't allowed" | You opened it by a name it doesn't know. Add the name to `ALLOWED_HOSTS` |
-| It stops as soon as it starts | Its log says why. Usually `APP_PASSWORD` is missing |
+| It stops as soon as it starts | Its log says why. Check the data folder permissions and any secret file paths |
 | "Couldn't reach Prowlarr" or "qBittorrent" | The address, and that the container is on the same network as Prowlarr |
 | "The download isn't in the media folder" | `QBIT_MEDIA_DIR` doesn't match the path qBittorrent uses |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
