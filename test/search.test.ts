@@ -92,7 +92,7 @@ test("while locked, nothing can search, fetch or add a torrent", async () => {
   // Each part refuses by itself too.
   await assert.rejects(locked.prowlarr.search(item, () => [1]), /locked/);
   await assert.rejects(locked.prowlarr.fetchTorrent(`${prowlarr.url}/1/download?file=x`), /locked/);
-  await assert.rejects(locked.qbit.add({ magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }, "Audiobooks", "/x"), /locked/);
+  await assert.rejects(locked.downloader.add({ magnet: "magnet:?xt=urn:btih:" + "a".repeat(40) }, "Audiobooks", "/x"), /locked/);
   await locked.checkDownloads();
   assert.deepEqual([prowlarr.requests.length, qbit.torrents.length], before);
   assert.ok(!qbit.paths.includes("/api/v2/torrents/add"));
@@ -269,8 +269,8 @@ test("the app never picks a download you ignored, and tries the next one", async
 test("a copy found during a grab stops it", async () => {
   const { app, qbit } = await setup();
   const item = app.add("audiobook", book("Low Tide"));
-  const list = app.qbit.list.bind(app.qbit);
-  app.qbit.list = async (c) => { app.store.updateItem(item.id, { status: "have", path: "/x" }); return list(c); };
+  const list = app.downloader.list.bind(app.downloader);
+  app.downloader.list = async (c) => { app.store.updateItem(item.id, { status: "have", path: "/x" }); return list(c); };
   await assert.rejects(app.searchAndGrab(item.id), /changed while/);
   assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status, app.store.downloads().length], [0, "have", 0]);
 });

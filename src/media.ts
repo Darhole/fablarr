@@ -1,0 +1,85 @@
+import { accessSync, constants, lstatSync } from "node:fs";
+import path from "node:path";
+import { CATEGORY, type Config } from "./config.ts";
+import type { Kind } from "./types.ts";
+
+export const kinds: Kind[] = ["audiobook", "ebook"];
+export type Layout = Record<Kind, {
+  library: string; downloads: string; remote: string; category: string; naming: string;
+}>;
+export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
+
+export function folders(cfg: Folders, kind: Kind) {
+  const name = CATEGORY[kind];
+  const custom = cfg.layout?.[kind];
+  const downloads = custom?.downloads ?? path.join(cfg.mediaDir, "Downloads", name);
+  return {
+    library: custom?.library ?? path.join(cfg.mediaDir, name),
+    category: custom?.category ?? name, naming: custom?.naming ?? "series",
+    downloads, remote: custom?.remote || path.join(cfg.qbitMediaDir, path.relative(cfg.mediaDir, downloads)),
+  };
+}
+
+function full(value: string) {
+  if (typeof value !== "string" || !value.startsWith("/") || /[\x00-\x1f\\]/.test(value) ||
+      value.split("/").includes("..") || value.length > 2000) throw new Error("Use a full path starting with / and no ..");
+  return path.normalize(value).replace(/\/$/, "") || "/";
+}
+
+function overlaps(a: string, b: string) {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
+}
+
+export function layout(cfg: Folders, data: Layout): Layout {
+  const result = {} as Layout;
+  for (const kind of kinds) {
+    const { library, downloads, remote, category, naming } = data[kind];
+    if (typeof category !== "string" || !category.trim() || category.length > 100 || /[\x00-\x1f]/.test(category))
+      throw new Error("Enter a category for each book type");
+    if (!["series", "title", "author-title"].includes(naming)) throw new Error("Choose a folder naming style");
+    result[kind] = { library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
+  }
+  const roots = kinds.flatMap(k => [result[k].library, result[k].downloads]);
+  const root = path.resolve(cfg.mediaDir);
+  for (const [i, dir] of roots.entries()) {
+    if (!dir.startsWith(root + "/")) throw new Error("Choose folders inside " + root);
+    if (roots.slice(i + 1).some(other => overlaps(dir, other))) throw new Error("Use separate library and download folders");
+  }
+  const [a, b] = [result.audiobook, result.ebook];
+  if (a.category.toLowerCase() === b.category.toLowerCase()) throw new Error("Use different categories for each book type");
+  const next = { ...cfg, layout: result };
+  if (a.remote === "/" || b.remote === "/" || overlaps(folders(next, "audiobook").remote, folders(next, "ebook").remote))
+    throw new Error("Use separate remote download folders");
+  return result;
+}
+
+/** Check every component below the mounted media folder, including intermediate symlinks. */
+export function realFolder(root: string, dir: string) {
+  let current = path.resolve(root);
+  if (!dir.startsWith(current + "/")) throw new Error("Choose a folder inside the media folder");
+  for (const part of path.relative(current, dir).split(path.sep)) {
+    current = path.join(current, part);
+    if (!lstatSync(current).isDirectory()) throw new Error("Use real folders, without symbolic links");
+  }
+  return lstatSync(current);
+}
+
+export function folderProblem(cfg: Folders) {
+  const problems = [];
+  for (const kind of kinds) {
+    const { library, downloads } = folders(cfg, kind);
+    try {
+      const source = realFolder(cfg.mediaDir, downloads);
+      const target = realFolder(cfg.mediaDir, library);
+      accessSync(downloads, constants.R_OK | constants.X_OK);
+      accessSync(library, constants.R_OK | constants.W_OK | constants.X_OK);
+      if (source.dev !== target.dev) problems.push(`${library} and ${downloads} must share a filesystem`);
+      if (source.dev === target.dev && source.ino === target.ino) problems.push("Library and downloads must be separate");
+    } catch {
+      problems.push(`Check ${downloads} and ${library}. Use real, readable folders and a writable library`);
+    }
+  }
+  return problems.join(". ") || null;
+}

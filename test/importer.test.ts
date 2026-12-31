@@ -36,7 +36,7 @@ test("hard-links a book and leaves the download alone", () => {
 
 test("never touches a book folder that already exists", () => {
   const { cfg, files, src } = setup(["Harbor/book.m4b"]);
-  const dir = targetDir(cfg.mediaDir, item);
+  const dir = targetDir(cfg, item);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "book.m4b"), "the copy I already had");
   assert.throws(() => linkBook(item, SAVE, files, cfg), /already exists/);
@@ -47,10 +47,10 @@ test("never touches a book folder that already exists", () => {
 test("undoes only its own links when one fails", () => {
   const { cfg, files, src } = setup(["Harbor/book.m4b"]);
   assert.throws(() => linkBook(item, SAVE, [...files, file("Harbor/missing.jpg")], cfg));
-  assert.ok(!existsSync(targetDir(cfg.mediaDir, item)));
+  assert.ok(!existsSync(targetDir(cfg, item)));
   // Same name twice makes the second link fail after the first worked.
   assert.throws(() => linkBook(item, SAVE, [...files, file("Harbor/book.m4b")], cfg, true), /EEXIST/);
-  assert.ok(!existsSync(targetDir(cfg.mediaDir, item)));
+  assert.ok(!existsSync(targetDir(cfg, item)));
   assert.equal(statSync(src("Harbor/book.m4b")).nlink, 1);
   assert.equal(readFileSync(src("Harbor/book.m4b"), "utf8"), "Harbor/book.m4b");
 });
@@ -66,7 +66,7 @@ test("keeps disc folders and reuses folder spellings", () => {
 test("a leading The doesn't split a series over two folders", () => {
   const cfg = testConfig();
   mkdirSync(path.join(cfg.mediaDir, "Audiobooks/Mira J. Holloway/The Tidewater"), { recursive: true });
-  assert.equal(path.relative(cfg.mediaDir, targetDir(cfg.mediaDir, item)), "Audiobooks/Mira J. Holloway/The Tidewater/02 - The Glass Harbor");
+  assert.equal(path.relative(cfg.mediaDir, targetDir(cfg, item)), "Audiobooks/Mira J. Holloway/The Tidewater/02 - The Glass Harbor");
 });
 
 const from = (kind: Kind, names: string[], confirmed = false) => planFiles(kind, names.map(file), confirmed).map((l) => l.from);
@@ -147,7 +147,7 @@ test("a book in format folders goes in as one plain book", () => {
   const { cfg, files } = setup(["Low/EPUB/Low.epub", "Low/PDF/Low.pdf", "Low/EPUB/cover.jpg", "Low/PDF/cover.jpg"], "Ebooks");
   const dir = linkBook({ kind: "ebook", ...book("Low Tide") }, "/host/media/Downloads/Ebooks", files, cfg);
   assert.deepEqual(readdirSync(dir).sort(), ["Low.epub", "cover.jpg"]);
-  assert.deepEqual(scanLibrary(cfg.mediaDir, "ebook").map((f) => f.title), ["Low Tide"]);
+  assert.deepEqual(scanLibrary(cfg, "ebook").map((f) => f.title), ["Low Tide"]);
   assert.equal(bookFacts(dir, "ebook").format, "epub");
 });
 
@@ -180,7 +180,7 @@ test("makes safe folder names", () => {
 test("reads the library back", () => {
   const { cfg, files } = setup(["Harbor/book.m4b"]);
   linkBook(item, SAVE, files, cfg);
-  assert.deepEqual(scanLibrary(cfg.mediaDir, "audiobook").map((f) => [f.author, f.series, f.seriesNo, f.title]), [["Mira J. Holloway", "Tidewater", "2", "The Glass Harbor"]]);
+  assert.deepEqual(scanLibrary(cfg, "audiobook").map((f) => [f.author, f.series, f.seriesNo, f.title]), [["Mira J. Holloway", "Tidewater", "2", "The Glass Harbor"]]);
 });
 
 test("dots and spaces can't climb out of a folder, and huge torrents are still quick", () => {
@@ -201,5 +201,29 @@ test("neither root can redirect imports through a symbolic link", () => {
     assert.throws(() => linkBook(item, SAVE, files, cfg), /folder/);
     assert.deepEqual(readdirSync(src("")), ["book.m4b"]);
     assert.equal(statSync(src("book.m4b")).nlink, 1);
+  }
+});
+
+test("custom media pairs map remote paths, keep hard links and scan all naming styles", async () => {
+  const { layout, folders, folderProblem } = await import("../src/media.ts");
+  for (const naming of ["title", "author-title", "series"]) {
+    const cfg = testConfig();
+    const library = cfg.mediaDir + "/disk A/Spoken";
+    const downloads = cfg.mediaDir + "/disk A/Complete";
+    const remote = "/other-machine/finished";
+    const data = { audiobook: { library, downloads, remote, category: "Voice", naming }, ebook: { ...folders(cfg, "ebook"), remote: "" } };
+    cfg.layout = layout(cfg, data);
+    mkdirSync(library, { recursive: true });
+    mkdirSync(downloads, { recursive: true });
+    assert.equal(folderProblem(cfg), null);
+    writeFileSync(downloads + "/one.m4b", "fake");
+    const dir = linkBook(item, remote, [file("one.m4b")], cfg);
+    assert.ok(dir.startsWith(library + "/"));
+    assert.equal(statSync(downloads + "/one.m4b").ino, statSync(dir + "/one.m4b").ino);
+    assert.equal(scanLibrary(cfg, "audiobook")[0]?.title, item.title);
+    assert.throws(() => linkBook(item, remote + "-elsewhere", [file("one.m4b")], cfg), /mapping/);
+    for (const bad of [downloads, downloads + "/sub", library + "/../outside", "/outside"])
+      assert.throws(() => layout(cfg, { ...data, audiobook: { ...data.audiobook, library: bad } }));
+    assert.throws(() => layout(cfg, { ...data, ebook: { ...data.ebook, remote: remote + "/child" } }));
   }
 });

@@ -55,7 +55,7 @@ export function fillDemo(app: App): void {
         if ((shelf[2] && i === 2) || (kind === "ebook" && n % 3 === 0)) continue;
         const book = makeBook(shelf, i, n, kind);
         const format = (kind === "ebook" ? EBOOK_FORMATS : AUDIO_FORMATS)[n % (kind === "ebook" ? 5 : 4)]!;
-        const dir = targetDir(media, { ...book, kind });
+        const dir = targetDir({ mediaDir: media, qbitMediaDir: media }, { ...book, kind });
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, `book.${format}`), "made up");
         const item = app.store.addItem(kind, book, "have", dir, Date.now() - n * 36e5 * 9);

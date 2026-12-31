@@ -1,23 +1,24 @@
-import { Connections, folderProblem, type Service } from "./connections.ts";
+import { Connections, type Service } from "./connections.ts";
 import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
 import { existsSync } from "node:fs";
-import path from "node:path";
-import { CATEGORY, Locked, type Config } from "./config.ts";
+import { folders, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
+import { Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, linkBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Prowlarr } from "./prowlarr.ts";
-import { QBit, type Torrent } from "./qbit.ts";
+import { client, type Client } from "./clients.ts";
+import type { Torrent } from "./download.ts";
 import { Store, type StoredRelease } from "./store.ts";
 import { infoHash, magnetHash } from "./torrent.ts";
 import type { Book, Download, Item, Kind, Release } from "./types.ts";
 
-const KINDS: Kind[] = ["audiobook", "ebook"];
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-const GONE = "It's no longer in qBittorrent";
+const GONE = "It's no longer in the download client";
+const missing = (d: Download) => d.status === "attention" && (d.note === GONE || d.note === "It's no longer in qBittorrent");
 
 /** The download belongs to another book, or was ignored. */
 class UsedBefore extends Error {}
@@ -40,7 +41,7 @@ export class App {
   readonly connections: Connections;
   lookup: Lookup;
   prowlarr: Prowlarr;
-  qbit: QBit;
+  downloader: Client;
   folders: string | null = null;
   categories: string | null = null;
   /** Last problem with each service, or null when it's fine. */
@@ -58,7 +59,14 @@ export class App {
     this.password = new Password(cfg, this.store);
     this.lookup = new Lookup(cfg);
     this.prowlarr = new Prowlarr(cfg.prowlarr, cfg.locked);
-    this.qbit = new QBit(cfg.qbit, cfg.locked);
+    this.downloader = client(cfg);
+  }
+
+  saveLayout(data: Layout) {
+    return this.#oneAtATime(async () => {
+      this.connections.saveLayout(this.cfg, data);
+      this.scan();
+    });
   }
 
   saveConnection(service: Service, data: Record<string, string>) {
@@ -70,7 +78,7 @@ export class App {
         this.problems.prowlarr = null;
       }
       if (service === "qbit") {
-        this.qbit = new QBit(this.cfg.qbit, this.cfg.locked);
+        this.downloader = client(this.cfg);
         this.problems.qbittorrent = this.categories = null;
       }
     });
@@ -88,7 +96,7 @@ export class App {
   add(kind: Kind, book: Book): Item {
     const known = this.store.findItem(kind, book);
     if (known) return known;
-    const dir = targetDir(this.cfg.mediaDir, { ...book, kind });
+    const dir = targetDir(this.cfg, { ...book, kind });
     const have = holdsBook(dir, kind);
     const same = have && this.store.items().find((i) => i.path === dir);
     if (same) {
@@ -103,18 +111,18 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
-    this.folders = folderProblem(this.cfg.mediaDir);
+    this.folders = folderProblem(this.cfg);
     this.store.together(() => this.#scan());
   }
 
   #scan(): void {
     const paths = new Set(this.store.items("have").map((i) => i.path));
     for (const kind of KINDS)
-      for (const f of scanLibrary(this.cfg.mediaDir, kind)) {
+      for (const f of scanLibrary(this.cfg, kind)) {
         if (paths.has(f.path)) continue;
         const known = this.store.findItem(kind, { title: f.title, authors: [f.author] });
         if (known) {
-          if (known.status !== "have") this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
+          if (known.status !== "have" || !known.path || !existsSync(known.path)) this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
           continue;
         }
         const book = {
@@ -124,7 +132,7 @@ export class App {
         this.store.addItem(kind, book, "have", f.path);
       }
     for (const item of this.store.items("have"))
-      if (item.path && !existsSync(item.path) && existsSync(path.join(this.cfg.mediaDir, "Downloads")))
+      if (item.path && !existsSync(item.path) && existsSync(folders(this.cfg, item.kind).downloads))
         this.store.updateItem(item.id, { status: "attention", note: "Its library folder is gone" });
       else if (item.path && !item.format) this.store.updateItem(item.id, bookFacts(item.path, item.kind));
   }
@@ -223,7 +231,7 @@ export class App {
   /** A missing download was for the book as it was. If it comes back, it has to match like any other. */
   #letGoOfMissing(itemId: number): void {
     for (const d of this.store.downloads())
-      if (d.itemId === itemId && d.status === "attention" && d.note === GONE) {
+      if (d.itemId === itemId && missing(d)) {
         this.store.saveDownload({ ...d, itemId: null, status: "unmatched", note: null });
         this.#updateBookOf(d, { status: "wanted", note: null });
       }
@@ -272,7 +280,7 @@ export class App {
     try {
       const torrent = await this.prowlarr.fetchTorrent(release.url);
       hash = "file" in torrent ? infoHash(torrent.file) : magnetHash(torrent.magnet);
-      const category = CATEGORY[item.kind];
+      const { category, remote } = folders(this.cfg, item.kind);
       const there = await this.#torrent(item.kind, hash);
       const used = this.store.download(hash);
       if (used && used.itemId !== item.id && (used.itemId || used.status === "imported")) {
@@ -282,7 +290,7 @@ export class App {
       this.#stillClaimed(item.id);
       if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
       if ((allowed && !allowed()) || !this.store.settings().siteIds.includes(release.siteId)) throw new Error("Searching was switched off");
-      if (!there) await this.qbit.add(torrent, category, path.posix.join(this.cfg.qbitMediaDir, "Downloads", category));
+      if (!there) await this.downloader.add(torrent, category, remote);
       this.#stillClaimed(item.id);
     } catch (e) {
       if (this.store.itemIfThere(item.id)?.status === "downloading") this.store.updateItem(item.id, { status: item.status, note: item.note });
@@ -350,16 +358,16 @@ export class App {
   // Downloads
 
   async #torrent(kind: Kind, hash: string): Promise<Torrent | undefined> {
-    return (await this.qbit.list(CATEGORY[kind])).find((t) => t.hashV1 === hash);
+    return (await this.downloader.list(folders(this.cfg, kind).category)).find((t) => t.hashV1 === hash);
   }
 
-  /** Reads qBittorrent, matches new torrents to wanted books and imports finished ones. */
+  /** Reads the client, matches new torrents to wanted books and imports finished ones. */
   checkDownloads(): Promise<void> {
-    this.folders = folderProblem(this.cfg.mediaDir);
+    this.folders = folderProblem(this.cfg);
     return this.#oneAtATime(async () => {
       try {
         for (const kind of KINDS) {
-          const torrents = await this.qbit.list(CATEGORY[kind]);
+          const torrents = await this.downloader.list(folders(this.cfg, kind).category);
           for (const t of torrents) await this.#follow(kind, t);
           const present = new Set(torrents.map((t) => t.hashV1));
           for (const d of this.store.downloads())
@@ -367,7 +375,7 @@ export class App {
               this.#needsAttention(d.hash, GONE);
         }
         this.problems.qbittorrent = null;
-        const missing = await this.qbit.missingCategories(Object.values(CATEGORY));
+        const missing = await this.downloader.missingCategories(KINDS.map(k => folders(this.cfg, k).category));
         this.categories = missing.length ? "Add these categories in qBittorrent: " + missing.join(", ") : null;
       } catch (e) {
         this.problems.qbittorrent = message(e);
@@ -378,8 +386,8 @@ export class App {
   async #follow(kind: Kind, t: Torrent): Promise<void> {
     let d = this.store.download(t.hashV1);
     if (!d || d.status === "unmatched") {
-      // Added by hand in qBittorrent, or from before this app. Tried again each time, as the book may be added later.
-      const files = t.done ? await this.qbit.files(t.hash) : [];
+      // Added by hand in the client, or from before this app. Tried again each time, as the book may be added later.
+      const files = t.done ? await this.downloader.files(t.hash) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg);
       const { ignoreWords } = this.store.settings();
@@ -394,7 +402,7 @@ export class App {
       this.store.saveDownload(d);
       if (item) this.store.updateItem(item.id, { status: "downloading", note: null });
     }
-    if (d.status === "attention" && d.note === GONE && d.itemId && this.#decides(d.itemId, d.hash)) {
+    if (missing(d) && d.itemId && this.#decides(d.itemId, d.hash)) {
       d = { ...d, status: "downloading", note: null }; // it's back
       this.store.saveDownload(d);
       this.store.updateItem(d.itemId!, { status: "downloading", note: null });
@@ -415,7 +423,7 @@ export class App {
       return d?.status === "downloading" && d.itemId && d.itemId === owner ? { ...d, itemId: d.itemId } : null;
     };
     try {
-      const all = await this.qbit.files(t.hash);
+      const all = await this.downloader.files(t.hash);
       const d = current();
       if (!d) return null;
       const item = this.store.item(d.itemId);
@@ -463,8 +471,8 @@ export class App {
   async contents(hash: string): Promise<{ groups: Group[] }> {
     const d = this.store.download(hash);
     const t = d && (await this.#torrent(d.kind, hash));
-    if (!t) throw new Error("That download isn't in qBittorrent");
-    return { groups: groupFiles(d.kind, await this.qbit.files(t.hash)) };
+    if (!t) throw new Error("That download isn't in the download client");
+    return { groups: groupFiles(d.kind, await this.downloader.files(t.hash)) };
   }
 
   /** A person says which book a download is, and which of its files if it holds several. */
@@ -476,7 +484,7 @@ export class App {
       const t = await this.#torrent(d.kind, hash);
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
-        const all = await this.qbit.files(t.hash);
+        const all = await this.downloader.files(t.hash);
         planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true);
       }
       // Everything is checked before anything changes.
@@ -494,7 +502,7 @@ export class App {
     });
   }
 
-  /** Stops following a download. It stays in qBittorrent and keeps seeding. */
+  /** Stops following a download. It stays in the client. */
   ignore(hash: string): void {
     const d = this.store.download(hash);
     if (!d || d.status === "imported") throw new Error("That download can't be changed");

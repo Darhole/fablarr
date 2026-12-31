@@ -1,0 +1,105 @@
+import path from "node:path";
+import { Locked, type Config } from "./config.ts";
+import { readBody } from "./http.ts";
+import { folders, kinds } from "./media.ts";
+import { torrent } from "./download.ts";
+import { QBit } from "./qbit.ts";
+import { RTorrent } from "./rtorrent.ts";
+
+export type Client = Pick<QBit, "test" | "list" | "files" | "add" | "missingCategories">;
+
+export function client(cfg: Config): Client {
+  const { client: type, locked } = cfg;
+  if (!type || type === "qBittorrent") return new QBit(cfg.qbit, locked);
+  const { url, username, password } = cfg.qbit;
+  const auth = "Basic " + Buffer.from(username + ":" + password).toString("base64");
+  let cookie = "", session = "";
+  async function post(body: string, xml = false, retry = true): Promise<string> {
+    const headers: Record<string, string> = { "Content-Type": xml ? "text/xml" : "application/json" };
+    if (type !== "Deluge") headers.Authorization = auth;
+    if (session) headers["X-Transmission-Session-Id"] = session;
+    if (cookie) headers.Cookie = cookie;
+    let res;
+    try {
+      res = await fetch(url, { method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(20_000) });
+    } catch {
+      throw new Error("Couldn't reach the download client. Check the full address");
+    }
+    if (res.status === 409 && type === "Transmission" && retry) {
+      session = res.headers.get("X-Transmission-Session-Id") ?? "";
+      await res.body?.cancel();
+      return post(body, false, false);
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error("Check the download client address and login");
+    }
+    if (type === "Deluge" && res.headers.has("set-cookie"))
+      cookie = res.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
+    return (await readBody(res)).toString();
+  }
+  if (type === "rTorrent") return new RTorrent(body => post(body, true), locked);
+  if (type === "Transmission") return {
+    async test() {
+      if (!(await transmission("session-get", {})).version) throw new Error("Expected a Transmission version");
+    },
+    async missingCategories() { return []; },
+    async list(category) {
+      const { torrents } = await transmission("torrent-get", { fields: ["hashString", "name", "labels", "downloadDir", "percentDone", "status", "error"] });
+      return torrents.filter((t: any) => Array.isArray(t.labels) && t.labels.includes(category))
+        .map((t: any) => torrent(t.hashString, t.name, t.downloadDir, t.percentDone, ![1, 2].includes(t.status), t.error));
+    },
+    async files(hash) {
+      const { torrents } = await transmission("torrent-get", { ids: [hash], fields: ["files", "fileStats"] });
+      const t = torrents[0];
+      return t.files.map((f: any, i: number) => ({ name: f.name, size: f.length, wanted: t.fileStats[i].wanted }));
+    },
+    async add(data, category, dir) {
+      if (locked) throw new Locked();
+      const result = await transmission("torrent-add", { "download-dir": dir, labels: [category],
+        ...("file" in data ? { metainfo: data.file.toString("base64") } : { filename: data.magnet }) });
+      if (!result["torrent-added"]) throw new Error("Transmission didn't add it. Check for an existing copy");
+    },
+  };
+
+  async function transmission(method: string, args: object) {
+    const answer = JSON.parse(await post(JSON.stringify({ method, arguments: args })));
+    if (answer.result !== "success") throw new Error("Transmission refused the request");
+    return answer.arguments;
+  }
+
+  if (type !== "Deluge") throw new Error("Choose a download client");
+  async function deluge(method: string, params: unknown[] = []): Promise<any> {
+    if (!cookie && method !== "auth.login" && !await deluge("auth.login", [password]))
+      throw new Error("Deluge refused the password");
+    const answer = JSON.parse(await post(JSON.stringify({ method, params, id: 1 })));
+    if (answer.error) {
+      cookie = "";
+      throw new Error("Check the Deluge password and Web UI daemon connection");
+    }
+    return answer.result;
+  }
+  return {
+    async test() {
+      if (!await deluge("web.connected")) throw new Error("Connect the Deluge Web UI to its daemon first");
+    },
+    async missingCategories() { return []; },
+    async list(category) {
+      const dir = kinds.map(k => folders(cfg, k)).find(f => f.category === category)!.remote;
+      const rows = await deluge("core.get_torrents_status", [{}, ["name", "save_path", "progress", "state"]]);
+      return Object.entries(rows).filter(([, t]: any) => path.normalize(t.save_path).replace(/\/$/, "") === dir)
+        .map(([hash, t]: any) => torrent(hash, t.name, t.save_path, t.progress / 100, ["Seeding", "Paused", "Queued"].includes(t.state), t.state === "Error"));
+    },
+    async files(hash) {
+      const t = await deluge("core.get_torrent_status", [hash, ["files", "file_priorities"]]);
+      return t.files.map((f: any) => ({ name: f.path, size: f.size, wanted: t.file_priorities[f.index] > 0 }));
+    },
+    async add(data, _category, download_location) {
+      if (locked) throw new Locked();
+      const options = { download_location, move_completed: false, stop_at_ratio: false };
+      const id = "file" in data ? await deluge("core.add_torrent_file", ["book.torrent", data.file.toString("base64"), options])
+        : await deluge("core.add_torrent_magnet", [data.magnet, options]);
+      if (!id) throw new Error("Deluge didn't add the download");
+    },
+  };
+}

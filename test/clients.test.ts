@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { App } from "../src/app.ts";
+import { client } from "../src/clients.ts";
+import { Locked } from "../src/config.ts";
+import { testConfig } from "./fakes.ts";
+import { serve } from "./setup.ts";
+
+const hash = "a".repeat(40);
+const category = "Spoken";
+const dir = "/seed/audio";
+const file = Buffer.from("pretend");
+const magnet = "magnet:?xt=urn:btih:" + hash;
+
+for (const type of ["Transmission", "Deluge", "rTorrent"]) {
+  test(type + " checks the login, lists only selected downloads and sends the right folder", async () => {
+    const calls: string[] = [];
+    const url = await serve(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const json = (value: unknown) => res.end(JSON.stringify(value));
+      if (type !== "Deluge") assert.equal(req.headers.authorization, "Basic " + btoa("user:secret"));
+      if (type === "Transmission" && !req.headers["x-transmission-session-id"])
+        return void res.writeHead(409, { "X-Transmission-Session-Id": "session" }).end();
+      if (type === "rTorrent") {
+        const method = body.split("<methodName>")[1]!.split("</methodName>")[0]!;
+        calls.push(method);
+        const xml = (v: any): string => "<value>" + (Array.isArray(v) ? "<array><data>" + v.map(xml).join("") + "</data></array>"
+          : typeof v === "string" ? "<string>" + v + "</string>" : "<i8>" + v + "</i8>") + "</value>";
+        if (method.startsWith("load.")) {
+          assert.ok(body.includes("d.directory.set=" + dir));
+          assert.ok(body.includes("d.custom1.set=" + category));
+        }
+        const value = method === "system.client_version" ? "0.9.8" : method === "d.multicall2"
+          ? [[hash, "A", dir, category, 42, 42, 1, 0], [hash, "B", dir, "Other", 0, 42, 0, 0]]
+          : method === "f.multicall" ? [["a.epub", 42, 1]] : 0;
+        return void res.end("<methodResponse><params><param>" + xml(value) + "</param></params></methodResponse>");
+      }
+      const { method, params, arguments: args } = JSON.parse(body);
+      calls.push(method);
+      if (type === "Transmission") {
+        assert.equal(req.headers["x-transmission-session-id"], "session");
+        if (method === "torrent-add") {
+          assert.equal(args["download-dir"], dir);
+          assert.deepEqual(args.labels, [category]);
+          assert.equal(args.filename ?? args.metainfo, args.filename ? magnet : file.toString("base64"));
+        }
+        const torrents = args.ids ? [{ files: [{ name: "a.epub", length: 42 }], fileStats: [{ wanted: true }] }]
+          : [{ hashString: hash, name: "A", labels: [category], downloadDir: dir, percentDone: 1, status: 6, error: 0 }, { labels: ["Other"] }];
+        return void json({ result: "success", arguments: { version: "4.0", torrents, "torrent-added": {} } });
+      }
+      if (method === "auth.login") {
+        assert.deepEqual(params, ["secret"]);
+        res.setHeader("Set-Cookie", "_session_id=madeup; HttpOnly");
+      } else assert.equal(req.headers.cookie, "_session_id=madeup");
+      if (method.startsWith("core.add_")) assert.equal(params.at(-1).download_location, dir);
+      const result = method === "core.get_torrents_status" ? { [hash]: { name: "A", save_path: dir, progress: 100, state: "Seeding" }, other: { save_path: "/other" } }
+        : method === "core.get_torrent_status" ? { files: [{ index: 0, path: "a.epub", size: 42 }], file_priorities: [1] } : true;
+      json({ result });
+    });
+    const cfg = testConfig({ qbitMediaDir: "/seed" });
+    const app = new App(cfg);
+    const values = { QBIT_CLIENT: type, QBIT_URL: url, QBIT_USERNAME: type === "Deluge" ? "" : "user", QBIT_PASSWORD: "secret" };
+    await app.connections.test(cfg, "qbit", values);
+    assert.deepEqual(calls, type === "Transmission" ? ["session-get"] : type === "Deluge" ? ["auth.login", "web.connected"] : ["system.client_version"]);
+    await app.saveConnection("qbit", values);
+    await app.saveLayout({
+      audiobook: { library: cfg.mediaDir + "/audio", downloads: cfg.mediaDir + "/seed", category, remote: dir, naming: "title" },
+      ebook: { library: cfg.mediaDir + "/books", downloads: cfg.mediaDir + "/incoming", category: "Text", remote: "/seed/text", naming: "series" },
+    });
+    const again = new App(testConfig({ dataDir: cfg.dataDir, mediaDir: cfg.mediaDir }));
+    assert.equal(again.cfg.client, type);
+    const list = await again.downloader.list(category);
+    assert.equal(list.length, 1);
+    assert.deepEqual([list[0]!.done, list[0]!.savePath], [true, dir]);
+    assert.deepEqual(await again.downloader.files(hash), [{ name: "a.epub", size: 42, wanted: true }]);
+    await again.downloader.add({ file }, category, dir);
+    await again.downloader.add({ magnet }, category, dir);
+    const count = calls.length;
+    await assert.rejects(client({ ...cfg, locked: true }).add({ file }, category, dir), Locked);
+    if (type === "rTorrent") await assert.rejects(again.downloader.add({ file }, "label;command", dir), /simple/);
+    await assert.rejects(again.connections.test(again.cfg, "qbit", { QBIT_URL: url + "/other" }), /again/);
+    assert.equal(calls.length, count);
+    assert.doesNotMatch(JSON.stringify(again.connections.page()), /secret/);
+  });
+}
+
+test("changing client requires a fresh login and redirects never receive it", async () => {
+  let seen = false;
+  const other = await serve((_req, res) => { seen = true; res.end(); });
+  const url = await serve((_req, res) => res.writeHead(307, { location: other }).end());
+  const app = new App(testConfig({ qbit: { url, username: "user", password: "secret", apiKey: "" } }));
+  await assert.rejects(app.saveConnection("qbit", { QBIT_CLIENT: "Transmission" }), /again/);
+  for (const type of ["Transmission", "Deluge", "rTorrent"])
+    await assert.rejects(client({ ...app.cfg, client: type }).test(), /reach/);
+  assert.equal(seen, false);
+});

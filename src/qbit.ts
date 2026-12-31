@@ -3,21 +3,7 @@
 import { Locked, type Config } from "./config.ts";
 import { readBody, readJson } from "./http.ts";
 
-export interface Torrent {
-  hash: string;
-  hashV1: string;
-  name: string;
-  savePath: string;
-  progress: number;
-  /** Finished, and its files are in their final place. */
-  done: boolean;
-  problem: string | null;
-}
-export interface TorrentFile {
-  name: string;
-  size: number;
-  wanted: boolean;
-}
+import type { Torrent, TorrentFile } from "./download.ts";
 
 export class QBit {
   #cfg: Config["qbit"];

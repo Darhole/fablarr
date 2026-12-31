@@ -50,7 +50,7 @@ function downloadRow(d) {
     (live || undecided) && button("Ignore", async () => {
       await api("POST", "/downloads/" + d.hash + "/ignore");
       await refresh();
-      toast("Ignored. The download stays in qBittorrent.");
+      toast("Ignored. The download stays in the download client.");
     })));
 }
 
@@ -235,7 +235,7 @@ function draw() {
   document.title = names[page()] + " · Fablarr";
   $("page").replaceChildren(...pages[page()]());
 }
-const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", qbittorrent: "qBittorrent", hardcover: "Hardcover" };
+const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", qbittorrent: "Download client", hardcover: "Hardcover" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";

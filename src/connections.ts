@@ -1,20 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, lstatSync } from "node:fs";
+import { folders, layout, type Layout } from "./media.ts";
 import path from "node:path";
-import { CATEGORY, type Config } from "./config.ts";
+import { type Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { Prowlarr } from "./prowlarr.ts";
-import { QBit } from "./qbit.ts";
+import { client } from "./clients.ts";
 import type { Store } from "./store.ts";
 
 const fields = {
   prowlarr: ["PROWLARR_URL", "PROWLARR_API_KEY"],
-  qbit: ["QBIT_URL", "QBIT_API_KEY", "QBIT_USERNAME", "QBIT_PASSWORD", "QBIT_MEDIA_DIR"],
+  qbit: ["QBIT_CLIENT", "QBIT_URL", "QBIT_API_KEY", "QBIT_USERNAME", "QBIT_PASSWORD", "QBIT_MEDIA_DIR"],
   hardcover: ["HARDCOVER_API_KEY"],
 };
 export type Service = keyof typeof fields;
 type Values = Record<string, string>;
-const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR";
+const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR" && name !== "QBIT_CLIENT";
 
 const fingerprint = (url: string) => createHash("sha256").update(url).digest("hex");
 
@@ -36,7 +36,7 @@ export class Connections {
     this.#fixed = new Set(cfg.fixed);
     const values: Values = {
       PROWLARR_URL: cfg.prowlarr.url, PROWLARR_API_KEY: cfg.prowlarr.apiKey,
-      QBIT_URL: cfg.qbit.url, QBIT_API_KEY: cfg.qbit.apiKey, QBIT_USERNAME: cfg.qbit.username,
+      QBIT_CLIENT: "qBittorrent", QBIT_URL: cfg.qbit.url, QBIT_API_KEY: cfg.qbit.apiKey, QBIT_USERNAME: cfg.qbit.username,
       QBIT_PASSWORD: cfg.qbit.password, QBIT_MEDIA_DIR: cfg.qbitMediaDir,
       HARDCOVER_API_KEY: cfg.hardcover.apiKey,
     };
@@ -44,12 +44,14 @@ export class Connections {
       this.#fixed.add("QBIT_USERNAME");
       this.#fixed.add("QBIT_PASSWORD");
     } else if (this.#fixed.has("QBIT_USERNAME") || this.#fixed.has("QBIT_PASSWORD")) this.#fixed.add("QBIT_API_KEY");
+    if (this.#fixed.has("QBIT_URL") || this.#fixed.has("QBIT_API_KEY")) this.#fixed.add("QBIT_CLIENT");
     const saved = store.connections();
     for (const names of Object.values(fields)) {
       const url = names.find(n => n.endsWith("_URL"));
       if (url && names.some(n => secret(n) && this.#fixed.has(n))) this.#fixed.add(url);
       for (const name of names) {
         if (this.#fixed.has(name) || saved[name] === undefined) continue;
+        if (secret(name) && url === "QBIT_URL" && (saved.QBIT_CLIENT ?? "qBittorrent") !== values.QBIT_CLIENT) continue;
         if (secret(name) && url && saved[url + "_ID"] !== fingerprint(values[url]!)) continue;
         values[name] = saved[name];
       }
@@ -57,10 +59,12 @@ export class Connections {
     store.checkProwlarr(fingerprint(values.PROWLARR_URL!));
     this.#values = values;
     this.apply(cfg);
+    if (saved.layout) cfg.layout = layout(cfg, JSON.parse(saved.layout));
   }
 
   apply(cfg: Config, v = this.#values) {
     cfg.prowlarr = { url: v.PROWLARR_URL!, apiKey: v.PROWLARR_API_KEY! };
+    cfg.client = v.QBIT_CLIENT!;
     cfg.qbit = { url: v.QBIT_URL!, apiKey: v.QBIT_API_KEY!, username: v.QBIT_USERNAME!, password: v.QBIT_PASSWORD! };
     cfg.qbitMediaDir = v.QBIT_MEDIA_DIR!;
     cfg.hardcover = { ...cfg.hardcover, apiKey: v.HARDCOVER_API_KEY! };
@@ -85,20 +89,22 @@ export class Connections {
     if (service === "hardcover") v.HARDCOVER_API_KEY = v.HARDCOVER_API_KEY!.replace(/^Bearer\s+/i, "");
     if (service === "qbit") {
       if (!path.posix.isAbsolute(v.QBIT_MEDIA_DIR!)) throw new Error("Use the full media path, starting with /");
-      if (data.QBIT_API_KEY && !this.#fixed.has("QBIT_API_KEY")) {
-        if (this.#fixed.has("QBIT_USERNAME") || this.#fixed.has("QBIT_PASSWORD"))
-          throw new Error("The qBittorrent login is set in compose.yml");
+      if (!["qBittorrent", "Transmission", "Deluge", "rTorrent"].includes(v.QBIT_CLIENT!)) throw new Error("Choose a download client");
+      if (v.QBIT_CLIENT !== "qBittorrent") {
+        v.QBIT_API_KEY = "";
+        if (v.QBIT_CLIENT === "Deluge") v.QBIT_USERNAME = "";
+      } else if (data.QBIT_API_KEY && !this.#fixed.has("QBIT_API_KEY")) {
         v.QBIT_USERNAME = v.QBIT_PASSWORD = "";
       } else if ((data.QBIT_USERNAME || data.QBIT_PASSWORD) && !this.#fixed.has("QBIT_API_KEY")) v.QBIT_API_KEY = "";
     }
     const url = fields[service].find(n => n.endsWith("_URL"));
-    if (url && v[url] !== this.#values[url]) {
+    if (url && (v[url] !== this.#values[url] || v.QBIT_CLIENT !== this.#values.QBIT_CLIENT)) {
       for (const name of fields[service]) {
         if (secret(name) && v[name] && !data[name]) throw new Error("Enter the login again for the new address");
       }
     }
-    if (service === "qbit" && !v.QBIT_API_KEY && !(v.QBIT_USERNAME && v.QBIT_PASSWORD))
-      throw new Error("Enter a qBittorrent API key or both username and password");
+    if (service === "qbit" && !v.QBIT_API_KEY && !(v.QBIT_PASSWORD && (v.QBIT_USERNAME || v.QBIT_CLIENT === "Deluge")))
+      throw new Error("Enter the client login or a qBittorrent API key");
     if (service !== "qbit" && !v[fields[service].at(-1)!]) throw new Error("Enter an API key");
     return v;
   }
@@ -107,12 +113,26 @@ export class Connections {
     const copy = { ...cfg };
     this.apply(copy, this.#candidate(service, data));
     if (service === "prowlarr") return new Prowlarr(copy.prowlarr, true).test();
-    if (service === "qbit") return new QBit(copy.qbit, true).test();
+    if (service === "qbit") return client({ ...copy, locked: true }).test();
     return new Hardcover(copy.hardcover).test();
+  }
+
+  media(cfg: Config): Layout {
+    return cfg.layout ?? {
+      audiobook: { ...folders(cfg, "audiobook"), remote: "" },
+      ebook: { ...folders(cfg, "ebook"), remote: "" },
+    };
+  }
+
+  saveLayout(cfg: Config, data: Layout) {
+    const next = layout(cfg, data);
+    this.#store.saveConnections({ ...this.#store.connections(), layout: JSON.stringify(next) }, fingerprint(cfg.prowlarr.url));
+    cfg.layout = next;
   }
 
   save(cfg: Config, service: Service, data: Values) {
     const v = this.#candidate(service, data);
+    if (cfg.layout) layout({ ...cfg, qbitMediaDir: v.QBIT_MEDIA_DIR! }, cfg.layout);
     const saved = this.#store.connections();
     for (const name of fields[service]) {
       if (name.endsWith("_URL")) saved[name + "_ID"] = fingerprint(v[name]!);
@@ -124,21 +144,4 @@ export class Connections {
     this.#values = v;
     this.apply(cfg);
   }
-}
-
-export function folderProblem(root: string) {
-  const problems = [];
-  for (const category of Object.values(CATEGORY)) {
-    for (const dir of [category, "Downloads/" + category]) {
-      const folder = path.join(root, dir);
-      try {
-        if (dir.startsWith("Downloads/") && !lstatSync(path.join(root, "Downloads")).isDirectory()) throw new Error();
-        if (!lstatSync(folder).isDirectory()) throw new Error();
-        accessSync(folder, constants.R_OK | constants.W_OK | constants.X_OK);
-      } catch {
-        problems.push(dir);
-      }
-    }
-  }
-  return problems.length ? "Missing or not readable and writable. Check " + problems.join(", ") : null;
 }

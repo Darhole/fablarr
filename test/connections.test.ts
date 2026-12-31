@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
-import { folderProblem } from "../src/connections.ts";
+import { folderProblem } from "../src/media.ts";
 import { tempDir, testConfig } from "./fakes.ts";
 import { serve, serveApp, setup, signedIn } from "./setup.ts";
 
@@ -45,12 +45,12 @@ test("changes work immediately, persist, and stay bound to their server", async 
   assert.deepEqual(app.store.settings().siteIds, []);
   assert.deepEqual(await app.prowlarr.sites(), []);
   await app.saveConnection("qbit", { QBIT_URL: url, QBIT_API_KEY: "replacement", QBIT_MEDIA_DIR: "/books" });
-  await app.qbit.test();
+  await app.downloader.test();
   await app.saveConnection("qbit", { QBIT_API_KEY: "" });
   assert.equal(app.cfg.qbit.password, "");
   assert.equal(app.cfg.qbitMediaDir, "/books");
   const again = new App(structuredClone(original));
-  await again.qbit.test();
+  await again.downloader.test();
   assert.deepEqual(await again.prowlarr.sites(), []);
   const fixed = new App({ ...original, fixed: ["PROWLARR_URL", "QBIT_URL"] });
   assert.equal(fixed.cfg.prowlarr.apiKey, "test-key");
@@ -88,9 +88,9 @@ test("Hardcover test asks for no books and folder checks create nothing", async 
   await app.connections.test(app.cfg, "hardcover", { HARDCOVER_API_KEY: "Bearer fake" });
   assert.equal(JSON.parse(query).query, "query { __typename }");
   const dir = tempDir();
-  assert.match(folderProblem(dir)!, /Downloads\/Audiobooks/);
+  assert.match(folderProblem({ ...app.cfg, mediaDir: dir })!, /Downloads\/Audiobooks/);
   mkdirSync(dir + "/Downloads");
-  assert.equal(folderProblem(app.cfg.mediaDir), null);
+  assert.equal(folderProblem(app.cfg), null);
   const qbit = await serve((req, res) => res.end(req.url?.endsWith("/categories") ? '{"Ebooks":{}}' : "[]"));
   await app.saveConnection("qbit", { QBIT_URL: qbit, QBIT_API_KEY: "fake" });
   await app.checkDownloads();
@@ -122,4 +122,21 @@ test("a book catalogue cannot redirect the server elsewhere", async () => {
   const app = new App(testConfig({ audibleUrl }));
   await assert.rejects(app.lookup.series("B000000001"));
   assert.equal(calls, 0);
+});
+
+test("the media API saves both mappings together, rejects overlaps and never changes the lock", async () => {
+  const app = new App(testConfig({ locked: true }));
+  const url = await serveApp(app);
+  const read = async () => (await (await signedIn(url + "/api/connections")).json() as any).layout;
+  const save = (data: object) => signedIn(url + "/api/media", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+  const initial = await read();
+  const layout = structuredClone(initial);
+  layout.ebook.remote = "/other/text";
+  layout.audiobook.remote = "/other/audio";
+  layout.audiobook.category = "Spoken";
+  assert.equal((await save({ ...layout, locked: false })).status, 200);
+  assert.equal(app.cfg.locked, true);
+  assert.deepEqual(await read(), layout);
+  assert.equal((await save({ ...layout, ebook: { ...layout.ebook, downloads: layout.audiobook.library } })).status, 400);
+  assert.deepEqual(await read(), layout);
 });

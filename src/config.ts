@@ -16,6 +16,8 @@ export class Locked extends Error {
 export interface Config {
   /** On unless TRACKER_ACCESS is exactly "on". The web page can't change it. */
   locked: boolean;
+  layout?: import("./media.ts").Layout;
+  client?: string;
   fixed?: string[];
   port: number;
   bind: string;
@@ -65,4 +67,3 @@ export function loadConfig(): Config {
 }
 
 export const CATEGORY = { audiobook: "Audiobooks", ebook: "Ebooks" } as const;
-export const LIBRARY = { audiobook: "Audiobooks", ebook: "Ebooks" } as const;

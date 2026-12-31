@@ -184,7 +184,7 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
-    if (route === "GET /connections") return { fields: app.connections.page(), passwordFixed: Boolean(app.cfg.password) };
+    if (route === "GET /connections") return { fields: app.connections.page(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /sites") return app.prowlarr.sites();
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
@@ -198,6 +198,7 @@ export function createWebServer(app: App): Server {
     const revision = app.password.revision;
     const data = await body(req);
     if (revision !== app.password.revision) throw new Refused(401, "Password changed");
+    if (route === "POST /media") return app.saveLayout(data);
     if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);
     if (route === "POST /connections") return app.saveConnection(data.service, data);
     if (route === "POST /password") return app.password.save(data.current, data.password, false);

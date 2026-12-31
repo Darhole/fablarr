@@ -1,0 +1,23 @@
+export interface Torrent {
+  hash: string;
+  hashV1: string;
+  name: string;
+  savePath: string;
+  progress: number;
+  /** Finished, and its files are in their final place. */
+  done: boolean;
+  problem: string | null;
+}
+export interface TorrentFile {
+  name: string;
+  size: number;
+  wanted: boolean;
+}
+
+export function torrent(id: string, name: string, savePath: string, progress: number, ready: boolean, error: unknown): Torrent {
+  if (!/^[a-f0-9]{40}$|^[a-f0-9]{64}$/i.test(id) || typeof name !== "string" || !Number.isFinite(progress))
+    throw new Error("Unexpected download details");
+  const hash = id.toLowerCase();
+  return { hash, hashV1: hash, name, savePath, progress, done: ready && !error && progress === 1,
+    problem: error ? "The client reports a download error" : null };
+}

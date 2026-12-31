@@ -62,14 +62,14 @@ test("ignoring a download wins over whatever is under way", async () => {
   /** Ignores it while the app is reading its files. */
   const ignoreMeanwhile = async (t: FakeTorrent, fail = false) => {
     finish(t, cfg.mediaDir, cfg.qbitMediaDir, [`${t.hash}/l.m4b`]);
-    const files = app.qbit.files;
-    app.qbit.files = async (h) => {
+    const files = app.downloader.files;
+    app.downloader.files = async (h) => {
       app.ignore(t.hash);
       if (fail) throw new Error("gone");
-      return files.call(app.qbit, h);
+      return files.call(app.downloader, h);
     };
     await app.checkDownloads();
-    app.qbit.files = files;
+    app.downloader.files = files;
   };
   const grab = async () => {
     const [release] = await app.search(item.id);

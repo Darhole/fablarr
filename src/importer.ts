@@ -3,9 +3,9 @@
 // overwrites an existing book folder; stops when it isn't sure.
 import { linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { LIBRARY, type Config } from "./config.ts";
+import { folders, realFolder, type Folders } from "./media.ts";
 import { FORMATS, norm, withoutZeros } from "./match.ts";
-import type { TorrentFile } from "./qbit.ts";
+import type { TorrentFile } from "./download.ts";
 import type { Item, Kind } from "./types.ts";
 
 /** Something a person has to decide. */
@@ -17,7 +17,6 @@ const EXTRAS: Record<Kind, RegExp> = {
 };
 const DISC = /^(disc|disk|cd|part|pt)[ ._-]*\d+$/i;
 
-type Folders = Pick<Config, "mediaDir" | "qbitMediaDir">;
 /** What a book's folder is named after. */
 type Named = Pick<Item, "kind" | "title" | "authors" | "series" | "seriesNo">;
 
@@ -49,12 +48,15 @@ function existingSpelling(parent: string, name: string): string {
   }
 }
 
-export function targetDir(mediaDir: string, item: Named): string {
-  let dir = path.join(mediaDir, LIBRARY[item.kind]);
-  const parts = [item.authors[0] ?? "Unknown Author"];
-  if (item.series) parts.push(item.series);
+export function targetDir(cfg: Folders, item: Named): string {
+  const { library, naming } = folders(cfg, item.kind);
+  let dir = library;
+  const author = existingSpelling(dir, safeName(item.authors[0] ?? "Unknown Author"));
+  dir = path.join(dir, author);
+  const parts = [];
+  if (naming === "series" && item.series) parts.push(item.series);
   const no = item.series && item.seriesNo ? item.seriesNo.replace(/^\d+/, (n) => n.padStart(2, "0")) : null;
-  parts.push(no ? `${no} - ${item.title}` : item.title);
+  parts.push(naming === "author-title" ? `${author} - ${item.title}` : naming === "series" && no ? `${no} - ${item.title}` : item.title);
   for (const part of parts) dir = path.join(dir, existingSpelling(dir, safeName(part)));
   return dir;
 }
@@ -217,13 +219,14 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
   return links;
 }
 
-/** Finds a download's file on this app's side, from the path qBittorrent gives. */
-function source(savePath: string, name: string, cfg: Folders): string {
-  const rel = path.posix.relative(cfg.qbitMediaDir, path.posix.join(savePath, name));
-  if (rel.startsWith("..") || path.posix.isAbsolute(rel)) throw new NeedsAttention("The download isn't in the media folder");
-  const file = path.join(cfg.mediaDir, rel);
-  const root = path.join(cfg.mediaDir, "Downloads");
-  if (!lstatSync(root).isDirectory()) throw new NeedsAttention("Downloads must be a real folder");
+/** Finds a download's file on this app's side, from the path the client gives. */
+function source(kind: Kind, savePath: string, name: string, cfg: Folders): string {
+  const { downloads: root, remote } = folders(cfg, kind);
+  const rel = path.relative(remote, path.join(savePath, name));
+  if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
+    throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
+  realFolder(cfg.mediaDir, root);
+  const file = path.join(root, rel);
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention("A file isn't a normal file inside Downloads");
@@ -234,7 +237,7 @@ function source(savePath: string, name: string, cfg: Folders): string {
 export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[], cfg: Folders): boolean {
   const main = files.filter((f) => f.wanted && isBook(kind, f.name));
   try {
-    return main.length > 0 && main.every((f) => statSync(source(savePath, f.name, cfg)).nlink > 1);
+    return main.length > 0 && main.every((f) => statSync(source(kind, savePath, f.name, cfg)).nlink > 1);
   } catch {
     return false;
   }
@@ -242,12 +245,15 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Links the files into a new folder. Undoes only its own links if anything fails. */
 export function linkBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false): string {
-  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(savePath, l.from, cfg), to: l.to }));
-  const library = path.join(cfg.mediaDir, LIBRARY[item.kind]);
-  if (!lstatSync(library, { throwIfNoEntry: false })?.isDirectory())
-    throw new NeedsAttention(`The ${LIBRARY[item.kind]} library folder doesn't exist`);
-
-  const target = targetDir(cfg.mediaDir, item);
+  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(item.kind, savePath, l.from, cfg), to: l.to }));
+  const { library } = folders(cfg, item.kind);
+  const targetStat = realFolder(cfg.mediaDir, library);
+  for (const kind of ["audiobook", "ebook"] as const) {
+    const download = lstatSync(folders(cfg, kind).downloads, { throwIfNoEntry: false });
+    if (download && download.dev === targetStat.dev && download.ino === targetStat.ino)
+      throw new NeedsAttention("Use separate library and downloads folders");
+  }
+  const target = targetDir(cfg, item);
   let parent = path.dirname(target);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
@@ -292,7 +298,7 @@ interface Found {
 }
 
 /** Reads the books already in the library from its folders. */
-export function scanLibrary(mediaDir: string, kind: Kind): Found[] {
+export function scanLibrary(cfg: Folders, kind: Kind): Found[] {
   const foldersIn = (dir: string) => {
     try {
       return visible(dir).filter((e) => e.isDirectory()).map((e) => ({ name: e.name, dir: path.join(dir, e.name) }));
@@ -301,10 +307,12 @@ export function scanLibrary(mediaDir: string, kind: Kind): Found[] {
     }
   };
   const found: Found[] = [];
-  for (const author of foldersIn(path.join(mediaDir, LIBRARY[kind])))
+  const { library, naming } = folders(cfg, kind);
+  try { realFolder(cfg.mediaDir, library); } catch { return []; }
+  for (const author of foldersIn(library))
     for (const entry of foldersIn(author.dir)) {
       if (holdsBook(entry.dir, kind)) {
-        found.push({ author: author.name, series: null, seriesNo: null, title: entry.name, path: entry.dir });
+        found.push({ author: author.name, series: null, seriesNo: null, title: naming === "author-title" && entry.name.startsWith(author.name + " - ") ? entry.name.slice(author.name.length + 3) : entry.name, path: entry.dir });
         continue;
       }
       for (const book of foldersIn(entry.dir).filter((b) => holdsBook(b.dir, kind))) {

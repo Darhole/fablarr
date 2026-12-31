@@ -1,0 +1,68 @@
+// Only the XML-RPC scalar and array responses used below. No DTDs, entities or external content.
+import { Locked } from "./config.ts";
+import { torrent } from "./download.ts";
+import type { Client } from "./clients.ts";
+
+const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const decode = (s: string) => s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&");
+
+function parse(xml: string) {
+  if (!xml.includes("<methodResponse>") || xml.includes("<fault>") || xml.includes("<!"))
+    throw new Error("rTorrent refused the request. Check the XML-RPC address and permissions");
+  const stack: any[][] = [[]];
+  let values = 0;
+  for (const m of xml.matchAll(/<array>|<\/array>|<(string|int|i4|i8|boolean|double)>([^<]*)<\/\1>|<string\s*\/>/g)) {
+    if (++values > 250_000) throw new Error("Too many rTorrent results");
+    if (m[0] === "<array>") {
+      if (stack.length > 3) throw new Error("Unexpected rTorrent response");
+      stack.push([]);
+    } else if (m[0] === "</array>") {
+      const row = stack.pop();
+      stack.at(-1)!.push(row);
+    } else stack.at(-1)!.push(!m[1] || m[1] === "string" ? decode(m[2] ?? "") : Number(m[2]));
+  }
+  if (stack.length !== 1 || stack[0]!.length !== 1) throw new Error("Unexpected rTorrent response");
+  return stack[0]![0];
+}
+
+export class RTorrent implements Client {
+  #post: (body: string) => Promise<string>;
+  #locked: boolean;
+  constructor(post: (body: string) => Promise<string>, locked: boolean) {
+    this.#post = post;
+    this.#locked = locked;
+  }
+
+  async #call(method: string, ...args: (string | Buffer)[]) {
+    const params = args.map(a => typeof a === "string" ? `<string>${escape(a)}</string>` : `<base64>${a.toString("base64")}</base64>`);
+    const body = params.map(p => `<param><value>${p}</value></param>`).join("");
+    return parse(await this.#post(`<methodCall><methodName>${method}</methodName><params>${body}</params></methodCall>`));
+  }
+
+  async test() {
+    if (typeof await this.#call("system.client_version") !== "string") throw new Error("Expected an rTorrent version");
+  }
+  async missingCategories() { return []; }
+
+  async list(category: string) {
+    const rows: any[][] = await this.#call("d.multicall2", "", "main", "d.hash=", "d.name=", "d.directory=",
+      "d.custom1=", "d.completed_bytes=", "d.size_bytes=", "d.complete=", "d.hashing=");
+    return rows.filter(r => r[3] === category).map(([hash, name, dir, , done, size, complete, hashing]) =>
+      torrent(hash, name, dir, size ? done / size : 0, !!complete && !hashing, false));
+  }
+
+  async files(hash: string) {
+    const rows: any[][] = await this.#call("f.multicall", hash.toUpperCase(), "", "f.path=", "f.size_bytes=", "f.priority=");
+    return rows.map(([name, size, priority]) => ({ name, size, wanted: priority > 0 }));
+  }
+
+  async add(data: Parameters<Client["add"]>[0], category: string, dir: string) {
+    if (this.#locked) throw new Locked();
+    // rTorrent interprets the last arguments as commands. Only allow simple literal values.
+    if (!/^\/[\w./-]+$/.test(dir) || !/^[\w.-]+$/.test(category))
+      throw new Error("Use simple rTorrent paths and labels without spaces or punctuation");
+    const file = "file" in data;
+    await this.#call(file ? "load.raw_start" : "load.start", "", file ? data.file : data.magnet,
+      "d.directory.set=" + dir, "d.custom1.set=" + category);
+  }
+}

@@ -2,8 +2,8 @@ import { h, api, button, notice, line, refresh, toast } from "./ui.js";
 
 const labels = {
   PROWLARR_URL: "Address", PROWLARR_API_KEY: "API key",
-  QBIT_URL: "Address", QBIT_API_KEY: "API key (5.2 or newer)", QBIT_USERNAME: "Username",
-  QBIT_PASSWORD: "Password", QBIT_MEDIA_DIR: "Media folder as qBittorrent sees it",
+  QBIT_CLIENT: "Client", QBIT_URL: "Address", QBIT_API_KEY: "API key (5.2 or newer)", QBIT_USERNAME: "Username",
+  QBIT_PASSWORD: "Password", QBIT_MEDIA_DIR: "Media folder as the client sees it",
   HARDCOVER_API_KEY: "API key (optional)",
 };
 
@@ -14,12 +14,44 @@ function connection(service, title, fields) {
   for (const [name, label] of Object.entries(labels)) {
     if (!name.startsWith(service.toUpperCase() + "_")) continue;
     const { fixed, value, saved } = fields[name];
+    if (name === "QBIT_CLIENT") {
+      const select = h("select", { disabled: fixed }, ["qBittorrent", "Transmission", "Deluge", "rTorrent"].map(client =>
+        h("option", { selected: client === value }, client)));
+      controls.push(h("label", {}, label, fixed ? " · set in compose.yml" : "", select));
+      if (!fixed) inputs[name] = select;
+      continue;
+    }
     const hidden = !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR";
-    if (name === "QBIT_USERNAME") controls.push(line("Or use a username and password instead of a key."));
+
     const input = h("input", { type: hidden ? "password" : "text", disabled: fixed, value,
       autocomplete: hidden ? "new-password" : "off", spellcheck: false, autocapitalize: "none" });
     controls.push(h("label", {}, label, fixed ? " · set in compose.yml" : hidden && saved ? " · saved" : "", input));
     if (!fixed) inputs[name] = input;
+  }
+  if (service === "qbit") {
+    const hint = line(" ");
+    const update = () => {
+      const type = inputs.QBIT_CLIENT?.value ?? fields.QBIT_CLIENT.value;
+      const hints = {
+        qBittorrent: "Web UI address. Enter an API key or a username and password.",
+        Transmission: "Full RPC address ending in /transmission/rpc. Use Transmission 4 with authentication.",
+        Deluge: "Web UI address ending in /json. Connect the daemon first. Each type needs its own download folder.",
+        rTorrent: "Authenticated XML-RPC address, usually ending in /RPC2. Use simple paths and labels without spaces.",
+      };
+      hint.textContent = hints[type];
+      for (const [name, input] of Object.entries(inputs)) {
+        if (name === "QBIT_API_KEY") input.closest("label").hidden = type !== "qBittorrent";
+        if (name === "QBIT_USERNAME") input.closest("label").hidden = type === "Deluge";
+      }
+    };
+    controls.splice(1, 0, hint);
+    if (inputs.QBIT_CLIENT) inputs.QBIT_CLIENT.onchange = () => {
+      for (const [name, input] of Object.entries(inputs)) {
+        if (!["QBIT_CLIENT", "QBIT_MEDIA_DIR"].includes(name)) input.value = "";
+      }
+      update();
+    };
+    update();
   }
   async function submit(test) {
     const data = { service };
@@ -55,12 +87,46 @@ function passwordForm() {
 
 export function connections() {
   const panel = h("section", {}, line("Loading connections…"));
-  api("GET", "/connections").then(({ fields, passwordFixed }) => {
+  api("GET", "/connections").then(({ fields, layout, passwordFixed }) => {
     panel.replaceChildren(h("h2", {}, "Connections"),
       line("Leave a saved login blank to keep it. Enter it again if you change the address. Changing Prowlarr’s address clears search results and turns off sites and automatic search."),
-      connection("prowlarr", "Prowlarr", fields), connection("qbit", "qBittorrent", fields),
-      connection("hardcover", "Hardcover", fields), h("h2", {}, "Fablarr password"),
+      connection("prowlarr", "Prowlarr", fields), connection("qbit", "Download client", fields),
+      connection("hardcover", "Hardcover", fields), media(layout), h("h2", {}, "Fablarr password"),
       passwordFixed ? line("Password set in compose.yml") : passwordForm());
   }).catch(e => panel.replaceChildren(notice(e.message, "warn")));
   return panel;
+}
+
+function media(layout) {
+  const inputs = {};
+  const sections = [];
+  const mappings = [];
+  const result = notice("");
+  for (const [kind, title] of [["audiobook", "Audiobooks"], ["ebook", "Ebooks"]]) {
+    const values = layout[kind];
+    const fields = inputs[kind] = {};
+    const input = (name, label) => {
+      fields[name] = h("input", { type: "text", value: values[name], spellcheck: false, autocapitalize: "none" });
+      return h("label", {}, label, fields[name]);
+    };
+    fields.naming = h("select", {}, [["series", "Author / Series / 02 - Title"], ["title", "Author / Title"],
+      ["author-title", "Author / Author - Title"]].map(([value, text]) => h("option", { value, selected: values.naming === value }, text)));
+    sections.push(h("div", { class: "editor" }, h("h3", {}, title), input("library", "Library folder"),
+      input("downloads", "Download folder"), input("category", "Category or label (unused by Deluge)"),
+      h("label", {}, "New book folders", fields.naming)));
+    mappings.push(input("remote", title + " download folder on the client"));
+  }
+  return h("section", { class: "editor" }, h("h2", {}, "Media Management"),
+    line("Use full paths inside Fablarr. Each library and its downloads must share a filesystem. Saving scans the folders and leaves existing files in place."),
+    sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download client. Override only when the client sees a different path."),
+    mappings, button("Save folders", async () => {
+      const data = {};
+      for (const [kind, fields] of Object.entries(inputs))
+        data[kind] = Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value]));
+      try {
+        await api("POST", "/media", data);
+        await refresh();
+        toast("Folders saved");
+      } catch (e) { result.textContent = e.message; }
+    }, { class: "main" }), result);
 }
