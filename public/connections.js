@@ -12,7 +12,8 @@ function connection(service, title, fields, reload) {
   const inputs = {};
   const result = notice("");
   const controls = [];
-  if (service !== "hardcover") controls.push(line("Leave a saved login blank to keep it. Enter it again if you change the address." +
+  const saved = Object.entries(fields).some(([name, f]) => name.startsWith(service.toUpperCase() + "_") && /_(API_KEY|USERNAME|PASSWORD)$/.test(name) && f.saved);
+  if (service !== "hardcover" && saved) controls.push(line("Leave a saved login blank to keep it. Enter it again if you change the address." +
     (service === "prowlarr" ? " A new address clears search results and turns off its indexers and automatic search." : "")));
   for (const [name, label] of Object.entries(labels)) {
     if (!name.startsWith(service.toUpperCase() + "_")) continue;
@@ -61,7 +62,8 @@ function connection(service, title, fields, reload) {
         if (name === "QBIT_USERNAME") input.closest("label").hidden = type === "Deluge";
       }
     };
-    controls.splice(2, 0, hint);
+    controls.push(line("If a book type's downloads are somewhere else, set that under Media Management > Remote Path Mappings."));
+    controls.splice(controls.findIndex(c => c.querySelector("select")) + 1, 0, hint);
     if (inputs.QBIT_CLIENT) inputs.QBIT_CLIENT.onchange = () => {
       for (const [name, input] of Object.entries(inputs)) {
         if (!["QBIT_CLIENT", "QBIT_MEDIA_DIR"].includes(name)) input.value = "";
@@ -114,21 +116,24 @@ function passwordForm() {
 }
 
 /** The parts of Settings about other programs. Saving one draws only that part again, so edits elsewhere stay. */
-export function connections(prowlarrChanged) {
+export function connections(prowlarrSaved) {
   const draw = {
-    seeding: ({ rules }) => seeding(rules, () => load("seeding")),
-    media: ({ layout, bin, formats }) => media(layout, bin, formats, () => load("media")),
-    prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
-    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit")),
-    usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => load("usenet")),
-    hardcover: ({ fields }) => connection("hardcover", "Hardcover", fields, () => load("hardcover")),
+    seeding: ({ rules }) => seeding(rules, () => reload("seeding")),
+    media: ({ layout, bin, formats }) => media(layout, bin, formats, () => reload("media")),
+    prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await reload("prowlarr"); prowlarrSaved(); }),
+    qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => reload("qbit")),
+    usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => reload("usenet")),
+    hardcover: ({ fields }) => connection("hardcover", "Hardcover", fields, () => reload("hardcover")),
     password: ({ passwordFixed }) => h("section", {}, h("h2", {}, "Fablarr password"), passwordFixed ? line("Password set in compose.yml") : passwordForm()),
   };
   const panels = Object.fromEntries(Object.keys(draw).map(name => [name, h("div", {}, line("Loading…"))]));
   async function load(...names) {
-    await refresh(false);
     const saved = await api("GET", "/connections");
     for (const name of names) panels[name].replaceChildren(draw[name](saved));
+  }
+  async function reload(name) {
+    await refresh(false);
+    await load(name);
   }
   load(...Object.keys(draw)).catch(e => Object.values(panels).forEach(p => p.replaceChildren(notice(e.message, "warn"))));
   return panels;

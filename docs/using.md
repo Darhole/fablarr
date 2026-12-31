@@ -74,7 +74,7 @@ Fablarr follows Usenet jobs it sent itself. If a job fails or needs a password, 
 
 ## Settings
 
-Each tab saves by itself. What you've typed on one stays while you look at another, but only until you leave Settings.
+Each part has its own **Save** button. What you've typed on one stays while you look at another, but only until you leave Settings.
 
 - **[Media Management](setup.md#media-management):** folders, naming styles, categories or labels, and client paths for each book type.
 - **[Indexers](setup.md#indexers):** Prowlarr's address, which of its indexers to search, and Torznab or Newznab indexers you add directly. If one fails, check its name here for the problem and any pause.

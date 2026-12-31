@@ -160,7 +160,7 @@ See [using the recycle bin](using.md#delete-and-restore-books) and [upgrade chec
 
 Leave each field empty when replacing the media root with the client's media root gives the correct path. Otherwise enter the **full download folder as the client sees it**, as in the last column above. Use absolute Unix paths. Both sides must see the same files. Mapping a name does not transfer files or mount a remote disk.
 
-Press **Save folders** for both sections. Check warnings before unlocking. If linking fails, check the mounts or choose a copy option.
+**Save folders** saves both sections. Check warnings before unlocking. If linking fails, check the mounts or choose a copy option.
 
 ## Change or reset the password
 

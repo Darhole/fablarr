@@ -147,6 +147,7 @@ function keyRow(key) {
     const hidden = field.value === dots;
     field.value = hidden ? key : dots;
     show.textContent = hidden ? "Hide" : "Show";
+    show.classList.toggle("revealed", hidden);
   });
   const sure = (title, text, method, done) => () => openDialog(title, h("p", {}, text),
     h("div", { class: "actions" }, button("Cancel", closeDialog), button(title, change(method, done), { class: "main" })));
@@ -163,28 +164,34 @@ function keyRow(key) {
   return box;
 }
 
-/** Saves some of the settings. The rest go along as they were last saved, so edits on other tabs wait for their own Save. */
+/** Saves only what's given, so edits on other tabs wait for their own Save. Returns what's now saved. */
 async function saveSettings(change) {
-  await api("POST", "/settings", { ...state.settings, sitesVersion: state.sitesVersion, ...change });
-  await refresh(false);
+  const saved = await api("POST", "/settings", change);
   toast("Settings saved");
+  await refresh(false);
+  return saved;
 }
 
 function prowlarrIndexers() {
   const list = h("div", {});
-  let boxes, sitesVersion;
+  let boxes, sitesVersion, loads = 0;
   const load = async () => {
+    const mine = ++loads; // an earlier try can fail after this one works
     ({ sitesVersion } = state);
     boxes = null;
     list.replaceChildren(line("Checking Prowlarr…"));
     try {
-      boxes = (await api("GET", "/sites")).map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
+      const sites = await api("GET", "/sites");
+      if (mine !== loads) return;
+      boxes = sites.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
       list.replaceChildren(...boxes.map(x => h("div", {},
         h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent",
           " · Priority " + x.priority, x.enabled ? "" : " (off in Prowlarr)"),
         state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
       if (!boxes.length) list.append(line("No indexers in Prowlarr yet"));
-    } catch (e) { list.replaceChildren(notice(e.message, "warn")); }
+    } catch (e) {
+      if (mine === loads) list.replaceChildren(notice(e.message, "warn"));
+    }
   };
   const save = button("Save indexers", () => {
     if (!boxes) throw new Error("The list from Prowlarr hasn’t loaded");
@@ -192,7 +199,9 @@ function prowlarrIndexers() {
       siteIds: boxes.filter(b => b.input.checked).map(b => b.id) });
   }, { class: "main" });
   load();
-  return { load, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
+  /** Ticks that aren't saved yet stay, unless they were for another address. */
+  const prowlarrSaved = () => { if (!boxes || state.sitesVersion !== sitesVersion) load(); };
+  return { prowlarrSaved, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
 }
 
 function searching() {
@@ -211,13 +220,20 @@ function searching() {
     if (!entries.length) blocked.replaceChildren(line("No blocked downloads"));
   }
   list().catch(e => blocked.replaceChildren(notice(e.message, "warn")));
-  const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
+  const auto = h("input", { type: "checkbox", disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
     .map(([value, title]) => h("option", { value, selected: s.preference === value }, title)));
   const retention = h("input", { type: "number", min: 0, value: s.retention });
   const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
-  return [
+  // The box is only sent if someone changed it, as it can be switched off elsewhere meanwhile.
+  let drawn;
+  const drawAuto = ({ autoSearch }) => {
+    drawn = { autoSearch, sitesVersion: state.sitesVersion };
+    auto.checked = autoSearch;
+  };
+  drawAuto(s);
+  const content = [
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
       line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then your release preference.")),
@@ -233,10 +249,13 @@ function searching() {
       h("label", {}, "Hours without progress", hours),
       line("Automatic retries require automatic search. Fablarr tries saved clear matches first, up to three downloads per book in 24 hours."),
       h("h3", {}, "Blocked downloads"), blocked),
-    button("Save changes", () => saveSettings({ retryTorrent: torrents.checked, retryUsenet: news.checked,
-      stalledHours: stalled.checked ? hours.valueAsNumber : 0, autoSearch: auto.checked, preference: preference.value,
-      retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
-      ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }), { class: "main" })];
+    button("Save changes", async () => {
+      drawAuto(await saveSettings({ ...(auto.checked !== drawn.autoSearch && { autoSearch: auto.checked, sitesVersion: drawn.sitesVersion }),
+        retryTorrent: torrents.checked, retryUsenet: news.checked, stalledHours: stalled.checked ? hours.valueAsNumber : 0,
+        preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
+        ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }));
+    }, { class: "main" })];
+  return { content, prowlarrSaved: () => { if (state.sitesVersion !== drawn.sitesVersion) drawAuto(state.settings); } };
 }
 
 function requests() {
@@ -248,15 +267,15 @@ function requests() {
     const askDays = h("input", { type: "number", min: 1, value: a.askDays, ariaLabel: "Days" });
     panel.replaceChildren(
       h("section", {}, keyRow(key)),
-      h("section", {}, h("h2", {}, "Limits"),
+      h("section", {}, h("h2", {}, "Rules"),
         h("label", { class: "check" }, newPeople, "New people may ask for books"),
         h("label", { class: "check" }, askFirst, "Ask me before adding a book"),
         h("div", { class: "limit" }, "Up to", maxAsks, "books per person every", askDays, "days"),
         line("Audiobooks and ebooks count together. Admins have no limit."),
-        button("Save limits", async () => {
+        button("Save rules", async () => {
           await api("POST", "/ask-settings", { newPeople: newPeople.checked, askFirst: askFirst.checked,
             maxAsks: maxAsks.valueAsNumber, askDays: askDays.valueAsNumber });
-          toast("Limits saved");
+          toast("Rules saved");
         }, { class: "main" })),
       h("section", {}, h("h2", {}, "People"), line("Everyone who has opened Library Card. Changes here save by themselves."), people.map(personRow)));
   }).catch(e => panel.replaceChildren(notice(e.message, "warn")));
@@ -267,10 +286,14 @@ const tabs = { media: "Media Management", indexers: "Indexers", clients: "Downlo
 /** Every tab is drawn at once and one is shown, so changing tabs keeps unsaved edits. */
 function settings() {
   const sites = prowlarrIndexers();
-  const services = connections(sites.load);
+  const search = searching();
+  const services = connections(() => {
+    search.prowlarrSaved();
+    sites.prowlarrSaved();
+  });
   const panels = {
     media: services.media, indexers: [services.prowlarr, sites.section, directIndexers()], clients: [services.qbit, services.usenet, services.seeding],
-    searching: searching(), requests: requests(), discord: discord(), general: [services.hardcover, services.password],
+    searching: search.content, requests: requests(), discord: discord(), general: [services.hardcover, services.password],
   };
   return [heading("Settings"),
     h("nav", { class: "tabs", "aria-label": "Settings" }, Object.entries(tabs).map(([key, name]) => h("a", { href: "#settings/" + key }, name))),
@@ -283,6 +306,7 @@ function showTab() {
     if (a.hash === "#settings/" + tab) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  document.querySelector(".revealed")?.click(); // the request key doesn't stay in view
   for (const panel of document.querySelectorAll(".preferences")) panel.hidden = panel.id !== "settings-" + tab;
 }
 

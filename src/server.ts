@@ -13,7 +13,7 @@ import { indexer } from "./indexers.ts";
 import type { App } from "./app.ts";
 import { bookKey, kindsOf } from "./lookup.ts";
 import { Refused, Requests } from "./requests.ts";
-import type { StoredRelease } from "./store.ts";
+import type { Settings, StoredRelease } from "./store.ts";
 import type { Book, Kind } from "./types.ts";
 
 const TYPES: Record<string, string> = {
@@ -259,32 +259,40 @@ export function createWebServer(app: App): Server {
     if (route === "POST /asks/<id>/decline") return requests.decide(id, false, optional(data.reason, 300));
     if (route === "POST /people")
       return store.savePerson(str(data.id, 200), data.allowed === true, data.max === null ? null : whole(data.max, 0, 1000));
-    if (route === "POST /settings" && data.sitesVersion !== app.connections.sitesVersion)
-      throw new Error("Prowlarr may have changed. Reload Settings and check the indexers");
     if (route === "POST /settings") {
-      const selected: number[] = Array.isArray(data.siteIds) ? data.siteIds : [];
-      const ids = [...new Set(selected.filter(id => Number.isSafeInteger(id) && id > 0))];
-      const identities: Record<number, string> = {};
-      const sites = ids.length ? await app.prowlarr.sites() : [];
-      // A newer save, such as switching automatic search off, may have started while this one waited.
-      if (store.settingsSaves !== attempt) throw new Error("Settings were just changed. Reload Settings");
-      if (data.sitesVersion !== app.connections.sitesVersion || revision !== app.password.revision) throw new Error("Reload Settings");
-      for (const id of ids) {
-        const site = sites.find(s => s.id === id && s.enabled);
-        if (!site || site.identity !== data.identities?.[id]) throw new Error("Indexers changed. Reload Settings");
-        identities[id] = site.identity;
+      // Each tab sends only its own settings. The rest stay as they are.
+      const chosen: Partial<Settings> = {};
+      if ((data.siteIds !== undefined || data.autoSearch === true) && data.sitesVersion !== app.connections.sitesVersion)
+        throw new Error("Prowlarr may have changed. Reload Settings and check the indexers");
+      if (data.siteIds !== undefined) {
+        const selected: number[] = Array.isArray(data.siteIds) ? data.siteIds : [];
+        const ids = [...new Set(selected.filter(id => Number.isSafeInteger(id) && id > 0))];
+        const identities: Record<number, string> = {};
+        const sites = ids.length ? await app.prowlarr.sites() : [];
+        // A newer save, such as switching automatic search off, may have started while this one waited.
+        if (store.settingsSaves !== attempt) throw new Error("Settings were just changed. Reload Settings");
+        if (data.sitesVersion !== app.connections.sitesVersion || revision !== app.password.revision) throw new Error("Reload Settings");
+        for (const id of ids) {
+          const site = sites.find(s => s.id === id && s.enabled);
+          if (!site || site.identity !== data.identities?.[id]) throw new Error("Indexers changed. Reload Settings");
+          identities[id] = site.identity;
+        }
+        app.problems.prowlarr = null;
+        Object.assign(chosen, { siteIds: ids, identities });
       }
-      app.problems.prowlarr = null;
-      return store.saveSettings({
-        preference: data.preference === "usenet" || data.preference === "none" ? data.preference : "torrent",
-        retention: whole(data.retention ?? 0, 0, 100000),
-        minimumAge: whole(data.minimumAge ?? 0, 0, 1000000),
-        retryTorrent: data.retryTorrent === true, retryUsenet: data.retryUsenet === true,
-        stalledHours: whole(data.stalledHours ?? 0, 0, 87600),
-        autoSearch: data.autoSearch === true,
-        siteIds: ids, identities,
-        ignoreWords: strings(data.ignoreWords ?? []),
+      const saved = store.settings();
+      const { preference, retention, minimumAge, autoSearch, ignoreWords, retryTorrent, retryUsenet, stalledHours } = { ...saved, ...data };
+      store.saveSettings({
+        ...saved, ...chosen,
+        preference: preference === "usenet" || preference === "none" ? preference : "torrent",
+        retention: whole(retention ?? 0, 0, 100000),
+        minimumAge: whole(minimumAge ?? 0, 0, 1000000),
+        retryTorrent: retryTorrent === true, retryUsenet: retryUsenet === true,
+        stalledHours: whole(stalledHours ?? 0, 0, 87600),
+        autoSearch: autoSearch === true,
+        ignoreWords: strings(ignoreWords),
       });
+      return store.settings();
     }
     if (route === "POST /ask-settings")
       return store.saveAskSettings({
