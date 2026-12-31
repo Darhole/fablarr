@@ -48,6 +48,7 @@ export interface StoredAsk {
   key: string;
   book: Book;
   itemId: number | null;
+  itemStatus: Item["status"] | null;
   status: AskStatus;
   reason: string | null;
   /** The book is on the list because of this request, or will be once it's approved. */
@@ -256,21 +257,22 @@ export class Store {
   /** Everyone's requests or one person's, newest first. */
   asks(person: string | null = null, status: AskStatus | null = null): StoredAsk[] {
     const rows: any[] = this.#db
-      .prepare("SELECT asks.*, people.name FROM asks JOIN people ON people.id = asks.person WHERE (?1 IS NULL OR person = ?1) AND (?2 IS NULL OR status = ?2) ORDER BY asks.id DESC")
+      .prepare(`SELECT asks.*, people.name, items.status AS itemStatus FROM asks
+        JOIN people ON people.id = asks.person LEFT JOIN items ON items.id = asks.itemId
+        WHERE (?1 IS NULL OR person = ?1) AND (?2 IS NULL OR asks.status = ?2) ORDER BY asks.id DESC`)
       .all(person, status);
     return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added, counts: !!r.counts }));
   }
-  addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt">): StoredAsk {
-    this.#db
+  addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt" | "itemStatus">): number {
+    const result = this.#db
       .prepare("INSERT INTO asks (person, kind, key, book, itemId, status, added, counts, askedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(a.person, a.kind, a.key, JSON.stringify(a.book), a.itemId, a.status, Number(a.added), Number(a.counts), Date.now());
-    return this.asks(a.person)[0]!;
+    return Number(result.lastInsertRowid);
   }
-  updateAsk(ask: StoredAsk, change: Partial<Pick<StoredAsk, "status" | "itemId" | "reason" | "added" | "counts">>): StoredAsk {
+  updateAsk(ask: StoredAsk, change: Partial<Pick<StoredAsk, "status" | "itemId" | "reason" | "added" | "counts">>): void {
     const a = { ...ask, ...change };
     this.#db.prepare("UPDATE asks SET status = ?, itemId = ?, reason = ?, added = ?, counts = ? WHERE id = ?")
       .run(a.status, a.itemId, a.reason, Number(a.added), Number(a.counts), a.id);
-    return a;
   }
   removeAsk(id: number): void {
     this.#db.prepare("DELETE FROM asks WHERE id = ?").run(id);

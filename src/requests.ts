@@ -72,7 +72,8 @@ export class Requests {
   }
 
   list(person: Person): unknown {
-    return { me: this.#me(person), requests: this.#app.store.asks(person.id).map((a) => this.#view(a)) };
+    const asks = this.#app.store.asks(person.id);
+    return { me: this.#me(person, asks), requests: asks.map((a) => this.#view(a)) };
   }
 
   ask(person: Person, bookId: unknown, kind: unknown): unknown {
@@ -82,27 +83,31 @@ export class Requests {
     const book = this.#found.get(bookId);
     if (!book) throw new Refused(404, "That search has expired. Search again");
 
-    const me = this.#me(person);
+    const asks = store.asks(person.id);
+    const me = this.#me(person, asks);
     const known = store.findItem(kind, book);
-    const before = this.#mine(store.asks(person.id), kind, book, known);
+    const before = this.#mine(asks, kind, book, known);
     if (before && (!known || this.#state(before).status !== "declined")) return { request: this.#view(before), me };
     if (!me.canAsk) throw new Refused(403, "You can't ask for books yet. Ask the server's admin");
     if (!known && me.limit?.left === 0) throw new Refused(409, "You've used all your requests for now");
 
-    let ask: StoredAsk;
-    if (before && known) // declined once, but on the list now
-      ask = store.updateAsk(before, { status: "approved", itemId: known.id, reason: null, added: false, counts: false });
-    else {
+    let id: number;
+    if (before && known) { // declined once, but on the list now
+      id = before.id;
+      store.updateAsk(before, { status: "approved", itemId: known.id, reason: null, added: false, counts: false });
+    } else {
       const waits = !known && !person.admin && store.askSettings().askFirst;
       const item = waits ? null : (known ?? this.#app.add(kind, book));
       const added = waits || (!known && item?.status === "wanted");
-      ask = store.addAsk({
+      id = store.addAsk({
         person: person.id, kind, key: bookKey(book), book, itemId: item?.id ?? null,
         status: waits ? "waiting" : "approved", added, counts: added,
       });
     }
+    const updated = store.asks(person.id);
+    const ask = updated.find((a) => a.id === id)!;
     store.log(`${person.name} asked for ${book.title} (${kind})`, ask.itemId);
-    return { request: this.#view(ask), me: this.#me(person) };
+    return { request: this.#view(ask), me: this.#me(person, updated) };
   }
 
   withdraw(person: Person, id: number): unknown {
@@ -133,7 +138,7 @@ export class Requests {
     const { store } = this.#app;
     const ask = store.asks(null, "waiting").find((a) => a.id === id);
     if (!ask) throw new Error("That request isn't waiting any more");
-    if (!yes) return void store.updateAsk(ask, { status: "declined", reason });
+    if (!yes) return store.updateAsk(ask, { status: "declined", reason });
     const item = this.#app.add(ask.kind, ask.book);
     const added = item.status === "wanted"; // or else it turned out to be in the library
     store.updateAsk(ask, { status: "approved", itemId: item.id, added, counts: added });
@@ -143,8 +148,7 @@ export class Requests {
 
   #state(ask: StoredAsk): { status: "waiting" | "declined" | (typeof PROGRESS)[Item["status"]]; reason: string | null } {
     if (ask.status !== "approved") return { status: ask.status, reason: ask.reason };
-    const item = this.#app.store.itemIfThere(ask.itemId!);
-    return item ? { status: PROGRESS[item.status], reason: null } : { status: "declined", reason: OFF_THE_LIST };
+    return ask.itemStatus ? { status: PROGRESS[ask.itemStatus], reason: null } : { status: "declined", reason: OFF_THE_LIST };
   }
 
   #view(ask: StoredAsk) {
@@ -166,11 +170,11 @@ export class Requests {
     return known && { status: PROGRESS[known.status], mine: false };
   }
 
-  #me(person: Person) {
+  #me(person: Person, asks?: StoredAsk[]) {
     if (person.admin) return { name: person.name, canAsk: true, limit: null };
     const { maxAsks, askDays } = this.#app.store.askSettings();
     const max = person.max ?? maxAsks;
-    const used = this.#app.store.asks(person.id)
+    const used = (asks ?? this.#app.store.asks(person.id))
       .filter((a) => a.counts && a.askedAt > Date.now() - askDays * DAY && this.#state(a).status !== "declined");
     const next = used[Math.min(max, used.length) - 1]; // they come newest first
     return {
