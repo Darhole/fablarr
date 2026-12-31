@@ -158,9 +158,12 @@ export class Store {
       .prepare("INSERT INTO items (id, kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, kind, bookKey(book), JSON.stringify(book), status, filePath, now);
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('lastItemId', ?)").run(String(id));
-    // Whoever is waiting for this book now follows it, for free.
-    this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?").run(id, kind, bookKey(book));
+    this.joinWaiting(kind, book, id);
     return this.item(id);
+  }
+  /** Whoever is waiting for this book now follows the one on the list, for free. */
+  joinWaiting(kind: Kind, book: { title: string; authors: string[] }, itemId: number): void {
+    this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?").run(itemId, kind, bookKey(book));
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
     const i = { ...this.item(id), ...change };
@@ -172,6 +175,7 @@ export class Store {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
     if (same) throw new Error("That book is already on the list");
     this.#db.prepare("UPDATE items SET book = ?, key = ? WHERE id = ?").run(JSON.stringify(book), bookKey(book), id);
+    this.joinWaiting(this.item(id).kind, book, id);
   }
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {

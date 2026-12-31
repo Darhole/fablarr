@@ -1,5 +1,7 @@
 // Books that people ask for through another app.
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import type { Book } from "../src/types.ts";
 import { book, harbor, serveApp, setup } from "./setup.ts";
@@ -18,7 +20,7 @@ async function asking(books: Book[] = [harbor]) {
   const url = await serveApp(s.app);
   const call = async (person: string, method: string, path: string, data?: unknown) => {
     const res = await fetch(`${url}/api/requests/v1${path}`, {
-      method, body: data && JSON.stringify(data),
+      method, body: data === undefined ? null : JSON.stringify(data),
       headers: { "content-type": "application/json", "x-api-key": KEY, "x-person-id": person, "x-person-name": "Zo%C3%AB", "x-person-admin": String(person === boss) },
     });
     return { code: res.status, ...((await res.json()) as any) };
@@ -200,4 +202,29 @@ test("the request key and the password each open only their own part", async () 
   app.cfg.requestKey = "";
   assert.equal(await status("/api/requests/v1/check", { "x-api-key": "" }), 401);
   assert.equal(await status("/api/requests/v1/check", {}), 401);
+});
+
+test("everyone waiting follows a book once its title is corrected, or it's found under another name", async () => {
+  const { app, cfg, ask, call, page } = await asking([book("Low Tide"), book("The Shining")]);
+  app.store.saveAskSettings({ newPeople: true, askFirst: true, maxAsks: 10, askDays: 7 });
+  const typo = app.add("audiobook", book("Low Tyde"));
+  for (const person of [zoe, sam]) await ask(person);
+  app.setDetails(typo.id, { title: "Low Tide", authors: ["Mira West"], series: null, seriesNo: null });
+  for (const person of [zoe, sam]) {
+    const { requests, me } = await call(person, "GET", "/requests");
+    assert.deepEqual([requests[0].status, me.limit.left], ["looking", 10]);
+    await call(person, "DELETE", `/requests/${requests[0].id}`);
+  }
+  assert.equal(app.store.item(typo.id).title, "Low Tide"); // the owner's own book stays
+
+  for (const person of [zoe, sam]) await ask(person, 1);
+  const dir = path.join(cfg.mediaDir, "Audiobooks/Mira West/Shining");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "b.m4b"), "x");
+  app.scan();
+  assert.equal(await page(`/asks/${(await call(zoe, "GET", "/requests")).requests[0].id}/approve`, {}), 200);
+  for (const person of [zoe, sam]) {
+    const { requests, me } = await call(person, "GET", "/requests");
+    assert.deepEqual([requests[0].status, me.limit.left], ["available", 10]);
+  }
 });
