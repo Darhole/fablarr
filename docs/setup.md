@@ -160,13 +160,17 @@ Keep the request key private. Anyone with it can ask for books as a Silo admin, 
 Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and any secret files separately. The database backup does not include your books.
 
 ```sh
+umask 077
 mkdir -p backups
-sqlite3 data/fablarr.db ".backup backups/fablarr.db"
+chmod 700 data backups
+backup="backups/fablarr-$(date +%Y%m%d-%H%M%S).db"
+sqlite3 data/fablarr.db ".backup $backup"
+chmod 600 "$backup"
 git pull
 docker compose up -d --build
 ```
 
-Fablarr updates its records when it starts. To go back, stop it, move the whole `data` folder aside and make a new one. Copy the backup into it as `fablarr.db`, then build the older code.
+Check older database and backup files too. Only the service account or backup owner should have access. Run the commands as the account that owns the data folder. Fablarr updates its records when it starts. To go back, stop it, move the whole `data` folder aside and make a new one. Copy the backup into it as `fablarr.db`, then build the older code.
 
 ## If something's wrong
 

@@ -97,7 +97,7 @@ export class App {
     const known = this.store.findItem(kind, book);
     if (known) return known;
     const dir = targetDir(this.cfg, { ...book, kind });
-    const have = holdsBook(dir, kind);
+    const have = !this.connections.layoutProblem && holdsBook(dir, kind);
     const same = have && this.store.items().find((i) => i.path === dir);
     if (same) {
       this.store.joinWaiting(kind, book, same.id); // the same folder under a slightly different title
@@ -111,7 +111,8 @@ export class App {
 
   /** Brings the list in line with the library folders. */
   scan(): void {
-    this.folders = folderProblem(this.cfg);
+    this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
+    if (this.connections.layoutProblem) return;
     this.store.together(() => this.#scan());
   }
 
@@ -272,6 +273,7 @@ export class App {
     if (this.cfg.locked) throw new Locked();
     const item = this.store.item(release.itemId);
     checkStillNeeded(item);
+    if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
     if (!this.store.settings().siteIds.includes(release.siteId)) throw new Error("That site is switched off in Settings");
 
     // Claimed first, so the book can't be changed while the torrent is on its way.
@@ -340,7 +342,7 @@ export class App {
   /** At most one automatic search per call, and one a day for each book. */
   async autoSearch(now = Date.now()): Promise<void> {
     const { autoSearch, siteIds } = this.store.settings();
-    if (this.cfg.locked || !autoSearch || !siteIds.length || now < this.#searchAfter) return;
+    if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || !siteIds.length || now < this.#searchAfter) return;
     const next = this.store
       .items("wanted")
       .filter((i) => (i.lastSearch ?? 0) < now - DAY)
@@ -358,12 +360,14 @@ export class App {
   // Downloads
 
   async #torrent(kind: Kind, hash: string): Promise<Torrent | undefined> {
+    if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
     return (await this.downloader.list(folders(this.cfg, kind).category)).find((t) => t.hashV1 === hash);
   }
 
   /** Reads the client, matches new torrents to wanted books and imports finished ones. */
-  checkDownloads(): Promise<void> {
-    this.folders = folderProblem(this.cfg);
+  async checkDownloads(): Promise<void> {
+    this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
+    if (this.connections.layoutProblem) return;
     return this.#oneAtATime(async () => {
       try {
         for (const kind of KINDS) {

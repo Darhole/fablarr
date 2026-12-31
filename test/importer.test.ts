@@ -18,7 +18,7 @@ function setup(names: string[], folder = "Audiobooks") {
     mkdirSync(path.dirname(f), { recursive: true });
     writeFileSync(f, n);
   }
-  return { cfg, files: names.map(file), src };
+  return { cfg, files: names.map(name => ({ ...file(name), size: Buffer.byteLength(name) })), src };
 }
 
 test("hard-links a book and leaves the download alone", () => {
@@ -49,7 +49,7 @@ test("undoes only its own links when one fails", () => {
   assert.throws(() => linkBook(item, SAVE, [...files, file("Harbor/missing.jpg")], cfg));
   assert.ok(!existsSync(targetDir(cfg, item)));
   // Same name twice makes the second link fail after the first worked.
-  assert.throws(() => linkBook(item, SAVE, [...files, file("Harbor/book.m4b")], cfg, true), /EEXIST/);
+  assert.throws(() => linkBook(item, SAVE, [...files, files[0]!], cfg, true), /EEXIST/);
   assert.ok(!existsSync(targetDir(cfg, item)));
   assert.equal(statSync(src("Harbor/book.m4b")).nlink, 1);
   assert.equal(readFileSync(src("Harbor/book.m4b"), "utf8"), "Harbor/book.m4b");
@@ -216,7 +216,7 @@ test("custom media pairs map remote paths, keep hard links and scan all naming s
     mkdirSync(library, { recursive: true });
     mkdirSync(downloads, { recursive: true });
     assert.equal(folderProblem(cfg), null);
-    writeFileSync(downloads + "/one.m4b", "fake");
+    writeFileSync(downloads + "/one.m4b", "x");
     const dir = linkBook(item, remote, [file("one.m4b")], cfg);
     assert.ok(dir.startsWith(library + "/"));
     assert.equal(statSync(downloads + "/one.m4b").ino, statSync(dir + "/one.m4b").ino);
@@ -226,4 +226,15 @@ test("custom media pairs map remote paths, keep hard links and scan all naming s
       assert.throws(() => layout(cfg, { ...data, audiobook: { ...data.audiobook, library: bad } }));
     assert.throws(() => layout(cfg, { ...data, ebook: { ...data.ebook, remote: remote + "/child" } }));
   }
+});
+
+test("old shared completion paths work, but a mismatched file stops the whole import", () => {
+  const { cfg, files, src } = setup(["book.m4b", "cover.jpg"], "Completed");
+  const save = "/host/media/Downloads/Completed";
+  const wrong = files.map(f => ({ ...f }));
+  wrong[1]!.size++;
+  assert.throws(() => linkBook(item, save, wrong, cfg), /file size/);
+  assert.equal(statSync(src("book.m4b")).nlink, 1);
+  assert.ok(!existsSync(targetDir(cfg, item)));
+  assert.ok(existsSync(linkBook(item, save, files, cfg)));
 });

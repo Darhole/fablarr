@@ -332,3 +332,14 @@ test("access revoked while a request is being sent takes effect before it change
   assert.equal(await during("/api/request-key", {}, () => app.password.save("new-password", "changed-password", false)), 401);
   assert.equal(app.store.requestKey(), null);
 });
+
+test("a stale approval cannot take ownership of an admin's book", async () => {
+  const { app, ask, call, page } = await asking();
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  const { request } = await ask(zoe);
+  const owned = app.add("audiobook", harbor);
+  assert.equal(await page(`/asks/${request.id}/approve`, {}), 400);
+  assert.equal((await call(zoe, "GET", "/requests")).me.limit.left, 10);
+  assert.equal((await call(zoe, "DELETE", "/requests/" + request.id)).code, 200);
+  assert.equal(app.store.item(owned.id).status, "wanted");
+});

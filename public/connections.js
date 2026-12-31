@@ -68,6 +68,12 @@ function connection(service, title, fields) {
   }
   return h("section", { class: "editor" }, h("h3", {}, title), controls,
     h("div", { class: "actions" }, button("Test", () => submit(true)),
+      service === "hardcover" && inputs.HARDCOVER_API_KEY && fields.HARDCOVER_API_KEY.saved && button("Remove key", async () => {
+        if (!confirm("Remove the saved Hardcover key?")) return;
+        await api("POST", "/connections", { service, remove: "yes" });
+        await refresh();
+        toast("Hardcover key removed");
+      }),
       Object.keys(inputs).length > 0 && button("Save " + title, () => submit(false), { class: "main" })), result);
 }
 

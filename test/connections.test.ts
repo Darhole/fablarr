@@ -140,3 +140,31 @@ test("the media API saves both mappings together, rejects overlaps and never cha
   assert.equal((await save({ ...layout, ebook: { ...layout.ebook, downloads: layout.audiobook.library } })).status, 400);
   assert.deepEqual(await read(), layout);
 });
+
+test("moving the media root leaves Settings available and pauses downloads until repair", async () => {
+  const { app, cfg, qbit, settings } = await setup();
+  await app.saveLayout(app.connections.media(cfg));
+  settings({ autoSearch: true });
+  const next = new App({ ...cfg, layout: undefined, mediaDir: testConfig().mediaDir });
+  next.scan();
+  assert.match(next.folders!, /paused/);
+  await next.checkDownloads();
+  assert.deepEqual(qbit.paths, []);
+  const url = await serveApp(next);
+  const fields = await (await signedIn(url + "/api/connections")).json() as any;
+  await next.saveLayout(fields.layout);
+  assert.equal(next.folders, null);
+  await next.checkDownloads();
+  assert.ok(qbit.paths.length);
+});
+
+test("Hardcover can be disconnected unless Compose controls the key", async () => {
+  const app = new App(testConfig());
+  await app.saveConnection("hardcover", { HARDCOVER_API_KEY: "dummy" });
+  await app.saveConnection("hardcover", { remove: "yes" });
+  assert.equal(app.cfg.hardcover.apiKey, "");
+  assert.doesNotMatch(JSON.stringify(app.store.connections()), /dummy/);
+  const fixed = new App(testConfig({ fixed: ["HARDCOVER_API_KEY"], hardcover: { url: "https://example.invalid", apiKey: "fixed" } }));
+  await fixed.saveConnection("hardcover", { remove: "yes" });
+  assert.equal(fixed.cfg.hardcover.apiKey, "fixed");
+});

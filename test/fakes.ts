@@ -108,7 +108,7 @@ export function finish(t: FakeTorrent, mediaDir: string, qbitMediaDir: string, n
     mkdirSync(path.dirname(path.join(dir, n)), { recursive: true });
     writeFileSync(path.join(dir, n), `made up: ${n}`, { flag: "wx" });
   }
-  t.files = names.map((name) => ({ name, size: 1, priority: 1 }));
+  t.files = names.map((name) => ({ name, size: Buffer.byteLength(`made up: ${name}`), priority: 1 }));
   t.progress = 1;
   t.state = "stalledUP";
 }

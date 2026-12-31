@@ -26,6 +26,7 @@ function address(value: string) {
 
 /** Keep credentials with the address they were supplied for, even across changes to Compose. */
 export class Connections {
+  layoutProblem: string | null = null;
   sitesVersion = randomUUID();
   #fixed: Set<string>;
   #store: Store;
@@ -59,7 +60,13 @@ export class Connections {
     store.checkProwlarr(fingerprint(values.PROWLARR_URL!));
     this.#values = values;
     this.apply(cfg);
-    if (saved.layout) cfg.layout = layout(cfg, JSON.parse(saved.layout));
+    if (saved.layout) {
+      try {
+        cfg.layout = layout(cfg, JSON.parse(saved.layout));
+      } catch {
+        this.layoutProblem = "Media paths changed. Imports and automatic searches are paused. Check Media Management and save folders";
+      }
+    }
   }
 
   apply(cfg: Config, v = this.#values) {
@@ -128,10 +135,12 @@ export class Connections {
     const next = layout(cfg, data);
     this.#store.saveConnections({ ...this.#store.connections(), layout: JSON.stringify(next) }, fingerprint(cfg.prowlarr.url));
     cfg.layout = next;
+    this.layoutProblem = null;
   }
 
   save(cfg: Config, service: Service, data: Values) {
-    const v = this.#candidate(service, data);
+    const v = service === "hardcover" && data.remove === "yes" && !this.#fixed.has("HARDCOVER_API_KEY")
+      ? { ...this.#values, HARDCOVER_API_KEY: "" } : this.#candidate(service, data);
     if (cfg.layout) layout({ ...cfg, qbitMediaDir: v.QBIT_MEDIA_DIR! }, cfg.layout);
     const saved = this.#store.connections();
     for (const name of fields[service]) {

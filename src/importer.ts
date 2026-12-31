@@ -220,8 +220,11 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
 }
 
 /** Finds a download's file on this app's side, from the path the client gives. */
-function source(kind: Kind, savePath: string, name: string, cfg: Folders): string {
-  const { downloads: root, remote } = folders(cfg, kind);
+function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number): string {
+  // Older qBittorrent setups allowed a shared completion folder under Downloads.
+  const { downloads: root, remote } = !cfg.layout && (!cfg.client || cfg.client === "qBittorrent")
+    ? { downloads: path.join(cfg.mediaDir, "Downloads"), remote: path.join(cfg.qbitMediaDir, "Downloads") }
+    : folders(cfg, kind);
   const rel = path.relative(remote, path.join(savePath, name));
   if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
     throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
@@ -230,6 +233,8 @@ function source(kind: Kind, savePath: string, name: string, cfg: Folders): strin
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention("A file isn't a normal file inside Downloads");
+  if (!Number.isSafeInteger(size) || size < 0 || statSync(file).size !== size)
+    throw new NeedsAttention("The file size differs from the download client. Check Remote Path Mappings");
   return file;
 }
 
@@ -237,7 +242,7 @@ function source(kind: Kind, savePath: string, name: string, cfg: Folders): strin
 export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[], cfg: Folders): boolean {
   const main = files.filter((f) => f.wanted && isBook(kind, f.name));
   try {
-    return main.length > 0 && main.every((f) => statSync(source(kind, savePath, f.name, cfg)).nlink > 1);
+    return main.length > 0 && main.every((f) => statSync(source(kind, savePath, f.name, cfg, f.size)).nlink > 1);
   } catch {
     return false;
   }
@@ -245,7 +250,8 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Links the files into a new folder. Undoes only its own links if anything fails. */
 export function linkBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false): string {
-  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(item.kind, savePath, l.from, cfg), to: l.to }));
+  const sizes = new Map(files.map(f => [f.name, f.size]));
+  const sources = planFiles(item.kind, files, confirmed).map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!), to: l.to }));
   const { library } = folders(cfg, item.kind);
   const targetStat = realFolder(cfg.mediaDir, library);
   for (const kind of ["audiobook", "ebook"] as const) {
