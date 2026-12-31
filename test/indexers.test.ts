@@ -6,7 +6,7 @@ import { fakeIndexer } from "./fakes.ts";
 import { book, serve, serveApp, setup, signedIn } from "./setup.ts";
 
 const draft = (url: string) => indexer({ url, key: "private-key", name: "Example", protocol: "torrent" } as Direct);
-export function enable(app: App, url: string, options: Partial<Direct> = {}) {
+function enable(app: App, url: string, options: Partial<Direct> = {}) {
   app.store.saveDirect({ ...draft(url), ...options, enabled: true });
   return app.store.direct().at(-1)!;
 }
@@ -105,7 +105,7 @@ test("switching off during the rate limit stops the next request", async () => {
   assert.equal(fake.calls.length, 1);
 });
 
-test("search starts both indexers before either has answered", async () => {
+test("search starts both indexers before either has answered", { timeout: 5000 }, async () => {
   const { app, settings } = await setup();
   settings({ siteIds: [] });
   const seen: string[] = [];

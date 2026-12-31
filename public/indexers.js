@@ -45,8 +45,8 @@ export function directIndexers() {
         state.indexerProblems[d.id] && notice(state.indexerProblems[d.id], "warn"),
         h("div", { class: "actions" }, button("Edit", () => edit(d)),
           button("Test", async () => {
-            await api("POST", "/indexers/test", id);
-            await refresh();
+            try { await api("POST", "/indexers/test", id); }
+            finally { await refresh(); }
             toast("Received capabilities from " + d.name);
           }, { disabled: !d.enabled || state.locked }),
           button("Remove", async () => {

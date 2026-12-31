@@ -15,6 +15,7 @@ export interface Site {
   identity: string;
   protocol?: Release["protocol"];
   priority?: number;
+  minimum?: number;
 }
 
 /** A number can be reused after an indexer is replaced, but not the time it was added. Never expose its connection fields. */
@@ -61,7 +62,11 @@ export class Prowlarr {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
     return list
       .filter((i) => i.protocol === "torrent" || i.protocol === "usenet")
-      .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable), identity: siteIdentity(i), protocol: i.protocol, priority: Number(i.priority) || 25 }));
+      .map((i) => {
+        const minimum = i.fields?.find((f: any) => f.name === "minimumSeeders")?.value;
+        return { id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable), identity: siteIdentity(i),
+          protocol: i.protocol, priority: Number(i.priority) || 25, minimum: Number.isInteger(minimum) && minimum >= 0 ? minimum : 1 };
+      });
   }
 
   /**
@@ -105,21 +110,27 @@ export class Prowlarr {
   }
 
   /** Gets a torrent or NZB through Prowlarr. */
-  async fetchTorrent(url: string): Promise<{ file: Buffer } | { magnet: string }> {
+  async fetchTorrent(url: string, check?: () => void, redirects = 0): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
     if (url.startsWith("magnet:")) return { magnet: url };
+    check?.();
     let res: Response;
     try {
       res = await fetch(url, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
     } catch {
-      throw new Error("Couldn't get the torrent from Prowlarr");
+      throw new Error("Couldn't get the file from Prowlarr");
     }
     if (!res.ok && (res.status === 429 || res.headers.has("retry-after"))) throw new RateLimit(res);
     const to = res.headers.get("location");
-    if (to?.startsWith("magnet:") && this.#throughProwlarr(to)) return { magnet: to };
-    if (to) throw new Error("Prowlarr is set to redirect for this indexer. Turn off Redirect for it in Prowlarr");
-    if (!res.ok) throw new Error(`Prowlarr couldn't get the torrent (error ${res.status})`);
+    if (to && res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      const next = new URL(to, url).href;
+      if (redirects >= 4 || !this.#throughProwlarr(next))
+        throw new Error("Prowlarr is set to redirect for this indexer. Turn off Redirect for it in Prowlarr");
+      return this.fetchTorrent(next, check, redirects + 1);
+    }
+    if (!res.ok) throw new Error(`Prowlarr couldn't get the file (error ${res.status})`);
     return { file: await readBody(res) };
   }
 }

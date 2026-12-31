@@ -341,3 +341,18 @@ test("an edition isn't searched for by name, and both names of a book are", asyn
   assert.deepEqual(asked, ["Harry Potter and the Sorcerer's Stone J K Rowling", "Harry Potter and the Philosopher's Stone J K Rowling"]);
   assert.deepEqual([found!.verdict, found!.reasons], ["unsure", ["Doesn't say it's the Full-Cast Edition"]]);
 });
+
+test("a Prowlarr redirect within its own address checks permission again", async () => {
+  const calls: string[] = [];
+  const url = await serve((req, res) => {
+    calls.push(req.url!);
+    if (req.url === "/first") res.writeHead(302, { location: "/second" }).end();
+    else res.end("file");
+  });
+  const p = new Prowlarr({ url, apiKey: "test-key" }, false);
+  await assert.rejects(p.fetchTorrent(url + "/first", () => {
+    if (calls.length) throw new Error("Permission changed");
+  }), /Permission changed/);
+  assert.deepEqual(calls, ["/first"]);
+  assert.deepEqual(await p.fetchTorrent(url + "/first"), { file: Buffer.from("file") });
+});

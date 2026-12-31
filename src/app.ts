@@ -9,7 +9,7 @@ import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, linkBook, Need
 import { bookKey, Lookup } from "./lookup.ts";
 import { BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
-import { Prowlarr, searchTerms } from "./prowlarr.ts";
+import { Prowlarr, searchTerms, type Site } from "./prowlarr.ts";
 import { finishedFiles, usenet } from "./usenet.ts";
 import { client, type Client } from "./clients.ts";
 import type { Torrent } from "./download.ts";
@@ -240,19 +240,17 @@ export class App {
       return results;
     }));
     for (const id of siteIds) jobs.push(this.indexers.run(id, async () => {
-      let priority = 25;
-      let protocol: Release["protocol"];
+      let source: Site | undefined;
       const results = await this.prowlarr.search(item, async () => {
         check();
         const sites = await this.#approvedSites();
         check();
-        const site = sites.find(x => x.id === id && x.identity === identities?.[id]);
-        if (!site) throw new Error("No indexers are switched on in Settings");
-        protocol = site.protocol;
-        priority = site.priority ?? 25;
+        source = sites.find(x => x.id === id && x.identity === identities?.[id]);
+        if (!source) throw new Error("No indexers are switched on in Settings");
         return [id];
       }, allowed);
-      return results.filter(r => r.protocol === protocol).map(r => ({ ...r, priority }));
+      return results.filter(r => r.protocol === source?.protocol)
+        .map(r => ({ ...r, priority: source?.priority, minimum: source?.minimum }));
     }));
     if (!jobs.length) throw new Error("No indexers are switched on in Settings");
     const answers = await Promise.allSettled(jobs);
@@ -381,7 +379,7 @@ export class App {
       };
       const data = await this.indexers.run(release.siteId, () => {
         check();
-        return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url);
+        return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, check);
       });
       const { category, remote } = folders(this.cfg, item.kind);
       if (release.protocol === "usenet") {

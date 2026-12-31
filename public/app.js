@@ -167,7 +167,10 @@ function settings() {
   let boxes;
   api("GET", "/sites").then(list => {
     boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.enabled && s.siteIds.includes(x.id) && s.identities?.[x.id] === x.identity }) }));
-    sites.replaceChildren(...boxes.map(x => h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent", x.enabled ? "" : " (off in Prowlarr)", state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
+    sites.replaceChildren(...boxes.map(x => h("div", {},
+      h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent",
+        " · Priority " + x.priority, x.enabled ? "" : " (off in Prowlarr)"),
+      state.indexerProblems[x.id] && notice(state.indexerProblems[x.id], "warn"))));
     if (!boxes.length) sites.append(line("No indexers in Prowlarr yet"));
   }).catch(e => sites.replaceChildren(h("p", { class: "warn" }, e.message)));
   const requests = h("div", {}, line("Loading…"));
