@@ -126,14 +126,25 @@ export async function loadInto(content, waiting, get, show, retry) {
   }
 }
 
-export function cover(b) {
+/** "1 of 7", or "#2.5" for a book between the numbers or a series that isn't counted yet. */
+export const place = (b) => !b.series || !b.seriesNo ? null
+  : b.seriesTotal > 1 && Number.isInteger(Number(b.seriesNo)) && Number(b.seriesNo) <= b.seriesTotal ? `${b.seriesNo} of ${b.seriesTotal}` : `#${b.seriesNo}`;
+
+/** `label` is shown in a pill on the cover's top right corner. */
+export function cover(b, label) {
   const wrap = h("span", { class: "cover", "aria-hidden": "true" });
   function jacket() {
     const seed = [...b.title].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 0);
-    wrap.replaceChildren(h("span", { class: `jacket color-${seed % 9} art-${(seed >> 8) % 4}` },
+    wrap.firstChild?.remove();
+    wrap.prepend(h("span", { class: `jacket color-${seed % 9} art-${(seed >> 8) % 4}` },
       h("span", {}, b.title), h("small", {}, b.authors[0])));
   }
-  if (b.cover) wrap.append(h("img", { alt: "", loading: "lazy", onerror: jacket, src: b.cover }));
+  // Tells the pill how much of the square the picture fills, so it sits on the picture's own corner.
+  function shape({ target }) {
+    wrap.style.setProperty("--shape", target.naturalWidth / target.naturalHeight || 1);
+  }
+  if (b.cover) wrap.append(h("img", { alt: "", loading: "lazy", onerror: jacket, onload: shape, src: b.cover }));
   else jacket();
+  if (label) wrap.append(h("span", { class: "pill" }, label));
   return wrap;
 }

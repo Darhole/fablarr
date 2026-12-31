@@ -259,3 +259,11 @@ test("a magnet link can't carry a second address", async () => {
   assert.equal(qbit.torrents.length, 0);
   assert.deepEqual(await app.prowlarr.fetchTorrent(`${magnet}&dn=Low Tide`), { magnet: `${magnet}&dn=Low Tide` });
 });
+
+test("a missing seeder count is unknown, not zero, and waits for a person", async () => {
+  const { app, qbit } = await setup((q) => [{ title: `${q} (Unabridged) M4B`, seeders: 0, file: "a" }, { title: `${q} M4B`, seeders: undefined as any, file: "b" }]);
+  const item = app.add("audiobook", book("Low Tide"));
+  assert.equal(await app.searchAndGrab(item.id), false);
+  assert.deepEqual([app.store.releases(item.id).map((r) => r.seeders), qbit.torrents.length], [[null, 0], 0]);
+  assert.match(app.store.item(item.id).note!, /your choice/);
+});

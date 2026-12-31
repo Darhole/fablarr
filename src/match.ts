@@ -188,10 +188,11 @@ export function judge(
 const ORDER = { match: 0, unsure: 1, no: 2 };
 
 export function rank<T extends Release & Judgement>(releases: T[]): T[] {
-  return [...releases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || b.seeders - a.seeders);
+  const seeders = (r: T) => r.seeders ?? 0.5; // unknown is better than none
+  return [...releases].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || seeders(b) - seeders(a));
 }
 
 /** The releases that can be downloaded without asking, best first. */
 export function clearMatches<T extends Release & Judgement>(releases: T[]): T[] {
-  return rank(releases).filter((r) => r.verdict === "match" && r.seeders > 0);
+  return rank(releases).filter((r) => r.verdict === "match" && (r.seeders ?? 0) > 0);
 }

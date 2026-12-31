@@ -54,7 +54,8 @@ export interface Release {
   site: string;
   siteId: number;
   size: number;
-  seeders: number;
+  /** Null when the site doesn't say. */
+  seeders: number | null;
   url: string;
 }
 

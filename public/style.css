@@ -82,6 +82,14 @@ progress { width: 100%; accent-color: var(--accent); height: 8px; }
 .cover { width: 100%; aspect-ratio: 1; display: grid; place-items: center; container-type: inline-size; }
 .cover img, .jacket { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; border-radius: 4px 7px 7px 4px; box-shadow: 0 2px 4px #241e151c, 0 8px 16px -6px #241e1538; }
 .cover img { max-height: 100cqw; }
+.cover:has(.pill) { position: relative; }
+.pill {
+  position: absolute; padding: 3px 8px; border-radius: 20px; color: #fff; background: #000000b8; backdrop-filter: blur(6px);
+  font: 600 11px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap;
+  /* In the library, covers sit at the bottom left of their square. */
+  top: calc(100% * (1 - min(1, 1 / var(--shape, 1))) + 7px);
+  right: calc(100% * (1 - min(1, var(--shape, 1))) + 7px);
+}
 .jacket {
   --foil: #f9dcab;
   color: #fff6de; width: 100%; overflow: hidden; position: relative; text-align: center;

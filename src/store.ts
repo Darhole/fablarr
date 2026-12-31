@@ -76,6 +76,7 @@ export class Store {
         hash TEXT PRIMARY KEY, kind TEXT NOT NULL, itemId INTEGER, name TEXT NOT NULL,
         status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, note TEXT);
       CREATE TABLE IF NOT EXISTS releases (id INTEGER PRIMARY KEY AUTOINCREMENT, itemId INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, total INTEGER NOT NULL, checkedAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, itemId INTEGER);
       CREATE TABLE IF NOT EXISTS people (
@@ -255,6 +256,15 @@ export class Store {
   }
   removeAsk(id: number): void {
     this.#db.prepare("DELETE FROM asks WHERE id = ?").run(id);
+  }
+
+  /** How many books each series has, and when that was looked up. */
+  series(): Map<string, { total: number; checkedAt: number }> {
+    const rows: any[] = this.#db.prepare("SELECT * FROM series").all();
+    return new Map(rows.map((r) => [r.id, r]));
+  }
+  saveSeries(id: string, total: number, now = Date.now()): void {
+    this.#db.prepare("INSERT OR REPLACE INTO series VALUES (?, ?, ?)").run(id, total, now);
   }
 
   settings(): Settings {

@@ -137,7 +137,8 @@ export function createWebServer(app: App): Server {
   /** Every book, without the long descriptions, as the page asks for this every few seconds. */
   function items() {
     const choices = store.choices();
-    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
+    const series = store.series();
+    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), seriesTotal: series.get(i.seriesId ?? "")?.total ?? null, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
   }
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = (books: Book[]) => books.map((b) => ({ ...b, key: bookKey(b) }));

@@ -16,7 +16,7 @@
 - **Unsure:** words left over, a box set, part of a book, no author or format named, a format other than M4B or EPUB, or your chosen narrator isn't named.
 - **Match:** nothing left to question.
 
-Among matches, the most seeders wins. A release with no seeders is never chosen automatically.
+Among matches, the most seeders wins. A release with no seeders, or whose site doesn't say how many it has, is never chosen automatically.
 
 ## Where books go
 

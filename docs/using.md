@@ -2,7 +2,7 @@
 
 ## Library
 
-Everything you own. Browse all books, or by author, series, narrator or genre. Filters and searches are kept in the page address, so Back and bookmarks work.
+Everything you own. A pill on the cover shows a book's place in its series, such as "1 of 7". Browse all books, or by author, series, narrator or genre. Filters and searches are kept in the page address, so Back and bookmarks work.
 
 Open a series and choose **Show missing books** to see which audiobooks or ebooks you don't have, and add them.
 

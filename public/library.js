@@ -1,4 +1,4 @@
-import { h, button, api, toast, refresh, state, cover, seriesText, numberedTitle, joined, count, kindName, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
+import { h, button, api, toast, refresh, state, cover, place, seriesText, numberedTitle, joined, count, kindName, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
 import { bookDetails, wholeSeries, addButton, owned } from "./books.js";
 
 const tabs = { books: "All books", author: "Authors", series: "Series", narrator: "Narrators", genre: "Genres" };
@@ -102,7 +102,7 @@ function bookTile(book, list, series) {
   const format = book.format?.toUpperCase();
   return h("button", { type: "button", class: "lib-tile", onclick: () => bookDetails(book),
     title: joined(book.title, author, seriesText(book), label, format) },
-    cover(book),
+    cover(book, !list && place(book)),
     h("span", { class: "lib-copy" },
       h("span", { class: "lib-title" }, series ? numberedTitle(book) : book.title),
       h("span", { class: "lib-author" }, author)),
