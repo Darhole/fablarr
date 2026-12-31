@@ -5,8 +5,8 @@
 1. A book goes on the wanted list.
 2. Fablarr asks Prowlarr to search the ticked sites, first for title and author, then for the title alone if nothing came back.
 3. Each result is judged as a match, unsure or no.
-4. The best match goes to qBittorrent, through Prowlarr, and is set to seed without limit.
-5. Every 20 seconds Fablarr reads qBittorrent's list. When a download finishes, its files are hard-linked into the library.
+4. The best match goes through Prowlarr to the chosen client. Fablarr requests unlimited seeding in qBittorrent. Check the seeding rules in other clients.
+5. Every 20 seconds Fablarr reads the client's list. When a download finishes, its files are hard-linked into the library.
 
 ## How a release is judged
 
@@ -20,6 +20,8 @@ Among matches, the most seeders wins. A release with no seeders, or whose site d
 
 ## Where books go
 
+The [defaults](setup.md#media-management) can be changed independently for audiobooks and ebooks.
+
 ```
 Audiobooks/Author/Series/02 - Title/
 Audiobooks/Author/Title/              (no series)
@@ -31,13 +33,13 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 ## Safety limits
 
-**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't search torrent sites, fetch a torrent or add one to qBittorrent. This is checked separately in the app, in the Prowlarr code and in the qBittorrent code, and the page can't change it. While locked it still reads qBittorrent's list and imports finished books.
+**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't search torrent sites, fetch a torrent or add one to a client. This is checked separately in the app, in the Prowlarr code and in each client adapter, and the page can't change it. While locked it still reads the client's list and imports finished books.
 
 **Downloads.** It can only list and add torrents. There is no code to pause, move, rename or delete one. A hard link is the same file under a second name, so if you edit a book in the library yourself, the download changes too.
 
 **The library.** It never overwrites a book. If the folder exists, it stops and tells you. If an import fails, it removes only the links it just made.
 
-**Sites.** It never contacts one directly. Searches and torrent files go through Prowlarr, and links or redirects to other websites are refused. If a site gives a magnet link, qBittorrent gets that.
+**Sites.** It never contacts one directly. Searches and torrent files go through Prowlarr, and links or redirects to other websites are refused. If a site gives a magnet link, the client gets that.
 
 **What it keeps.** Covers aren't stored; your browser loads them from the book sites. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Search results, lists and torrent files are refused past 20 MB, and Node, which runs it, may keep 512 MB in its main memory area. In all it can use somewhat more.
 
@@ -52,7 +54,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 | Service | For | What it's sent |
 |---|---|---|
 | Prowlarr | Searching and fetching torrents | Title and author |
-| qBittorrent | Adding and following downloads | The torrent |
+| Selected download client | Adding and following downloads | The torrent |
 | Audible | Book details, series and recordings | Your search, a title and author, or a book or series ID |
 | Hardcover | Missing series and more books, if you gave it a key | Your search or a series ID |
 | Open Library | More books | Your search |
@@ -70,7 +72,9 @@ Covers load in your browser straight from the last four.
 | `src/match.ts` | Judges releases and puts them in order |
 | `src/importer.ts` | Works out which files are the book, and links them |
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |
-| `src/prowlarr.ts`, `src/qbit.ts`, `src/torrent.ts` | Prowlarr, qBittorrent and torrent files |
+| `src/prowlarr.ts`, `src/torrent.ts` | Prowlarr and torrent files |
+| `src/clients.ts`, `src/download.ts`, `src/qbit.ts`, `src/rtorrent.ts` | Client selection, download details and client calls |
+| `src/media.ts` | Paths, categories and folder checks |
 | `src/store.ts` | Its records, in one SQLite file |
 | `src/requests.ts` | What other people ask for, and their limits |
 | `src/server.ts` | The page's API, the request API, the password, and checks on what comes in |

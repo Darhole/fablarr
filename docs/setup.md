@@ -3,8 +3,8 @@
 ## What you need
 
 - **Prowlarr** and its API key (Prowlarr > Settings > General).
-- **qBittorrent** with its web interface turned on. Version 5.2 or newer can use an API key. Otherwise use its username and password.
-- **One media folder** that holds these folders, all on the same disk. Hard links can't cross disks.
+- **One download client** with its web interface or RPC endpoint enabled. [Choose your client](#download-client).
+- **A library and a download folder for each book type**. Create them first. These are the defaults. [Other layouts](#media-management) work too.
 
   ```
   media/
@@ -14,7 +14,7 @@
     Ebooks/
   ```
 
-- **Two qBittorrent categories**, `Audiobooks` and `Ebooks`, saving to the two `Downloads` folders above.
+- For qBittorrent, create two categories, `Audiobooks` and `Ebooks`, saving to the two `Downloads` folders above.
 - Optional: a free [Hardcover API key](https://hardcover.app/account/api/keys/new?scope=read:catalog). It fills in series, mostly for ebooks. It only needs the `read:catalog` permission.
 
 ## Install
@@ -39,12 +39,53 @@ Use a trusted home network. The connection uses plain HTTP. Keep the port off th
 4. Open `http://<server address>:8787`. Paste the code and choose a unique password of at least 12 characters. Sign in with any username and that password. Each restart replaces an unused code.
 5. In **Settings > Connections**, enter each service’s address as seen from Docker. Use **Test**, then the service’s **Save** button before moving on.
    - **Prowlarr** usually uses `http://prowlarr:9696` on the same Docker network. Paste its API key.
-   - **qBittorrent** on a Mac running Docker Desktop usually uses `http://host.docker.internal:8080`. Enter a key or its username and password. Enter the full media path **as qBittorrent sees it**, without `Downloads` at the end.
+   - **Download client** lets you [choose the client](#download-client). If your folders differ from the defaults, save [Media Management](#media-management) first. The client can start importing as soon as you save its login.
    - **Hardcover** is optional. Paste its catalogue key if you have one.
 
-Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, site selections and automatic search. Check any folder or category warnings. Fablarr checks qBittorrent every 20 seconds. Only qBittorrent itself can confirm it has permission to write downloads.
+Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, site selections and automatic search. Check any folder or category warnings. Fablarr checks the client every 20 seconds. Only the client can confirm it has permission to write downloads.
 
 Existing books in `Author/Title/` or `Author/Series/02 - Title/` appear after the library scan. Covers and details fill in gradually.
+
+## Download client
+
+Choose one in **Settings > Connections > Download client**. Use the address reachable from the container. The examples use Docker service names. For a client on the Mac running Docker Desktop, replace the service name with `host.docker.internal`.
+
+| Client | Example address | Login and matching |
+|---|---|---|
+| qBittorrent | `http://qbittorrent:8080` | Username and password or a 5.2+ API key. Create both categories first. |
+| Transmission 4 | `http://transmission:9091/transmission/rpc` | RPC username and password. Category names become labels. Use a version with the Transmission 4 legacy RPC interface. |
+| Deluge 2 | `http://deluge:8112/json` | Web UI password. Connect the Web UI to its daemon first. Fablarr follows everything saved directly in each dedicated download folder. Labels are ignored. |
+| rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. For downloads use only letters A–Z, digits, dots, underscores and hyphens in labels and path components. |
+
+Enter the media folder as the client sees it, for example `/data` if the client uses `/data/Downloads/Audiobooks`. Use **Test**, then **Save Download client**. Test checks the connection without adding anything. Confirm the client's seeding and completed-folder rules separately. Disable automatic moves for these folders.
+
+Finish active downloads before switching clients. Changing the client or address requires re-entering the login. Switching leaves existing jobs in the old client. If Compose supplies a qBittorrent address or login, remove those settings and recreate the container before switching.
+
+## Media Management
+
+In **Settings > Media Management**, set each library and download folder as Fablarr sees it. Use absolute paths under `/mnt/media` (or `MEDIA_DIR`). Keep all four folders separate. Use real directories without symbolic links. Give Fablarr read access to downloads and write access to libraries. Set separate categories or labels for the two book types.
+
+Choose how to name **new book folders** for each type. The default uses `Author/Series/02 - Title` for numbered series and `Author/Title` for standalone books. The other choices always use `Author/Title` or `Author/Author - Title`. Original filenames stay intact. Saving scans the libraries without reorganizing existing files.
+
+Each library and its downloads need to be on the same filesystem **and mounted together** for hard links. Audiobooks and ebooks can live on different disks. For example, replace the media volume in Compose with these two lines, keeping the data volume.
+
+```yaml
+      - /srv/audio:/mnt/media/audio
+      - /srv/books:/mnt/media/books
+```
+
+If you changed the mounts, run `docker compose up -d`. Here is one way to fill in Settings for those mounts.
+
+| Type | Library | Downloads | Remote download folder |
+|---|---|---|---|
+| Audiobooks | `/mnt/media/audio/Library` | `/mnt/media/audio/Incoming` | `/srv/audio/Incoming` |
+| Ebooks | `/mnt/media/books/Library` | `/mnt/media/books/Ready` | `/srv/books/Ready` |
+
+## Remote Path Mappings
+
+Leave each field empty when replacing the media root with the client's media root gives the correct path. Otherwise enter the **full download folder as the client sees it**, as in the last column above. Use absolute Unix paths. Both sides must see the same files. Mapping a name does not transfer files or mount a remote disk.
+
+Press **Save folders** for both sections. Check warnings before unlocking. A different filesystem or a mount that blocks hard links will stop imports. Fablarr never falls back to copying or moving files.
 
 ## Change or reset the password
 
@@ -134,6 +175,6 @@ Fablarr updates its records when it starts. To go back, stop it, move the whole 
 | "This address isn't allowed" | You opened it by a name it doesn't know. Add the name to `ALLOWED_HOSTS` |
 | It stops as soon as it starts | Its log says why. Check the data folder permissions and any secret file paths |
 | "Couldn't reach Prowlarr" or "qBittorrent" | The address, and that the container is on the same network as Prowlarr |
-| "The download isn't in the media folder" | `QBIT_MEDIA_DIR` doesn't match the path qBittorrent uses |
+| "The download isn't in the media folder" | Check the client media root and Remote Path Mappings |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
 | "Prowlarr is set to redirect for this site" | Turn off Redirect for that site in Prowlarr |

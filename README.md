@@ -1,6 +1,6 @@
 # Fablarr
 
-Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr, downloads them with qBittorrent and puts them in your library, while the downloads keep seeding.
+Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr, sends them to your download client and hard-links finished books into your library.
 
 ![The library](docs/images/library.png)
 
@@ -11,13 +11,15 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 - **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person.
-- **By hand too:** torrents you add to qBittorrent yourself are matched to your list.
+- **By hand too:** torrents you add to the client yourself are matched to your list.
 
 It works on phones and computers, in light and dark. It has no packages to install and no build step: only Node 24 or newer, or Docker.
 
 ## Install with Docker
 
 Copy the example Compose file, set your account, folders and network, then start the container. Use the code in its log to set a password and connect your services in Settings. The [setup guide](docs/setup.md) walks through each step.
+
+Choose qBittorrent, Transmission 4, Deluge 2 or rTorrent. [Configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks, even on different disks. Each library and its downloads must share a filesystem. The three newer client integrations have been tested with simulated responses only.
 
 ## Guides
 

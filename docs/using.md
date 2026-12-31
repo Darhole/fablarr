@@ -32,7 +32,7 @@ Added books go on the wanted list. If automatic search is on, Fablarr can downlo
 - **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. For the other books in a box set, use **Import another book** under Imported downloads in Activity.
 - **Check books:** something else needs a look, such as a library folder that's gone.
 
-**Ignore** stops Fablarr following a download. It stays in qBittorrent and keeps seeding, and Fablarr won't pick it by itself again. Ignored downloads are listed in Activity if you change your mind.
+**Ignore** stops Fablarr following a download. It stays in the client with its seeding rules, and Fablarr won't pick it by itself again. Ignored downloads are listed in Activity if you change your mind.
 
 ## Activity
 
@@ -40,7 +40,8 @@ What's downloading, what's been imported or ignored, and a history.
 
 ## Settings
 
-- **Connections** lets you test and save Prowlarr, qBittorrent and Hardcover separately. Save one before editing the next. Leave a saved secret blank to keep it. For a different address, enter the login again.
+- **Connections** lets you test and save Prowlarr, your download client and Hardcover separately. Save one before editing the next. Leave a saved secret blank to keep it. For a different address, enter the login again.
+- **[Media Management and Remote Path Mappings](setup.md#media-management)** control each library, download folder, category, naming style and client path. Press **Save folders** for both sections.
 - **Fablarr password** lets you change it with the current one. [Forgot it?](setup.md#change-or-reset-the-password)
 
 - **Sites to search:** only the ones you tick are ever searched.
@@ -61,4 +62,4 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 
 ## Torrents you add yourself
 
-Put them in qBittorrent's `Audiobooks` or `Ebooks` category. If the name clearly matches a wanted book, Fablarr imports it when it finishes. Otherwise it appears in Review.
+Use the [configured category or label](setup.md#download-client) and matching download folder. In Deluge only the folder matters. If the name clearly matches a wanted book, Fablarr imports it when it finishes. Otherwise it appears in Review.
