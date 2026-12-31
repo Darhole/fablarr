@@ -181,3 +181,19 @@ test("each tab of Settings saves only its own part, and works while Prowlarr is 
   assert.equal(await save({ siteIds: [], sitesVersion: app.connections.sitesVersion }), 200);
   assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[], ["new"]]);
 });
+
+test("ping answers without a password, even before setup, and gives nothing else away", async () => {
+  const { app } = await setup();
+  for (const a of [app, new App({ ...testConfig(), password: "" })]) {
+    const url = await serveApp(a);
+    const res = await fetch(url + "/ping");
+    assert.deepEqual([res.status, await res.json()], [200, { status: "OK" }]);
+    assert.equal((await fetch(url + "/ping", { method: "HEAD" })).status, 200);
+    assert.notEqual((await fetch(url + "/ping", { method: "POST" })).status, 200);
+    assert.notEqual((await fetch(url + "/api/state", { method: "HEAD" })).status, 200);
+    for (const p of ["/ping/", "/api/ping", "/api/state"]) assert.ok((await fetch(url + p)).status >= 400, p);
+  }
+  const url = await serveApp(app);
+  const status = await new Promise((r) => get(url + "/ping", { headers: { host: "evil.example" } }, (res) => r(res.resume().statusCode)));
+  assert.equal(status, 403);
+});

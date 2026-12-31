@@ -119,9 +119,13 @@ export function createWebServer(app: App): Server {
     return keyGuard(req.headers["x-api-key"]?.toString(), async value => timingSafeEqual(digest(value), digest(key)));
   }
 
+  /** Says only that Fablarr is running, without a password, for tools that watch or update it. Sonarr and Radarr have the same. */
+  const isPing = (req: IncomingMessage, url: URL) => /^(GET|HEAD)$/.test(req.method ?? "") && url.pathname === "/ping";
+
   async function refuse(req: IncomingMessage, url: URL): Promise<[number, string] | null> {
     const host = (req.headers.host ?? "").toLowerCase();
     if (!knownHost(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
+    if (isPing(req, url)) return null;
     if (!app.password.code && url.pathname.startsWith(REQUEST_API)) return keyProblem(req);
     if (req.headers.origin && new URL(req.headers.origin).host !== host) return [403, "Request from another site"];
     if (req.method !== "GET" && !req.headers["content-type"]?.startsWith("application/json")) return [415, "Expected JSON"];
@@ -332,6 +336,7 @@ export function createWebServer(app: App): Server {
       const url = new URL(req.url ?? "/", "http://app");
       const refused = await refuse(req, url);
       if (refused) return json(refused[0], { error: refused[1] });
+      if (isPing(req, url)) return json(200, { status: "OK" });
       if (req.method === "POST" && url.pathname === "/api/setup") {
         const data = await body(req);
         await app.password.save(data.code, data.password, true);
