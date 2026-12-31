@@ -70,7 +70,9 @@ export function choose(item) {
     const seeded = sorted.filter((release) => release.seeders !== 0);
     // A release in another format is only recommended if none that might be right has the preferred one.
     const preferred = seeded.some((release) => release.verdict === "unsure" && !other(release));
+    // Most releases leave the edition out, so that alone doesn't count against one.
     const recommended = seeded.find((release) => release.verdict === "match") ??
+      seeded.find((release) => !other(release) && release.reasons.length === 1 && release.reasons[0].startsWith("Doesn't say it's the ")) ??
       (preferred ? null : seeded.find((release) => release.reasons.join() === `Only ${release.format?.toUpperCase()}`));
     const row = (release) => h("li", { class: "choice-row" },
       h("div", { class: "grow" },
@@ -78,7 +80,8 @@ export function choose(item) {
           release === recommended && h("span", { class: "choice-recommended" }, "Recommended")),
         h("strong", {}, release.title),
         line(release.format?.toUpperCase() || "Unknown format", release.site,
-          release.size > 0 && size(release.size), release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder")),
+          release.size > 0 && size(release.size), release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder"),
+          release.published && "Uploaded " + new Date(release.published).toLocaleDateString([], { month: "short", year: "numeric" })),
         h("p", { class: release.verdict === "match" ? "soft" : "warn" },
           release.reasons.length ? release.reasons.join(" · ") : "The title and author match this book.")),
       button("Download", () => grab(release), {

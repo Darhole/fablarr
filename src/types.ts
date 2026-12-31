@@ -58,6 +58,8 @@ export interface Release {
   size: number;
   /** Null when the site doesn't say. */
   seeders: number | null;
+  /** When it was uploaded, if the site says. */
+  published?: number | null;
   url: string;
 }
 

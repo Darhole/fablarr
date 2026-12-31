@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { Locked, type Config } from "./config.ts";
 import { readBody, readJson } from "./http.ts";
+import { namesOf, splitEdition } from "./match.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
 const CATEGORY_ID: Record<Kind, number> = { audiobook: 3030, ebook: 7020 };
@@ -66,10 +67,16 @@ export class Prowlarr {
   async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[] | Promise<number[]>, allowed = () => true): Promise<Release[]> {
     if (this.#locked) throw new Locked();
     const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
-    const title = plain(item.title.split(":")[0]!);
-    let found = await this.#query(`${title} ${plain(item.authors[0] ?? "")}`.trim(), item.kind, sites);
-    if (!found.length && allowed()) found = await this.#query(title, item.kind, sites);
-    return found;
+    // Without an edition, which releases rarely name, and under both names if the book has two.
+    const titles = namesOf(splitEdition(item.title).title.split(":")[0]!).map(plain);
+    const each = async (author: string) => {
+      const found = new Map<string, Release>();
+      for (const title of titles) if (!found.size || allowed())
+        for (const r of await this.#query(`${title} ${author}`.trim(), item.kind, sites)) found.set(r.url, r);
+      return [...found.values()];
+    };
+    const found = await each(plain(item.authors[0] ?? ""));
+    return found.length || !allowed() ? found : each("");
   }
 
   async #query(query: string, kind: Kind, sites: () => number[] | Promise<number[]>): Promise<Release[]> {
@@ -87,6 +94,7 @@ export class Prowlarr {
         siteId: Number(r.indexerId),
         size: Number(r.size) || 0,
         seeders: typeof r.seeders === "number" ? r.seeders : null,
+        published: Date.parse(r.publishDate) || null,
         url: String(r.downloadUrl || r.magnetUrl),
       }));
     const usable = found.filter((r) => this.#throughProwlarr(r.url));

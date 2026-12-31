@@ -66,6 +66,21 @@ export function splitTitle(title: string): { main: string; rest: string; matters
   return { main: main!, rest: rest!, matters: rest !== "" && !label.test(norm(rest!)) };
 }
 
+/** Splits "Title (Full-Cast Edition)". Releases seldom name the edition, so it can't be part of the title. */
+export function splitEdition(title: string): { title: string; edition: string } {
+  const [, main, edition] = /^(.+?)\s*[([]([^()[\]]*\b(?:editions?|full[- ]cast|dramati[sz]ed|unabridged)\b[^()[\]]*)[)\]]\s*$/i.exec(title) ?? [];
+  return main ? { title: main, edition: norm(edition!) === "unabridged" ? "" : edition! } : { title, edition: "" };
+}
+
+/** Well-known books with another name in another country. */
+const OTHER_NAMES = [["Sorcerer's Stone", "Philosopher's Stone"], ["The Golden Compass", "Northern Lights"]];
+export function namesOf(title: string): string[] {
+  const plain = title.replace(/[’‘`]/g, "'");
+  for (const pair of OTHER_NAMES) for (const [a, b] of [pair, [...pair].reverse()])
+    if (plain.toLowerCase().endsWith(a!.toLowerCase())) return [title, plain.slice(0, -a!.length) + b];
+  return [title];
+}
+
 const withoutArticle = (t: string[]) => (t.length > 1 && /^(the|a|an)$/.test(t[0]!) ? t.slice(1) : t);
 
 function surname(name: string): string {
@@ -104,13 +119,22 @@ function narratorNamed(all: string[], tokens: string[], narrator: string, author
 export type Wanted = Pick<
   Item,
   "kind" | "title" | "subtitle" | "authors" | "narrators" | "series" | "seriesNo" | "wantNarrator"
->;
+> & { year?: number | null };
 
-export function judge(
-  releaseTitle: string,
-  want: Wanted,
-  opts: { ignoreWords?: string[]; anyFormat?: boolean } = {},
-): Judgement {
+interface Options {
+  ignoreWords?: string[];
+  anyFormat?: boolean;
+  /** When the release was uploaded. */
+  published?: number | null;
+}
+export function judge(releaseTitle: string, want: Wanted, opts: Options = {}): Judgement {
+  const { title, edition } = splitEdition(want.title);
+  const series = want.series && splitEdition(want.series).title;
+  const under = namesOf(title).map((name) => judgeAs(releaseTitle, { ...want, title: name, series }, edition, opts));
+  return under.find((j) => j.reasons[0] !== "Different title") ?? under[0]!;
+}
+
+function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Options): Judgement {
   const all = words(releaseTitle.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook"));
   const format = FORMATS[want.kind].find((f) => all.includes(f)) ?? null; // the best one it names
   const no = (reason: string): Judgement => ({ verdict: "no", format, reasons: [reason] });
@@ -133,6 +157,14 @@ export function judge(
   if (!checkSubtitle) remove(subtitle);
   remove(want.series ?? "", "series");
 
+  // "Full-Cast Edition" may be written as "Full Cast", or as "Dramatized".
+  const acted = /full.?cast|dramati[sz]/i;
+  const editionNamed = !edition || (acted.test(edition) ? acted.test(releaseTitle) : remove(edition));
+  if (edition) {
+    remove(edition);
+    for (const w of ["full cast editions", "full cast edition", "full cast", "dramatized", "dramatised", "dramatization", "adaptation"]) if (acted.test(edition)) remove(w);
+  }
+
   const authorNamed = want.authors.some((a) => spellings(a).some((name) => rest.includes(surname(name.join(" ")))));
   const names = new Set([...want.authors, ...want.narrators, want.wantNarrator ?? ""].flatMap((n) => spellings(n).flat()).flatMap((n) => [n, n[0]!])); // and their initials
   const other = rest.filter((w) => !names.has(w));
@@ -144,12 +176,16 @@ export function judge(
   if (!format && all.some((w) => otherKind.includes(w)))
     return no(want.kind === "ebook" ? "An audiobook, not an ebook" : "An ebook, not an audiobook");
 
+  if (!editionNamed && want.year && opts.published && new Date(opts.published).getUTCFullYear() < want.year)
+    return no("Uploaded before this edition came out");
+
   const reasons: string[] = [];
   const range = /\b(books?|vols?|volumes?)\s*#?\d+\s*(-|–|to|&|,)\s*#?\d+/i.test(releaseTitle);
   if (range || other.some((w) => BOX_SET.has(w)) || / box set /.test(` ${other.join(" ")} `))
     reasons.push(BOX_SET_REASON);
   if (/\b\d+ ?of ?\d+\b/i.test(releaseTitle)) reasons.push("Looks like only part of the book");
 
+  if (!editionNamed) reasons.push(`Doesn't say it's the ${edition}`);
   if (!fullTitle) reasons.push(`"${afterColon}" isn't named`);
 
   const seriesNo = want.seriesNo ? withoutZeros(norm(want.seriesNo)) : null;

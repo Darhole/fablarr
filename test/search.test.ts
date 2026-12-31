@@ -332,3 +332,12 @@ test("an indexer added again is a different one", () => {
   const site = { name: "Example", implementation: "Torznab", added: "2026-01-01T00:00:00Z" };
   assert.notEqual(siteIdentity(site), siteIdentity({ ...site, added: "2026-02-01T00:00:00Z" }));
 });
+
+test("an edition isn't searched for by name, and both names of a book are", async () => {
+  const asked: string[] = [];
+  const { app } = await setup((q) => { asked.push(q); return q.includes("Philosopher") ? [{ title: "Harry Potter and the Philosopher's Stone by J K Rowling M4B", seeders: 9, file: "x.m4b", publishDate: "2025-11-04T00:00:00Z" } as any] : []; });
+  const item = app.add("audiobook", book("Harry Potter and the Sorcerer’s Stone (Full-Cast Edition)", { authors: ["J.K. Rowling"], year: 2025 }));
+  const [found] = await app.search(item.id);
+  assert.deepEqual(asked, ["Harry Potter and the Sorcerer's Stone J K Rowling", "Harry Potter and the Philosopher's Stone J K Rowling"]);
+  assert.deepEqual([found!.verdict, found!.reasons], ["unsure", ["Doesn't say it's the Full-Cast Edition"]]);
+});

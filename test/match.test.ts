@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearMatches, judge, rank, type Wanted } from "../src/match.ts";
+import { clearMatches, judge, namesOf, rank, type Wanted } from "../src/match.ts";
 import { book } from "./setup.ts";
 
 const want = (o: Partial<Wanted> = {}): Wanted => ({
@@ -128,4 +128,24 @@ test("a release with several formats is judged by its best one", () => {
     r("The Glass Harbor by Mira J. Holloway [EPUB LIT PDF]", 22)];
   assert.deepEqual(rank(list).map((x) => x.seeders), [22, 916, 2000]); // clear match, then the preferred format
   assert.deepEqual(clearMatches(list).map((x) => x.seeders), [22]);
+});
+
+test("an edition is found under the plain title, and older uploads can't be it", () => {
+  const cast = { title: "The Glass Harbor (Full-Cast Edition)", series: "Tidewater (Full-Cast Editions)", year: 2025 };
+  const at = (date: string) => ({ published: Date.parse(date) });
+  check("The Glass Harbor by Mira J. Holloway [ENG / M4B]", "unsure", /^Doesn't say it's the Full-Cast Edition$/, cast, at("2025-11-04"));
+  check("The Glass Harbor by Mira J. Holloway [ENG / M4B]", "no", /before this edition/, cast, at("2015-11-20"));
+  check("The Glass Harbor (Full-Cast Edition) by Mira J. Holloway [M4B]", "match", undefined, cast, at("2025-11-04"));
+  check("Tidewater 2 - The Glass Harbor - Mira J. Holloway - Full Cast M4B", "match", undefined, cast);
+  check("The Glass Harbor by Mira J. Holloway Full Cast M4B", "unsure", /Extra words: full cast/); // not the edition asked for
+  check("The Glass Harbor by Mira J. Holloway M4B", "match", undefined, { title: "The Glass Harbor (Unabridged)" });
+  check("The Drowned Bell by Mira J. Holloway M4B", "no", /Different title/, cast);
+});
+
+test("a book with two names is found under both", () => {
+  const stone = { title: "Harry Potter and the Sorcerer’s Stone (Full-Cast Edition)", authors: ["J.K. Rowling"], narrators: [], series: "Harry Potter (Full-Cast Editions)", seriesNo: "1", year: 2025 };
+  for (const name of ["Sorcerer's", "Philosopher's"])
+    check(`Harry Potter and the ${name} Stone by J K Rowling [ENG / M4B]`, "unsure", /^Doesn't say it's the Full-Cast Edition$/, stone);
+  check("Harry Potter and the Chamber of Secrets by J K Rowling [ENG / M4B]", "no", undefined, stone);
+  assert.deepEqual(namesOf("Low Tide"), ["Low Tide"]);
 });

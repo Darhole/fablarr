@@ -238,7 +238,7 @@ export class App {
 
   #saveJudged(item: Item, releases: Release[]): StoredRelease[] {
     const { ignoreWords } = this.store.settings();
-    return this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords }) }))));
+    return this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords, published: r.published }) }))));
   }
 
   // Changing what a book is
