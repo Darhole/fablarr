@@ -11,7 +11,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 - **Choosing a version:** the right book first, then M4B or EPUB, then your torrent or Usenet preference. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links by default. Copy across disks or move completed Usenet files. Split box sets into books.
 - **Naming and seeding** — Keep the original names or preview custom folder and file names. Set seeding goals for new torrents and choose whether to clean up finished jobs. Cleanup starts off.
-- **Optional library tools** — [Recycle and restore books](docs/using.md#delete-and-restore-books), [upgrade to a better format](docs/using.md#format-upgrades) or [try another release after a failure](docs/using.md#failed-downloads). All three start off.
+- **Optional library tools** — [Recycle and restore books](docs/using.md#delete-and-restore-books), [upgrade a verified import to a better format](docs/using.md#format-upgrades) or [try another release after a failure](docs/using.md#failed-downloads). All three start off.
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person. Requests can be posted to a Discord channel.
 - **Manual downloads** — Fablarr checks [torrents you add yourself](docs/using.md#torrents-you-add-yourself) against your wanted list. If the match is unclear, you can choose the book in Review.
 

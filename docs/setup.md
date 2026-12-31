@@ -98,7 +98,7 @@ For torrents, choose one in **Settings > Download Clients**. Use the address rea
 
 Enter the media folder as the client sees it, for example `/data` if the client uses `/data/Downloads/Audiobooks`. Use **Test**, then **Save Torrent client**. Test checks the connection without adding anything. Confirm the client's seeding and completed-folder rules separately. Disable automatic moves for these folders.
 
-Finish active downloads before switching clients. Changing the client or address requires re-entering the login. Switching leaves existing jobs in the old client. If Compose supplies a qBittorrent address or login, remove those settings and recreate the container before switching.
+Finish active downloads before switching clients. Changing the client or address requires re-entering the login. Switching leaves existing jobs in the old client. Save compatible seeding and cleanup settings before switching. If Compose supplies a qBittorrent address or login, remove those settings and recreate the container before switching.
 
 ### Seeding and cleanup
 
@@ -106,7 +106,7 @@ In **Settings > Download Clients**, set seeding for new torrents. **Forever** is
 
 | Client | Seeding | Remove from client |
 |---|---|---|
-| qBittorrent | Unlimited, client rules, ratio or days | After stopping with a reported ratio or time goal met. An unknown inherited limit keeps the job. |
+| qBittorrent | Unlimited, client rules, ratio or days | After stopping with a reported ratio or time goal met. For inherited rules with an unknown combination, all reported goals must be verifiable and met. |
 | Transmission 4 | Unlimited, client rules or ratio. Older installs keep previous client limits until you save here. | After stopping with the ratio met or the client reporting its goal finished |
 | Deluge 2 | Unlimited, client rules or ratio | Leave in client. Fablarr cannot confirm a unique job tag. |
 | rTorrent | Set all limits, including unlimited, in rTorrent | Leave in client. Fablarr cannot confirm why seeding stopped. |
@@ -124,7 +124,7 @@ In **Settings > Media Management**, set each library and download folder as Fabl
 Choose an import method separately for torrents and Usenet.
 
 - **Hard link** uses one copy of the data and leaves the original name in Downloads. It stops if linking fails.
-- **Hard link, or copy if unsupported** copies across mounts or when the filesystem reports no hard link support. Permission errors still stop the import.
+- **Hard link, or copy if unsupported** copies across mounts or when the filesystem reports no hard link support. This includes the “operation not permitted” response from some FAT and exFAT disks. Access denied still stops the import.
 - **Copy** creates independent files. Leave enough free space for the whole book.
 - **Move** is for Usenet only. It copies and checks the book before removing only the imported originals, even on one disk. It needs write access to Downloads and space for the copy. Other files stay. This is an import choice and works even with cleanup off.
 

@@ -46,7 +46,7 @@ The folder moves to the recycle bin. The original hard-linked download still see
 
 ## Why did Fablarr skip an upgrade?
 
-Check the stopping format and the recycle bin. Fablarr needs an unambiguous book folder, a clear match, an English language label, the same year and the same narrators for audio. It skips ambiguous results and keeps the old version if the finished format differs from the advertised one.
+Books found by a library scan have no saved edition evidence. For imported books, check the original download name, the stopping format and the recycle bin. Fablarr needs an unambiguous book folder, a clear match, an English language label, the same year and the same narrators for audio. It skips ambiguous results and keeps the old version if the finished format differs from the advertised one.
 
 ## Can I undo a block?
 

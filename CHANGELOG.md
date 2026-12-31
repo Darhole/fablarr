@@ -4,6 +4,10 @@
 
 ### Optional library and download tools
 
+- Format upgrades require evidence from the original import. Books found by a scan keep their current version.
+- Copies are synced before import completes. Interrupted bin expiry resumes after checking the remaining files. Failed NZBGet jobs stay in history.
+- Seeding settings follow the selected client. qBittorrent cleanup checks inherited limits. Failed download handling pauses on missing folders or simultaneous torrent errors.
+
 - All new actions start off. **Media Management** adds a recycle bin per book type, a separate switch for deleting book files and optional format upgrades. A bin keeps books for 30 days by default. Set zero to keep them forever.
 - **Searching** can block failed torrents or Usenet jobs and optionally detect torrents without progress. Automatic retries require automatic search and stop at three downloads per book in 24 hours.
 - Back up the database and library before switching these on. The new client behavior has only been tested with simulated services.
