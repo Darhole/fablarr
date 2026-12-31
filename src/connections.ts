@@ -5,17 +5,19 @@ import path from "node:path";
 import { type Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { Prowlarr } from "./prowlarr.ts";
+import { usenet } from "./usenet.ts";
 import { client } from "./clients.ts";
 import type { Store } from "./store.ts";
 
 const fields = {
   prowlarr: ["PROWLARR_URL", "PROWLARR_API_KEY"],
   qbit: ["QBIT_CLIENT", "QBIT_URL", "QBIT_API_KEY", "QBIT_USERNAME", "QBIT_PASSWORD", "QBIT_MEDIA_DIR"],
+  usenet: ["USENET_CLIENT", "USENET_URL", "USENET_API_KEY", "USENET_USERNAME", "USENET_PASSWORD"],
   hardcover: ["HARDCOVER_API_KEY"],
 };
 export type Service = keyof typeof fields;
 type Values = Record<string, string>;
-const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR" && name !== "QBIT_CLIENT";
+const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR" && !name.endsWith("_CLIENT");
 
 const fingerprint = (url: string) => createHash("sha256").update(url).digest("hex");
 
@@ -34,6 +36,7 @@ export class Connections {
       PROWLARR_URL: cfg.prowlarr.url, PROWLARR_API_KEY: cfg.prowlarr.apiKey,
       QBIT_CLIENT: "qBittorrent", QBIT_URL: cfg.qbit.url, QBIT_API_KEY: cfg.qbit.apiKey, QBIT_USERNAME: cfg.qbit.username,
       QBIT_PASSWORD: cfg.qbit.password, QBIT_MEDIA_DIR: cfg.qbitMediaDir,
+      USENET_CLIENT: "SABnzbd", USENET_URL: "", USENET_API_KEY: "", USENET_USERNAME: "", USENET_PASSWORD: "",
       HARDCOVER_API_KEY: cfg.hardcover.apiKey,
     };
     if (this.#fixed.has("QBIT_API_KEY") && cfg.qbit.apiKey) {
@@ -69,6 +72,8 @@ export class Connections {
     cfg.client = v.QBIT_CLIENT!;
     cfg.qbit = { url: v.QBIT_URL!, apiKey: v.QBIT_API_KEY!, username: v.QBIT_USERNAME!, password: v.QBIT_PASSWORD! };
     cfg.qbitMediaDir = v.QBIT_MEDIA_DIR!;
+    cfg.usenet = v.USENET_URL ? { client: v.USENET_CLIENT!, url: v.USENET_URL, apiKey: v.USENET_API_KEY!,
+      username: v.USENET_USERNAME!, password: v.USENET_PASSWORD! } : undefined;
     cfg.hardcover = { ...cfg.hardcover, apiKey: v.HARDCOVER_API_KEY! };
   }
 
@@ -81,12 +86,26 @@ export class Connections {
   #candidate(service: Service, data: Values) {
     if (typeof service !== "string" || !Object.hasOwn(fields, service)) throw new Error("Choose a connection");
     const v = { ...this.#values };
+    if (service === "usenet" && data.remove === "yes") {
+      for (const name of fields.usenet) v[name] = name === "USENET_CLIENT" ? "SABnzbd" : "";
+      return v;
+    }
     for (const name of fields[service]) {
       const value = data[name];
       if (this.#fixed.has(name) || value === undefined || (secret(name) && value === "")) continue;
       if (typeof value !== "string" || !value.trim() || value.length > 4096 || /[\x00-\x1f\x7f]/.test(value))
         throw new Error("Check for an empty field, line break or very long value");
       v[name] = name.endsWith("_URL") ? address(value) : value;
+    }
+    if (service === "usenet") {
+      if (!v.USENET_URL || !["SABnzbd", "NZBGet"].includes(v.USENET_CLIENT!)) throw new Error("Choose a Usenet client and address");
+      if (v.USENET_CLIENT === "SABnzbd") {
+        v.USENET_USERNAME = v.USENET_PASSWORD = "";
+        if (!v.USENET_API_KEY) throw new Error("Enter the SABnzbd API key");
+      } else {
+        v.USENET_API_KEY = "";
+        if (!v.USENET_USERNAME || !v.USENET_PASSWORD) throw new Error("Enter the NZBGet login");
+      }
     }
     if (service === "hardcover") v.HARDCOVER_API_KEY = v.HARDCOVER_API_KEY!.replace(/^Bearer\s+/i, "");
     if (service === "qbit") {
@@ -100,14 +119,14 @@ export class Connections {
       } else if ((data.QBIT_USERNAME || data.QBIT_PASSWORD) && !this.#fixed.has("QBIT_API_KEY")) v.QBIT_API_KEY = "";
     }
     const url = fields[service].find(n => n.endsWith("_URL"));
-    if (url && (v[url] !== this.#values[url] || v.QBIT_CLIENT !== this.#values.QBIT_CLIENT)) {
+    if (url && (v[url] !== this.#values[url] || v.QBIT_CLIENT !== this.#values.QBIT_CLIENT || v.USENET_CLIENT !== this.#values.USENET_CLIENT)) {
       for (const name of fields[service]) {
         if (secret(name) && v[name] && !data[name]) throw new Error("Enter the login again for the new address");
       }
     }
     if (service === "qbit" && !v.QBIT_API_KEY && !(v.QBIT_PASSWORD && (v.QBIT_USERNAME || v.QBIT_CLIENT === "Deluge")))
       throw new Error("Enter the client login or a qBittorrent API key");
-    if (service !== "qbit" && !v[fields[service].at(-1)!]) throw new Error("Enter an API key");
+    if (service !== "usenet" && service !== "qbit" && !v[fields[service].at(-1)!]) throw new Error("Enter an API key");
     return v;
   }
 
@@ -115,6 +134,7 @@ export class Connections {
     const copy = { ...cfg };
     this.apply(copy, this.#candidate(service, data));
     if (service === "prowlarr") return new Prowlarr(copy.prowlarr, true).test();
+    if (service === "usenet") return usenet(copy).test();
     if (service === "qbit") return client({ ...copy, locked: true }).test();
     return new Hardcover(copy.hardcover).test();
   }

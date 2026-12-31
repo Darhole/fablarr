@@ -10,6 +10,7 @@ import { bookKey, Lookup } from "./lookup.ts";
 import { BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
 import { Prowlarr, searchTerms } from "./prowlarr.ts";
+import { finishedFiles, usenet } from "./usenet.ts";
 import { client, type Client } from "./clients.ts";
 import type { Torrent } from "./download.ts";
 import { Store, type StoredRelease } from "./store.ts";
@@ -47,7 +48,7 @@ export class App {
   folders: string | null = null;
   categories: string | null = null;
   /** Last problem with each service, or null when it's fine. */
-  readonly problems: { qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
+  readonly problems: { usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
   #unmatched = new Map<string, { signature: string; until: number; revision: number }>();
@@ -81,6 +82,7 @@ export class App {
         this.prowlarr = new Prowlarr(this.cfg.prowlarr, this.cfg.locked);
         this.problems.prowlarr = null;
       }
+      if (service === "usenet") this.problems.usenet = null;
       if (service === "qbit") {
         this.#unmatched.clear();
         this.downloader = client(this.cfg);
@@ -239,16 +241,18 @@ export class App {
     }));
     for (const id of siteIds) jobs.push(this.indexers.run(id, async () => {
       let priority = 25;
+      let protocol: Release["protocol"];
       const results = await this.prowlarr.search(item, async () => {
         check();
         const sites = await this.#approvedSites();
         check();
         const site = sites.find(x => x.id === id && x.identity === identities?.[id]);
         if (!site) throw new Error("No indexers are switched on in Settings");
+        protocol = site.protocol;
         priority = site.priority ?? 25;
         return [id];
       }, allowed);
-      return results.map(r => ({ ...r, priority }));
+      return results.filter(r => r.protocol === protocol).map(r => ({ ...r, priority }));
     }));
     if (!jobs.length) throw new Error("No indexers are switched on in Settings");
     const answers = await Promise.allSettled(jobs);
@@ -272,8 +276,8 @@ export class App {
   }
 
   #saveJudged(item: Item, releases: Release[]): StoredRelease[] {
-    const { ignoreWords } = this.store.settings();
-    return this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords, published: r.published }) }))));
+    const { ignoreWords, preference } = this.store.settings();
+    return this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords, published: r.published }) })), preference));
   }
 
   // Changing what a book is
@@ -330,9 +334,21 @@ export class App {
   }
 
   unavailable(r: Omit<Release, "url">) {
-    if (r.protocol === "usenet") return "Set up a Usenet client in Settings";
+    if (r.protocol === "usenet") {
+      if (!this.cfg.usenet) return "Set up a Usenet client in Settings";
+      const { retention, minimumAge } = this.store.settings();
+      if (!r.published && (retention || minimumAge)) return "Unknown age. Check your Usenet limits";
+      const age = Date.now() - (r.published ?? 0);
+      if (retention && age > retention * DAY) return "Older than your Usenet retention";
+      if (minimumAge && age < minimumAge * 60_000) return "Too new for your minimum age";
+      return null;
+    }
+    return this.#torrentConfigured() ? null : "Set up a torrent client in Settings";
+  }
+
+  #torrentConfigured() {
     const { apiKey, username, password } = this.cfg.qbit;
-    return apiKey || (password && (username || this.cfg.client === "Deluge")) ? null : "Set up a torrent client in Settings";
+    return apiKey || (password && (username || this.cfg.client === "Deluge"));
   }
 
   /** `allowed` is only given when the app chose the release itself. */
@@ -356,29 +372,39 @@ export class App {
     try {
       const check = () => {
         this.#stillClaimed(item.id);
+        const reason = this.unavailable(release);
+        if (reason) throw new Error(reason);
         if (direct) this.checkDirect(direct);
         this.store.release(release.id);
         if ((allowed && !allowed()) || (!direct && !this.store.settings().siteIds.includes(release.siteId))) throw new Error("Searching was switched off");
       };
-      const torrent = await this.indexers.run(release.siteId, () => {
+      const data = await this.indexers.run(release.siteId, () => {
         check();
         return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url);
       });
-      hash = "file" in torrent ? infoHash(torrent.file) : magnetHash(torrent.magnet);
       const { category, remote } = folders(this.cfg, item.kind);
-      const there = await this.#torrent(item.kind, hash);
-      const used = this.store.download(hash);
-      if (used && used.itemId !== item.id && (used.itemId || used.status === "imported")) {
-        const title = used.itemId ? this.store.item(used.itemId).title : "another book";
-        throw new UsedBefore(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
+      if (release.protocol === "usenet") {
+        if (!("file" in data)) throw new Error("Expected an NZB file");
+        hash = await usenet(this.cfg).add(data.file, category, release.title, check);
+      } else {
+        hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
+        const there = await this.#job(item.kind, hash);
+        const used = this.store.download(hash);
+        if (used && used.itemId !== item.id && (used.itemId || used.status === "imported")) {
+          const title = used.itemId ? this.store.item(used.itemId).title : "another book";
+          throw new UsedBefore(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
+        }
+        this.#stillClaimed(item.id);
+        if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
+        check();
+        if (!there) await this.downloader.add(data, category, remote, check);
       }
       this.#stillClaimed(item.id);
-      if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
-      check();
-      if (!there) await this.downloader.add(torrent, category, remote, check);
-      this.#stillClaimed(item.id);
     } catch (e) {
-      if (this.store.itemIfThere(item.id)?.status === "downloading") this.store.updateItem(item.id, { status: item.status, note: item.note });
+      if (this.store.itemIfThere(item.id)?.status === "downloading") {
+        if (release.protocol === "usenet" && allowed) this.store.updateItem(item.id, { status: "attention", note: message(e) });
+        else this.store.updateItem(item.id, { status: item.status, note: item.note });
+      }
       throw e;
     }
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
@@ -405,7 +431,7 @@ export class App {
 
       const releases = await this.#search(item, allowed);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored").map((d) => d.name));
-      const matches = clearMatches(releases).filter(r => !this.unavailable(r));
+      const matches = clearMatches(releases, this.store.settings().preference).filter(r => !this.unavailable(r));
       for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {
         if (!allowed()) return false;
         try {
@@ -442,9 +468,27 @@ export class App {
 
   // Downloads
 
-  async #torrent(kind: Kind, hash: string): Promise<Torrent | undefined> {
+  async #job(kind: Kind, hash: string): Promise<Torrent | undefined> {
     if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
+    if (hash.startsWith("u")) return this.cfg.usenet ? (await usenet(this.cfg).jobs()).get(hash) : undefined;
     return (await this.downloader.list(folders(this.cfg, kind).category)).find((t) => t.hashV1 === hash);
+  }
+
+  async #files(kind: Kind, t: Torrent) {
+    return t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t) : this.downloader.files(t.hash);
+  }
+
+  async #checkUsenet() {
+    const active = this.store.downloads().filter(d => d.hash.startsWith("u") && d.status === "downloading");
+    if (!active.length || !this.cfg.usenet) return;
+    const jobs = await usenet(this.cfg).jobs();
+    for (const d of active) {
+      const current = this.store.download(d.hash);
+      if (current?.status !== "downloading" || current.itemId !== d.itemId) continue;
+      const job = jobs.get(d.hash);
+      if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? GONE);
+      else await this.#follow(d.kind, job);
+    }
   }
 
   /** Reads the client, matches new torrents to wanted books and imports finished ones. */
@@ -452,6 +496,13 @@ export class App {
     this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
     if (this.connections.layoutProblem) return;
     return this.#oneAtATime(async () => {
+      try {
+        await this.#checkUsenet();
+        this.problems.usenet = null;
+      } catch (e) {
+        this.problems.usenet = message(e);
+      }
+      if (!this.#torrentConfigured()) return;
       try {
         for (const [hash, entry] of this.#unmatched) if (entry.until <= Date.now()) this.#unmatched.delete(hash);
         const inventory = await this.downloader.inventory?.();
@@ -461,7 +512,7 @@ export class App {
           for (const t of torrents) await this.#follow(kind, t);
           const present = new Set(torrents.map((t) => t.hashV1));
           for (const d of this.store.downloads())
-            if (d.kind === kind && d.status === "downloading" && !present.has(d.hash))
+            if (d.kind === kind && d.status === "downloading" && !d.hash.startsWith("u") && !present.has(d.hash))
               this.#needsAttention(d.hash, GONE);
         }
         this.problems.qbittorrent = null;
@@ -514,14 +565,16 @@ export class App {
   }
 
   async #import(hash: string, t: Torrent, picked?: { files?: string[] }): Promise<string | null> {
-    const owner = this.store.download(hash)?.itemId;
+    const initial = this.store.download(hash)!;
+    const owner = initial.itemId;
     // It may be ignored or given to another book while waiting for the file list.
     const current = () => {
       const d = this.store.download(hash);
       return d?.status === "downloading" && d.itemId && d.itemId === owner ? { ...d, itemId: d.itemId } : null;
     };
     try {
-      const all = await this.downloader.files(t.hash);
+      const all = await this.#files(initial.kind, t);
+      const savePath = hash.startsWith("u") ? folders(this.cfg, initial.kind).remote : t.savePath;
       const d = current();
       if (!d) return null;
       const item = this.store.item(d.itemId);
@@ -533,10 +586,10 @@ export class App {
       const books = all.filter((f) => f.wanted && isBook(item.kind, f.name));
       if (!picked && books.length > 1 && judge(d.name, item).reasons.includes(BOX_SET_REASON))
         throw new NeedsAttention("This looks like a box set. Choose the files for this book");
-      if (!picked && alreadyLinked(item.kind, t.savePath, all, this.cfg))
+      if (!picked && alreadyLinked(item.kind, savePath, all, this.cfg))
         throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
-      const target = linkBook(item, t.savePath, files, this.cfg, !!picked);
+      const target = linkBook(item, savePath, files, this.cfg, !!picked);
       this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
       this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
       this.store.log(`${item.title} is in the library`, item.id);
@@ -568,9 +621,9 @@ export class App {
   /** What a download holds, as separate books. */
   async contents(hash: string): Promise<{ groups: Group[] }> {
     const d = this.store.download(hash);
-    const t = d && (await this.#torrent(d.kind, hash));
+    const t = d && (await this.#job(d.kind, hash));
     if (!t) throw new Error("That download isn't in the download client");
-    return { groups: groupFiles(d.kind, await this.downloader.files(t.hash)) };
+    return { groups: groupFiles(d.kind, await this.#files(d.kind, t)) };
   }
 
   /** A person says which book a download is, and which of its files if it holds several. */
@@ -579,10 +632,10 @@ export class App {
       const d = this.store.download(hash);
       // A box set can be used again for its other books.
       if (!d || (d.status === "imported" && !files)) throw new Error("That download can't be changed");
-      const t = await this.#torrent(d.kind, hash);
+      const t = await this.#job(d.kind, hash);
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
-        const all = await this.downloader.files(t.hash);
+        const all = await this.#files(d.kind, t);
         planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true);
       }
       // Everything is checked before anything changes.

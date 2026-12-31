@@ -4,6 +4,7 @@ const labels = {
   PROWLARR_URL: "Address", PROWLARR_API_KEY: "API key",
   QBIT_CLIENT: "Client", QBIT_URL: "Address", QBIT_API_KEY: "API key (5.2 or newer)", QBIT_USERNAME: "Username",
   QBIT_PASSWORD: "Password", QBIT_MEDIA_DIR: "Media folder as the client sees it",
+  USENET_CLIENT: "Client", USENET_URL: "Web address", USENET_API_KEY: "API key", USENET_USERNAME: "Username", USENET_PASSWORD: "Password",
   HARDCOVER_API_KEY: "API key (optional)",
 };
 
@@ -14,8 +15,9 @@ function connection(service, title, fields) {
   for (const [name, label] of Object.entries(labels)) {
     if (!name.startsWith(service.toUpperCase() + "_")) continue;
     const { fixed, value, saved } = fields[name];
-    if (name === "QBIT_CLIENT") {
-      const select = h("select", { disabled: fixed }, ["qBittorrent", "Transmission", "Deluge", "rTorrent"].map(client =>
+    if (name.endsWith("_CLIENT")) {
+      const clients = service === "usenet" ? ["SABnzbd", "NZBGet"] : ["qBittorrent", "Transmission", "Deluge", "rTorrent"];
+      const select = h("select", { disabled: fixed }, clients.map(client =>
         h("option", { selected: client === value }, client)));
       controls.push(h("label", {}, label, fixed ? " · set in compose.yml" : "", select));
       if (!fixed) inputs[name] = select;
@@ -27,6 +29,19 @@ function connection(service, title, fields) {
       autocomplete: hidden ? "new-password" : "off", spellcheck: false, autocapitalize: "none" });
     controls.push(h("label", {}, label, fixed ? " · set in compose.yml" : hidden && saved ? " · saved" : "", input));
     if (!fixed) inputs[name] = input;
+  }
+  if (service === "usenet") {
+    const update = () => {
+      const sab = inputs.USENET_CLIENT.value === "SABnzbd";
+      inputs.USENET_API_KEY.closest("label").hidden = !sab;
+      for (const field of [inputs.USENET_USERNAME, inputs.USENET_PASSWORD]) field.closest("label").hidden = sab;
+    };
+    inputs.USENET_CLIENT.onchange = () => {
+      for (const [name, input] of Object.entries(inputs)) if (name !== "USENET_CLIENT") input.value = "";
+      update();
+    };
+    update();
+    controls.push(line("Use the web address without /api or /jsonrpc. Set up both book categories and completed folders in the client."));
   }
   if (service === "qbit") {
     const hint = line(" ");
@@ -68,6 +83,11 @@ function connection(service, title, fields) {
   }
   return h("section", { class: "editor" }, h("h3", {}, title), controls,
     h("div", { class: "actions" }, button("Test", () => submit(true)),
+      service === "usenet" && fields.USENET_URL.saved && button("Disconnect", async () => {
+        if (!confirm("Disconnect the Usenet client? Active jobs will stop updating.")) return;
+        await api("POST", "/connections", { service, remove: "yes" });
+        await refresh();
+      }),
       service === "hardcover" && inputs.HARDCOVER_API_KEY && fields.HARDCOVER_API_KEY.saved && button("Remove key", async () => {
         if (!confirm("Remove the saved Hardcover key?")) return;
         await api("POST", "/connections", { service, remove: "yes" });
@@ -96,7 +116,7 @@ export function connections() {
   api("GET", "/connections").then(({ fields, layout, passwordFixed }) => {
     panel.replaceChildren(h("h2", {}, "Connections"),
       line("Leave a saved login blank to keep it. Enter it again if you change the address. Changing Prowlarr’s address clears search results and turns off its indexers and automatic search."),
-      connection("prowlarr", "Prowlarr", fields), connection("qbit", "Download client", fields),
+      connection("prowlarr", "Prowlarr", fields), connection("qbit", "Torrent client", fields), connection("usenet", "Usenet client", fields),
       connection("hardcover", "Hardcover", fields), media(layout), h("h2", {}, "Fablarr password"),
       passwordFixed ? line("Password set in compose.yml") : passwordForm());
   }).catch(e => panel.replaceChildren(notice(e.message, "warn")));
@@ -124,7 +144,7 @@ function media(layout) {
   }
   return h("section", { class: "editor" }, h("h2", {}, "Media Management"),
     line("Use full paths inside Fablarr. Each library and its downloads must share a filesystem. Saving scans the folders and leaves existing files in place."),
-    sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download client. Override only when the client sees a different path."),
+    sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Torrent client. Override only when the client sees a different path."),
     mappings, button("Save folders", async () => {
       const data = {};
       for (const [kind, fields] of Object.entries(inputs))

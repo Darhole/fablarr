@@ -138,3 +138,43 @@ export function fakeIndexer(title = "Low Tide Mira West M4B") {
   };
   return { calls, times, handler };
 }
+
+export const nzb = '<nzb><file subject="sample"><groups><group>example</group></groups><segments><segment bytes="20" number="1">example@invalid</segment></segments></file></nzb>';
+
+export function fakeUsenet(client: string) {
+  const sab = client === "SABnzbd";
+  const jobs: { status: string; path: string; body: string; category: string }[] = [];
+  const calls: string[] = [];
+  const handler: import("node:http").RequestListener = async (req, res) => {
+    const url = new URL(req.url!, "http://local");
+    const body = (await raw(req)).toString();
+    const rpc = sab ? null : JSON.parse(body);
+    const method = sab ? url.searchParams.get("mode") : rpc.method;
+    calls.push(method);
+    const reply = (result: unknown) => res.end(JSON.stringify(sab ? result : { result }));
+    if (sab ? url.searchParams.get("apikey") !== "client-key" : req.headers.authorization !== "Basic " + btoa("user:pass"))
+      return void res.writeHead(401).end();
+    if (method === "version") return void reply(sab ? { version: "4" } : "24");
+    if (method === (sab ? "addfile" : "append")) {
+      const category = sab ? /name="cat"\r\n\r\n(.*)\r\n/.exec(body)?.[1] : rpc.params[2];
+      jobs.push({ status: "", path: "", body: sab ? body : Buffer.from(rpc.params[1], "base64").toString(), category });
+      return void reply(sab ? { status: true, nzo_ids: ["job-" + jobs.length] } : jobs.length);
+    }
+    const history = method === "history";
+    const slots = jobs.flatMap((j, i) => history !== !!j.status ? [] : [sab ?
+      { nzo_id: "job-" + (i + 1), status: j.status || "Downloading", percentage: "50", storage: j.path } :
+      { NZBID: i + 1, Status: j.status || "DOWNLOADING", FileSizeMB: 2, RemainingSizeMB: 1, DestDir: j.path }]);
+    reply(sab ? { [method]: { slots } } : slots);
+  };
+  return { handler, jobs, calls };
+}
+
+export const newsProwlarr: import("node:http").RequestListener = (req, res) => {
+  const url = new URL(req.url!, "http://" + req.headers.host);
+  if (url.pathname === "/api/v1/indexer") return void res.end(JSON.stringify([{ id: 3, name: "News", protocol: "usenet", enable: true }]));
+  if (url.pathname === "/api/v1/search") return void res.end(JSON.stringify([{
+    title: "Low Tide Mira West EPUB", protocol: "usenet", indexerId: 3, indexer: "News", publishDate: new Date(Date.now() - 86400000),
+    downloadUrl: url.origin + "/file?apikey=private-key", seeders: 100,
+  }]));
+  res.end(nzb);
+};

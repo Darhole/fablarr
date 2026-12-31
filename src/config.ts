@@ -18,6 +18,7 @@ export interface Config {
   locked: boolean;
   layout?: import("./media.ts").Layout;
   client?: string;
+  usenet?: import("./usenet.ts").Usenet;
   fixed?: string[];
   port: number;
   bind: string;

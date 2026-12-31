@@ -64,9 +64,13 @@ export function choose(item) {
       content.replaceChildren(empty("No versions found."));
       return;
     }
-    // Preferred format first, then most seeders. An unknown count is better than none.
+    const age = date => {
+      if (!date) return "Age unknown";
+      const minutes = Math.max(0, Math.floor((Date.now() - date) / 60000));
+      return minutes < 60 ? minutes + " min old" : minutes < 1440 ? Math.floor(minutes / 60) + " hr old" : count(Math.floor(minutes / 1440), "day") + " old";
+    };
     const other = (r) => Number(r.format !== "m4b" && r.format !== "epub");
-    const sorted = [...releases].sort((a, b) => other(a) - other(b) || (b.seeders ?? 0.5) - (a.seeders ?? 0.5));
+    const sorted = releases;
     const seeded = sorted.filter((release) => !release.unavailable && release.seeders !== 0);
     // A release in another format is only recommended if none that might be right has the preferred one.
     const preferred = seeded.some((release) => release.verdict === "unsure" && !other(release));
@@ -80,7 +84,7 @@ export function choose(item) {
           release === recommended && h("span", { class: "choice-recommended" }, "Recommended")),
         h("strong", {}, release.title),
         line(release.format?.toUpperCase() || "Unknown format", release.site,
-          release.size > 0 && size(release.size), release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder"),
+          release.size > 0 && size(release.size), release.protocol === "usenet" ? "Usenet · " + age(release.published) : release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder"),
           release.published && "Uploaded " + new Date(release.published).toLocaleDateString([], { month: "short", year: "numeric" })),
         h("p", { class: release.verdict === "match" ? "soft" : "warn" },
           release.reasons.length ? release.reasons.join(" · ") : "The title and author match this book.")),

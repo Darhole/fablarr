@@ -286,6 +286,7 @@ export function linkBook(item: Named, savePath: string, files: TorrentFile[], cf
   } catch (e) {
     for (const f of madeFiles) unlinkSync(f);
     for (const d of madeDirs.reverse()) rmdirSync(d);
+    if ((e as NodeJS.ErrnoException).code === "EXDEV") throw new NeedsAttention("Hard links need the download and library on the same disk and mount");
     throw e;
   }
   return target;

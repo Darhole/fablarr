@@ -160,6 +160,10 @@ function settings() {
   const sites = h("div", {}, line("Checking Prowlarr…"));
   const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
+  const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
+    .map(([value, title]) => h("option", { value, selected: s.preference === value }, title)));
+  const retention = h("input", { type: "number", min: 0, value: s.retention });
+  const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
   let boxes;
   api("GET", "/sites").then(list => {
     boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.enabled && s.siteIds.includes(x.id) && s.identities?.[x.id] === x.identity }) }));
@@ -182,14 +186,19 @@ function settings() {
   return [heading("Settings"), h("div", { class: "preferences" },
     connections(),
     h("section", {}, h("h2", {}, "Indexers"), line("Fablarr only searches the indexers you select."), h("h3", {}, "Prowlarr"), sites, directIndexers()),
+    h("section", { class: "editor" }, h("h2", {}, "Release preferences"),
+      h("label", {}, "After matching the book and format", preference),
+      line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
+      h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
     h("section", {}, h("h2", {}, "Automatic search"),
       h("label", { class: "check" }, auto, "Search once a day for each wanted book"),
-      line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then the most seeders.")),
+      line("Clear matches download automatically. Fablarr prefers M4B or EPUB, then your release preference.")),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")),
       line("Separate words with commas."), words),
     h("section", {}, h("h2", {}, "Requests from other people"), requests),
     button("Save changes", async () => {
       await api("POST", "/settings", { sitesVersion, autoSearch: auto.checked,
+        preference: preference.value, retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
         identities: boxes ? Object.fromEntries(boxes.map(b => [b.id, b.identity])) : s.identities,
         siteIds: boxes ? boxes.filter(b => b.input.checked).map(b => b.id) : s.siteIds,
         ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
@@ -237,7 +246,7 @@ function draw() {
   document.title = names[page()] + " · Fablarr";
   $("page").replaceChildren(...pages[page()]());
 }
-const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", qbittorrent: "Download client", hardcover: "Hardcover" };
+const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";

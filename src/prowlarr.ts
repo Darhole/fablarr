@@ -20,7 +20,7 @@ export interface Site {
 /** A number can be reused after an indexer is replaced, but not the time it was added. Never expose its connection fields. */
 export function siteIdentity(i: any): string {
   const urls = (i.fields ?? []).filter((f: any) => /^(baseUrl|apiPath|url)$/i.test(f.name)).map((f: any) => f.value);
-  return createHash("sha256").update(JSON.stringify([i.name, i.implementation, i.definitionName, i.configContract, i.added, urls])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([i.name, i.implementation, i.definitionName, i.configContract, i.added, urls, ...(i.protocol === "usenet" ? ["usenet"] : [])])).digest("hex");
 }
 
 export class Prowlarr {
@@ -60,7 +60,7 @@ export class Prowlarr {
   async sites(): Promise<Site[]> {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
     return list
-      .filter((i) => i.protocol === "torrent")
+      .filter((i) => i.protocol === "torrent" || i.protocol === "usenet")
       .map((i) => ({ id: Number(i.id), name: String(i.name), enabled: Boolean(i.enable), identity: siteIdentity(i), protocol: i.protocol, priority: Number(i.priority) || 25 }));
   }
 
@@ -81,13 +81,14 @@ export class Prowlarr {
     for (const id of siteIds) q.append("indexerIds", String(id));
     const list: any[] = await this.#get(`/api/v1/search?${q}`, 90_000);
     const found = list
-      .filter((r) => r.protocol === "torrent" && siteIds.includes(r.indexerId))
+      .filter((r) => (r.protocol === "torrent" || r.protocol === "usenet") && siteIds.includes(r.indexerId))
       .map((r) => ({
         title: String(r.title).slice(0, 500),
         site: String(r.indexer),
         siteId: Number(r.indexerId),
         size: Number(r.size) || 0,
-        seeders: typeof r.seeders === "number" ? r.seeders : null,
+        protocol: r.protocol,
+        seeders: r.protocol === "torrent" && typeof r.seeders === "number" ? r.seeders : null,
         published: Date.parse(r.publishDate) || null,
         url: String(r.downloadUrl || r.magnetUrl),
       }));
@@ -113,6 +114,7 @@ export class Prowlarr {
     } catch {
       throw new Error("Couldn't get the torrent from Prowlarr");
     }
+    if (!res.ok && (res.status === 429 || res.headers.has("retry-after"))) throw new RateLimit(res);
     const to = res.headers.get("location");
     if (to?.startsWith("magnet:") && this.#throughProwlarr(to)) return { magnet: to };
     if (to) throw new Error("Prowlarr is set to redirect for this indexer. Turn off Redirect for it in Prowlarr");

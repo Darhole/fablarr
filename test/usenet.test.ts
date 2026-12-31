@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { test } from "node:test";
+import { App } from "../src/app.ts";
+import { indexer, type Direct } from "../src/indexers.ts";
+import { rank } from "../src/match.ts";
+import { checkNzb, finishedFiles, usenet } from "../src/usenet.ts";
+import { fakeIndexer, fakeUsenet, newsProwlarr, nzb, testConfig } from "./fakes.ts";
+import { book, serve, serveApp, signedIn } from "./setup.ts";
+
+async function news(client: string) {
+  const fake = fakeUsenet(client);
+  const cfg = testConfig({ prowlarr: { url: await serve(newsProwlarr), apiKey: "private-key" } });
+  const app = new App(cfg);
+  const site = (await app.prowlarr.sites())[0]!;
+  assert.equal(site.protocol, "usenet");
+  app.store.saveSettings({ ...app.store.settings(), siteIds: [site.id], identities: { [site.id]: site.identity } });
+  const login = { USENET_CLIENT: client, USENET_URL: await serve(fake.handler), ...(client === "SABnzbd"
+    ? { USENET_API_KEY: "client-key" } : { USENET_USERNAME: "user", USENET_PASSWORD: "pass" }) };
+  await app.connections.test(cfg, "usenet", login);
+  await app.saveConnection("usenet", login);
+  const item = app.add("ebook", book("Low Tide"));
+  return { fake, cfg, app, item };
+}
+
+for (const client of ["SABnzbd", "NZBGet"]) {
+  test(client + " gets only NZB contents, follows the job across restart and hard-links it", async () => {
+    const { fake, cfg, app, item } = await news(client);
+    assert.equal(await app.searchAndGrab(item.id), true);
+    assert.equal(app.store.releases(item.id)[0]!.seeders, null);
+    const job = fake.jobs[0]!;
+    assert.equal(job.category, "Ebooks");
+    assert.ok(job.body.includes(nzb));
+    assert.doesNotMatch(job.body, /private-key|http:/);
+    await app.checkDownloads();
+    const download = app.store.downloads()[0]!;
+    assert.equal(download.progress, 0.5);
+    const folder = cfg.mediaDir + "/Downloads/Ebooks/Finished";
+    mkdirSync(folder);
+    writeFileSync(folder + "/book.epub", "book");
+    job.path = "/host/media/Downloads/Ebooks/Finished";
+    job.status = client === "SABnzbd" ? "Completed" : "SUCCESS/ALL";
+    const again = new App({ ...cfg, locked: true });
+    await again.checkDownloads();
+    const done = again.store.item(item.id);
+    assert.equal(done.status, "have", done.note ?? "");
+    assert.equal(statSync(done.path + "/book.epub").ino, statSync(folder + "/book.epub").ino);
+    const url = await serveApp(again);
+    assert.equal((await signedIn(url + "/api/downloads/" + download.hash + "/files")).status, 200);
+    await assert.rejects(usenet(again.cfg).add(Buffer.from(nzb), "Books", "title", () => {}), /locked/);
+    assert.equal(fake.jobs.length, 1);
+  });
+
+  test(client + " failures need attention and cannot trigger another grab", async () => {
+    const { fake, app, item } = await news(client);
+    app.store.saveSettings({ ...app.store.settings(), autoSearch: true });
+    await app.autoSearch();
+    fake.jobs[0]!.status = client === "SABnzbd" ? "Failed" : "FAILURE/UNPACK";
+    await app.checkDownloads();
+    await app.autoSearch(Date.now() + 2 * 86400000);
+    assert.equal(app.store.item(item.id).status, "attention");
+    assert.equal(app.store.downloads()[0]!.status, "attention");
+    assert.equal(fake.jobs.length, 1);
+    await assert.rejects(app.saveConnection("usenet", { USENET_URL: "http://other.invalid" }), /again/);
+    assert.doesNotMatch(JSON.stringify(app.connections.page()), /client-key|"pass"/);
+  });
+}
+
+test("direct Newznab results show even without a client, and Usenet limits apply before grabbing", async () => {
+  const app = new App(testConfig());
+  const fake = fakeIndexer("Low Tide Mira West EPUB");
+  const d = indexer({ name: "Test", protocol: "usenet", url: await serve(fake.handler), key: "private-key" } as Direct);
+  app.store.saveDirect({ ...d, enabled: true });
+  const item = app.add("ebook", book("Low Tide"));
+  const [result] = await app.search(item.id);
+  assert.equal(fake.calls[0]!.searchParams.get("cat"), "7000,7020");
+  assert.equal(result!.seeders, null);
+  await assert.rejects(app.grab(result!.id), /Usenet client/);
+  const base = await serveApp(app);
+  const page = await (await signedIn(base + "/api/items/" + item.id + "/releases")).text();
+  assert.match(page, /Usenet client/);
+  assert.doesNotMatch(page, /private-key|\/file/);
+  app.cfg.usenet = { client: "SABnzbd", url: d.url, apiKey: "key", username: "", password: "" };
+  app.store.saveSettings({ ...app.store.settings(), retention: 2, minimumAge: 30 });
+  await assert.rejects(app.grab(result!.id), /retention/);
+  assert.match(app.unavailable({ ...result!, published: Date.now() })!, /Too new/);
+  assert.equal(app.unavailable({ ...result!, published: Date.now() - 3600000 }), null);
+  assert.equal(fake.calls.length, 1);
+  const torrents = [9, 10].map(seeders => ({ ...result!, protocol: "torrent" as const, seeders }));
+  const order = (pref?: string) => rank([...torrents, result!], pref).map(r => r.seeders);
+  assert.deepEqual(order(), [10, 9, null]);
+  assert.deepEqual(order("none"), [10, null, 9]);
+  assert.deepEqual(order("usenet"), [null, 10, 9]);
+});
+
+test("rejects invalid or protected NZBs and unsafe completed paths", () => {
+  for (const body of ["<html/>", "<nzb/>", "<!DOCTYPE nzb>" + nzb, nzb.replace("<file", '<meta type="password">secret</meta><file')])
+    assert.throws(() => checkNzb(Buffer.from(body)));
+  const cfg = testConfig();
+  for (const savePath of ["/host/media/Downloads/Ebooks", "/elsewhere", "/host/media/Downloads/Ebooks/../Audiobooks"])
+    assert.throws(() => finishedFiles(cfg, "ebook", { savePath, done: true } as any));
+});

@@ -1,3 +1,4 @@
+import { rank } from "./match.ts";
 // The web page and the small API behind it.
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -150,7 +151,7 @@ export function createWebServer(app: App): Server {
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
-  const withoutLinks = (releases: StoredRelease[]) => releases.map(({ url: _url, ...r }) => ({ ...r, unavailable: app.unavailable(r) }));
+  const withoutLinks = (releases: StoredRelease[]) => rank(releases, store.settings().preference).map(({ url: _url, ...r }) => ({ ...r, unavailable: app.unavailable(r) }));
 
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
     const path = url.pathname.slice(REQUEST_API.length - 1);
@@ -170,7 +171,7 @@ export function createWebServer(app: App): Server {
   async function api(req: IncomingMessage, url: URL): Promise<unknown> {
     // "/items/12/search" is handled as "/items/<id>/search", and the 12 kept aside. A real address can't contain "<".
     const path = url.pathname.slice(4);
-    const ID = /(?<=^\/(items|releases|asks)\/)\d+(?=\/|$)|(?<=^\/downloads\/)[0-9a-f]{40,64}(?=\/)/;
+    const ID = /(?<=^\/(items|releases|asks)\/)\d+(?=\/|$)|(?<=^\/downloads\/)u?[0-9a-f]{40,64}(?=\/)/;
     const key = ID.exec(path)?.[0] ?? "";
     const id = Number(key);
     const route = `${req.method} ${path.replace(ID, "<id>")}`;
@@ -242,6 +243,9 @@ export function createWebServer(app: App): Server {
       }
       app.problems.prowlarr = null;
       return store.saveSettings({
+        preference: data.preference === "usenet" || data.preference === "none" ? data.preference : "torrent",
+        retention: whole(data.retention ?? 0, 0, 100000),
+        minimumAge: whole(data.minimumAge ?? 0, 0, 1000000),
         autoSearch: data.autoSearch === true,
         siteIds: ids, identities,
         ignoreWords: strings(data.ignoreWords ?? []),

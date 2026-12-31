@@ -7,6 +7,9 @@ import { bookKey, NOTHING_KNOWN } from "./lookup.ts";
 import type { Book, Download, Item, ItemStatus, Judgement, Kind, Release } from "./types.ts";
 
 export interface Settings {
+  preference?: "torrent" | "usenet" | "none";
+  retention?: number;
+  minimumAge?: number;
   /** Search for wanted books and download clear matches without asking. */
   autoSearch: boolean;
   /** Prowlarr sites this app may search. Starts empty. */
@@ -15,7 +18,7 @@ export interface Settings {
   /** Words in release titles that mean nothing, such as "freeleech". */
   ignoreWords: string[];
 }
-const DEFAULTS: Settings = { autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"] };
+const DEFAULTS: Settings = { preference: "torrent", retention: 0, minimumAge: 0, autoSearch: false, siteIds: [], ignoreWords: ["freeleech", "internal", "retail"] };
 
 /** Kept apart from the others, so saving those in an older version can't undo these. */
 export interface AskSettings {
