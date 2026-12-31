@@ -188,7 +188,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /connections") return { fields: app.connections.page(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
-    if (route === "GET /sites") return app.prowlarr.sites();
+    if (route === "GET /sites") return app.sites();
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
       const item = store.item(id);
@@ -198,6 +198,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /items/<id>/editions") return app.lookup.editions(store.item(id));
     if (route === "GET /downloads/<id>/files") return app.contents(key);
 
+    const attempt = route === "POST /settings" ? ++store.settingsSaves : 0;
     const revision = app.password.revision;
     const data = await body(req);
     if (revision !== app.password.revision) throw new Refused(401, "Password changed");
@@ -207,8 +208,8 @@ export function createWebServer(app: App): Server {
       if (route === "POST /indexers") return store.saveDirect(indexer(data, old));
       if (!old) throw new Error("Save the indexer first");
       if (route === "DELETE /indexers") return store.saveDirect(old, true);
-      app.checkDirect(old);
-      await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old)));
+      app.checkDirect(old, true);
+      await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old, true)));
       return;
     }
     if (route === "POST /media") return app.saveLayout(data);
@@ -232,10 +233,9 @@ export function createWebServer(app: App): Server {
       const selected: number[] = Array.isArray(data.siteIds) ? data.siteIds : [];
       const ids = [...new Set(selected.filter(id => Number.isSafeInteger(id) && id > 0))];
       const identities: Record<number, string> = {};
-      const before = store.settingsSaves;
       const sites = ids.length ? await app.prowlarr.sites() : [];
-      // A newer save, such as switching automatic search off, may have finished while this one waited.
-      if (store.settingsSaves !== before) throw new Error("Settings were just changed. Reload Settings");
+      // A newer save, such as switching automatic search off, may have started while this one waited.
+      if (store.settingsSaves !== attempt) throw new Error("Settings were just changed. Reload Settings");
       if (data.sitesVersion !== app.connections.sitesVersion || revision !== app.password.revision) throw new Error("Reload Settings");
       for (const id of ids) {
         const site = sites.find(s => s.id === id && s.enabled);

@@ -52,7 +52,7 @@ test("asks Prowlarr only for the chosen sites and drops results from others", as
   assert.deepEqual(prowlarr.searches.map((s) => [s.getAll("indexerIds"), s.getAll("categories")]), [[["1"], ["3030"]]]);
   assert.ok(list.every((r) => r.siteId === 1));
   settings({ siteIds: [] });
-  await assert.rejects(app.grab(list[0]!.id), /switched off/);
+  await assert.rejects(app.grab(list[0]!.id), /out of date/);
 });
 
 test("automatic search is off by default and runs once a day for each book", async () => {
@@ -355,4 +355,57 @@ test("a Prowlarr redirect within its own address checks permission again", async
   }), /Permission changed/);
   assert.deepEqual(calls, ["/first"]);
   assert.deepEqual(await p.fetchTorrent(url + "/first"), { file: Buffer.from("file") });
+});
+
+test("legacy IDs bind once and share one Prowlarr list across the search", async () => {
+  const { app, prowlarr, settings } = await setup();
+  settings({ siteIds: [1, 2, 99], identities: undefined, autoSearch: true });
+  const item = app.add("ebook", book("Low Tide"));
+  await app.search(item.id);
+  assert.equal(prowlarr.requests.filter(p => p === "/api/v1/indexer").length, 1);
+  assert.deepEqual(app.store.settings().siteIds, [1, 2]);
+  assert.ok(app.store.settings().autoSearch && app.store.settings().identities?.[2]);
+  app.prowlarr.sites = async () => [];
+  await assert.rejects(app.search(item.id), /changed/);
+  assert.deepEqual(app.store.settings().siteIds, []);
+});
+
+test("a Prowlarr replacement during fetch cannot reach the client", async () => {
+  const { app, qbit } = await setup();
+  const [r] = await app.search(app.add("audiobook", harbor).id);
+  const fetch = app.prowlarr.fetchTorrent.bind(app.prowlarr);
+  app.prowlarr.fetchTorrent = async (...args) => {
+    const file = await fetch(...args);
+    app.prowlarr.sites = async () => [];
+    return file;
+  };
+  await assert.rejects(app.grab(r!.id), /changed/);
+  assert.equal(qbit.torrents.length, 0);
+});
+
+test("the newest settings attempt wins even when the first lookup finishes first", async () => {
+  const { app } = await setup();
+  const base = await serveApp(app);
+  const list = await app.prowlarr.sites();
+  const pending: (() => void)[] = [];
+  app.prowlarr.sites = () => new Promise(resolve => pending.push(() => resolve(list)));
+  const save = (autoSearch: boolean) => fetch(base + "/api/settings", { method: "POST",
+    headers: { authorization: "Basic " + btoa(":test-owner"), "Content-Type": "application/json" },
+    body: JSON.stringify({ ...app.store.settings(), sitesVersion: app.connections.sitesVersion, autoSearch }) });
+  const first = save(true);
+  while (!pending.length) await new Promise(r => setImmediate(r));
+  const last = save(false);
+  while (pending.length < 2) await new Promise(r => setImmediate(r));
+  pending[0]!();
+  assert.equal((await first).status, 400);
+  pending[1]!();
+  assert.equal((await last).status, 200);
+  assert.equal(app.store.settings().autoSearch, false);
+});
+
+test("one failed alternate title keeps the other answer and a warning", async () => {
+  const { app } = await setup(q => [{ title: q + " EPUB", file: q, seeders: 3,
+    ...(q.includes("Northern") ? { downloadUrl: "https://other.invalid/" } : {}) }]);
+  assert.equal((await app.search(app.add("ebook", book("Northern Lights")).id)).length, 1);
+  assert.match(app.indexers.problems[1]!, /through Prowlarr/);
 });

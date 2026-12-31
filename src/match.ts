@@ -176,7 +176,7 @@ function judgeAs(releaseTitle: string, want: Wanted, edition: string, opts: Opti
   if (!format && all.some((w) => otherKind.includes(w)))
     return no(want.kind === "ebook" ? "An audiobook, not an ebook" : "An ebook, not an audiobook");
 
-  if (!editionNamed && want.year && opts.published && new Date(opts.published).getUTCFullYear() < want.year)
+  if (edition && want.year && opts.published && new Date(opts.published).getUTCFullYear() < want.year)
     return no("Uploaded before this edition came out");
 
   const reasons: string[] = [];

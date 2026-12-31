@@ -50,7 +50,7 @@ export function usenet(cfg: Config) {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify({ method: mode, params, id: 1 });
     }
-    check?.();
+    await check?.();
     const res = await fetch(endpoint, { method: body ? "POST" : "GET", headers, body,
       redirect: "error", signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error("Couldn't reach the Usenet client"); });
     if (!res.ok) throw new Error("Check the Usenet client address and login");

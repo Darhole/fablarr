@@ -135,6 +135,7 @@ test("an edition is found under the plain title, and older uploads can't be it",
   const at = (date: string) => ({ published: Date.parse(date) });
   check("The Glass Harbor by Mira J. Holloway [ENG / M4B]", "unsure", /^Doesn't say it's the Full-Cast Edition$/, cast, at("2025-11-04"));
   check("The Glass Harbor by Mira J. Holloway [ENG / M4B]", "no", /before this edition/, cast, at("2015-11-20"));
+  check("The Glass Harbor Full Cast by Mira J. Holloway [M4B]", "no", /before this edition/, cast, at("2015-11-20"));
   check("The Glass Harbor (Full-Cast Edition) by Mira J. Holloway [M4B]", "match", undefined, cast, at("2025-11-04"));
   check("Tidewater 2 - The Glass Harbor - Mira J. Holloway - Full Cast M4B", "match", undefined, cast);
   check("The Glass Harbor by Mira J. Holloway Full Cast M4B", "unsure", /Extra words: full cast/); // not the edition asked for

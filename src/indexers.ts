@@ -68,20 +68,27 @@ export class Indexers {
     if (last && last.until > Date.now()) throw new Error(this.problems[id] ?? "Indexer paused");
   }
 
-  async run<T>(id: number, task: () => Promise<T>) {
+  async run<T>(id: number, task: (warn: (e: unknown) => void) => Promise<T>) {
     this.#ready(id);
-    try {
-      const result = await task();
-      this.#failures.delete(id);
-      delete this.problems[id];
-      return result;
-    } catch (e) {
+    let warned = false;
+    const warn = (e: unknown) => {
+      warned = true;
       this.#ready(id);
       const count = (this.#failures.get(id)?.count ?? 0) + 1;
       const delay = count > 1 || e instanceof RateLimit ? Math.min(3600, 30 * 2 ** (count - 1)) : 0;
       const until = Math.max(Date.now() + delay * 1000, e instanceof RateLimit ? e.until : 0);
       this.#failures.set(id, { count, until });
       this.problems[id] = publicMessage(e) + (delay ? " · paused until " + new Date(until).toISOString() : "");
+    };
+    try {
+      const result = await task(warn);
+      if (!warned) {
+        this.#failures.delete(id);
+        delete this.problems[id];
+      }
+      return result;
+    } catch (e) {
+      warn(e);
       throw e;
     }
   }

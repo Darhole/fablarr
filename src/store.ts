@@ -346,13 +346,18 @@ export class Store {
     const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'connections'").get();
     return row ? JSON.parse(String(row.value)) : {};
   }
+  #clearProwlarr() {
+    this.#db.exec(`DELETE FROM releases WHERE json_extract(data, '$.siteId') > 0;
+      UPDATE items SET lastSearch = NULL WHERE lastSearch IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM releases WHERE itemId = items.id)`);
+  }
   /** Site numbers only have meaning on the Prowlarr server where they were chosen. */
   checkProwlarr(address: string): void {
     const last = this.#db.prepare("SELECT value FROM settings WHERE key = 'prowlarrAddress'").get();
     if (last?.value === address) return;
     if (last) {
       this.saveSettings({ ...this.settings(), siteIds: [], identities: {}, autoSearch: false });
-      this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
+      this.#clearProwlarr();
     }
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('prowlarrAddress', ?)").run(address);
   }
@@ -375,14 +380,14 @@ export class Store {
     const row: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'settings'").get();
     return { ...DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
   }
-  /** Counts saves, so a slow one can tell that a newer one finished first, even if it changed nothing. */
+  /** Both starting a save and changing settings invalidate older attempts. */
   settingsSaves = 0;
   saveSettings(s: Settings): void {
     this.settingsSaves++;
     const previous = this.settings();
     if (JSON.stringify(previous.ignoreWords) !== JSON.stringify(s.ignoreWords)) this.matchRevision++;
-    if (previous.siteIds.some(id => previous.identities?.[id] !== s.identities?.[id]))
-      this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
+    if (previous.siteIds.some(id => !s.siteIds.includes(id) || previous.identities && previous.identities[id] !== s.identities?.[id]))
+      this.#clearProwlarr();
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));
   }
 

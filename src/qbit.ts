@@ -36,11 +36,11 @@ export class QBit {
 
   async #call(path: string, init: RequestInit = {}, check?: () => void): Promise<Response> {
     if (!this.#cfg.apiKey && !this.#cookie) await this.#login();
-    check?.();
+    await check?.();
     let res = await this.#send(path, init);
     if ((res.status === 401 || res.status === 403) && !this.#cfg.apiKey) {
       await this.#login();
-      check?.();
+      await check?.();
       res = await this.#send(path, init);
     }
     if (res.status === 401 || res.status === 403) throw new Error("qBittorrent refused the login");

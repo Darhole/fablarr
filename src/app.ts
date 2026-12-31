@@ -204,9 +204,23 @@ export class App {
 
   // Searching
 
+  async sites() {
+    const server = this.prowlarr;
+    const list = await server.sites();
+    if (server !== this.prowlarr) throw new Error("Prowlarr changed. Reload Settings");
+    const saved = this.store.settings();
+    if (saved.siteIds.length && saved.identities === undefined) {
+      // Older installs kept only the numbers. Bind them once, on the first successful read.
+      const selected = list.filter(s => s.enabled && saved.siteIds.includes(s.id));
+      this.store.saveSettings({ ...saved, siteIds: selected.map(s => s.id),
+        identities: Object.fromEntries(selected.map(s => [s.id, s.identity])) });
+    }
+    return list;
+  }
+
   async #approvedSites() {
     if (!this.store.settings().siteIds.length) return [];
-    const current = await this.prowlarr.sites();
+    const current = await this.sites();
     const { siteIds, identities } = this.store.settings();
     if (siteIds.some(id => !current.some(site => site.id === id && site.enabled && site.identity === identities?.[id]))) {
       this.store.saveSettings({ ...this.store.settings(), siteIds: [], identities: {}, autoSearch: false });
@@ -220,35 +234,39 @@ export class App {
     return this.#oneAtATime(() => this.#search(this.store.item(itemId)));
   }
 
-  checkDirect(d: Direct) {
+  checkDirect(d: Direct, testing = false) {
     if (this.cfg.locked) throw new Locked();
-    if (!this.store.direct().some(x => x.id === d.id && x.version === d.version && x.enabled))
+    if (!this.store.direct().some(x => x.id === d.id && x.version === d.version && (testing || x.enabled)))
       throw new Error("This indexer changed or was switched off");
   }
 
   async #search(item: Item, allowed = () => true): Promise<StoredRelease[]> {
     if (this.cfg.locked) throw new Locked();
-    const { siteIds, identities } = this.store.settings();
+    const { siteIds } = this.store.settings();
     const direct = this.store.direct().filter(d => d.enabled);
     const check = () => {
       if (!allowed()) throw new Error("Searching was switched off");
     };
-    const jobs = direct.map(d => this.indexers.run(d.id, async () => {
+    const jobs = direct.map(d => this.indexers.run(d.id, async warn => {
       const ready = () => { check(); this.checkDirect(d); };
-      const results = await searchTerms(item, query => this.indexers.query(d, this.cfg.locked, ready, { kind: item.kind, query }), allowed);
+      const results = await searchTerms(item, query => this.indexers.query(d, this.cfg.locked, ready, { kind: item.kind, query }), allowed, warn);
       ready();
       return results;
     }));
-    for (const id of siteIds) jobs.push(this.indexers.run(id, async () => {
+    let approved: Promise<Site[]> | undefined;
+    const identities = new Map<number, string>();
+    for (const id of siteIds) jobs.push(this.indexers.run(id, async warn => {
       let source: Site | undefined;
       const results = await this.prowlarr.search(item, async () => {
         check();
-        const sites = await this.#approvedSites();
+        const sites = await (approved ??= this.#approvedSites());
         check();
-        source = sites.find(x => x.id === id && x.identity === identities?.[id]);
+        const saved = this.store.settings();
+        source = sites.find(x => x.id === id && saved.siteIds.includes(id) && x.identity === saved.identities?.[id]);
         if (!source) throw new Error("No indexers are switched on in Settings");
+        identities.set(id, source.identity);
         return [id];
-      }, allowed);
+      }, allowed, warn);
       return results.filter(r => r.protocol === source?.protocol)
         .map(r => ({ ...r, priority: source?.priority, minimum: source?.minimum }));
     }));
@@ -264,7 +282,7 @@ export class App {
     const unique = new Map<string, Release>();
     for (const r of found) {
       if (r.siteId < 0 ? !enabled.some(d => d.id === r.siteId) :
-          !current.siteIds.includes(r.siteId) || identities?.[r.siteId] !== current.identities?.[r.siteId]) continue;
+          !current.siteIds.includes(r.siteId) || identities.get(r.siteId) !== current.identities?.[r.siteId]) continue;
       const key = JSON.stringify([r.protocol ?? "torrent", r.title.toLowerCase(), r.size]);
       const old = unique.get(key);
       if (!old || (r.priority ?? 25) < (old.priority ?? 25) ||
@@ -377,16 +395,22 @@ export class App {
         this.store.release(release.id);
         if ((allowed && !allowed()) || (!direct && !this.store.settings().siteIds.includes(release.siteId))) throw new Error("Searching was switched off");
       };
+      const recheck = async () => {
+        check();
+        if (!direct && !(await this.#approvedSites()).some(s => s.id === release.siteId))
+          throw new Error("That indexer is switched off in Settings");
+        check();
+      };
       const data = await this.indexers.run(release.siteId, () => {
         check();
-        return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, check);
+        return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, recheck);
       });
       const { category, remote } = folders(this.cfg, item.kind);
       if (release.protocol === "usenet") {
         if (!("file" in data)) throw new Error("Expected an NZB file");
         const key = direct?.key ?? this.cfg.prowlarr.apiKey;
         if (key && data.file.includes(key)) throw new Error("The NZB contains the indexer key");
-        hash = await usenet(this.cfg).add(data.file, category, release.title, check);
+        hash = await usenet(this.cfg).add(data.file, category, release.title, recheck);
       } else {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
         const there = await this.#job(item.kind, hash);
@@ -398,7 +422,7 @@ export class App {
         this.#stillClaimed(item.id);
         if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
         check();
-        if (!there) await this.downloader.add(data, category, remote, check);
+        if (!there) await this.downloader.add(data, category, remote, recheck);
       }
       this.#stillClaimed(item.id);
     } catch (e) {

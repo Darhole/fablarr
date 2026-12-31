@@ -22,7 +22,7 @@ export function client(cfg: Config): Client {
     if (type !== "Deluge") headers.Authorization = auth;
     if (session) headers["X-Transmission-Session-Id"] = session;
     if (cookie) headers.Cookie = cookie;
-    check?.();
+    await check?.();
     let res;
     try {
       res = await fetch(url, { method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(20_000) });

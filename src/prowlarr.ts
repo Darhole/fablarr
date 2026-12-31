@@ -73,9 +73,9 @@ export class Prowlarr {
    * Searches only the sites that are switched on. With none, it refuses: Prowlarr reads an empty list as "all sites".
    * If nothing turns up it tries once more, as long as that's still `allowed`.
    */
-  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[] | Promise<number[]>, allowed = () => true): Promise<Release[]> {
+  async search(item: Pick<Item, "kind" | "title" | "authors">, sites: () => number[] | Promise<number[]>, allowed = () => true, warn?: (e: unknown) => void): Promise<Release[]> {
     if (this.#locked) throw new Locked();
-    return searchTerms(item, q => this.#query(q, item.kind, sites), allowed);
+    return searchTerms(item, q => this.#query(q, item.kind, sites), allowed, warn);
   }
 
   async #query(query: string, kind: Kind, sites: () => number[] | Promise<number[]>): Promise<Release[]> {
@@ -114,7 +114,7 @@ export class Prowlarr {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
     if (url.startsWith("magnet:")) return { magnet: url };
-    check?.();
+    await check?.();
     let res: Response;
     try {
       res = await fetch(url, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
@@ -135,14 +135,24 @@ export class Prowlarr {
   }
 }
 
-export async function searchTerms(item: Pick<Item, "title" | "authors">, query: (q: string) => Promise<Release[]>, allowed = () => true) {
+export async function searchTerms(item: Pick<Item, "title" | "authors">, query: (q: string) => Promise<Release[]>, allowed = () => true, warn?: (e: unknown) => void) {
   const plain = (s: string) => s.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").trim();
   // Without an edition, which releases rarely name, and under both names if the book has two.
   const titles = namesOf(splitEdition(item.title).title.split(":")[0]!).map(plain);
   const each = async (author: string) => {
     const found = new Map<string, Release>();
-    for (const title of titles) if (!found.size || allowed())
-      for (const r of await query(`${title} ${author}`.trim())) found.set(r.url, r);
+    let failure: unknown;
+    for (const title of titles) {
+      if (!allowed()) break;
+      try {
+        for (const r of await query(`${title} ${author}`.trim())) found.set(r.url, r);
+      } catch (e) {
+        failure = e;
+        if (e instanceof RateLimit) break;
+      }
+    }
+    if (failure && !found.size) throw failure;
+    if (failure) warn?.(failure);
     return [...found.values()];
   };
   const found = await each(plain(item.authors[0] ?? ""));

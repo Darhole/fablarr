@@ -72,7 +72,7 @@ export class RTorrent implements Client {
     // rTorrent interprets the last arguments as commands. Only allow simple literal values.
     if (!/^\/[\w./-]+$/.test(dir) || !/^[\w.-]+$/.test(category))
       throw new Error("Use simple rTorrent paths and labels without spaces or punctuation");
-    check?.();
+    await check?.();
     const file = "file" in data;
     await this.#call(file ? "load.raw_start" : "load.start", "", file ? data.file : data.magnet,
       "d.directory.set=" + dir, "d.custom1.set=" + category);

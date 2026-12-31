@@ -25,10 +25,10 @@ test("a new or changed address stays off, keys never come back and Test only ask
   const first = (await list())[0]!;
   assert.deepEqual([first.enabled, first.priority, first.minimum, first.audiobook, first.ebook], [false, 25, 1, "3030", "7000,7020"]);
   assert.doesNotMatch(JSON.stringify(first), /private-key/);
-  assert.equal(await save(first, "/test"), 400);
+  assert.equal(await save(first, "/test"), 200);
   assert.equal(await save({ ...first, enabled: true }), 200);
   const on = (await list())[0]!;
-  assert.equal(await save(on, "/test"), 200);
+  assert.equal((await list())[0]!.enabled, true);
   assert.deepEqual(fake.calls.map(c => c.searchParams.get("t")), ["caps"]);
   const locked = new App({ ...cfg, locked: true });
   assert.throws(() => locked.checkDirect(on), /locked/);
@@ -131,4 +131,17 @@ test("same-origin and magnet redirects work and recheck permission", async () =>
   const result = await new Indexers().request(draft(url), url, () => { checks++; }, true);
   assert.deepEqual(result, { magnet });
   assert.equal(checks, 2);
+});
+
+test("clearing one source leaves the other source's choices intact", async () => {
+  const { app, settings } = await setup();
+  const d = enable(app, await serve(fakeIndexer("Another title M4B").handler));
+  const item = app.add("audiobook", book("Low Tide"));
+  const results = await app.search(item.id);
+  assert.equal(results.length, 2);
+  settings({ siteIds: [], identities: {} });
+  assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [d.id]);
+  app.store.setReleases(item.id, results);
+  app.store.saveDirect(d, true);
+  assert.deepEqual(app.store.releases(item.id).map(r => r.siteId), [1]);
 });
