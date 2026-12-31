@@ -302,7 +302,7 @@ export class Store {
     return item;
   }
   recycle(entry: Entry) {
-    this.#db.prepare("INSERT INTO bin VALUES (?, ?)").run(entry.id, JSON.stringify(entry));
+    this.#db.prepare("INSERT OR REPLACE INTO bin VALUES (?, ?)").run(entry.id, JSON.stringify(entry));
   }
   forgetEntry(id: string) {
     this.#db.prepare("DELETE FROM bin WHERE id = ?").run(id);
@@ -367,7 +367,7 @@ export class Store {
   }
   /** Results from over 30 days ago go, and their books count as not searched yet. */
   forgetOldReleases(now = Date.now()): void {
-    this.#db.prepare("UPDATE items SET lastSearch = NULL, note = CASE status WHEN 'wanted' THEN NULL ELSE note END WHERE lastSearch < ?").run(now - 30 * 24 * 60 * 60 * 1000);
+    this.#db.prepare("UPDATE items SET lastSearch = NULL, note = CASE status WHEN 'wanted' THEN NULL ELSE note END WHERE lastSearch != -1 AND lastSearch < ?").run(now - 30 * 24 * 60 * 60 * 1000);
     this.#db.exec("DELETE FROM releases WHERE itemId IN (SELECT id FROM items WHERE lastSearch IS NULL)");
     // Series counts for books in the library are looked up again each month, so older ones came from past searches.
     this.#db.prepare("DELETE FROM series WHERE checkedAt < ?").run(now - 60 * 24 * 60 * 60 * 1000);
@@ -486,7 +486,7 @@ export class Store {
   }
   #clearProwlarr() {
     this.#db.exec(`DELETE FROM releases WHERE json_extract(data, '$.siteId') > 0;
-      UPDATE items SET lastSearch = NULL WHERE lastSearch IS NOT NULL AND NOT EXISTS
+      UPDATE items SET lastSearch = NULL WHERE lastSearch != -1 AND NOT EXISTS
         (SELECT 1 FROM releases WHERE itemId = items.id)`);
   }
   /** Site numbers only have meaning on the Prowlarr server where they were chosen. */

@@ -128,7 +128,7 @@ export function choose(item) {
   }
 
   const current = state.items.find((book) => book.id === item.id) ?? item;
-  const saved = current.choices > 0 || current.lastSearch != null;
+  const saved = current.choices > 0 || current.lastSearch > 0;
   searchAgain = saved;
   updateToolbar();
   openDialog("Choose a version", panel);

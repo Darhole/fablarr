@@ -113,3 +113,11 @@ test("a retry cannot take a doubtful result or cross a lock", async () => {
     assert.equal(app.store.item(item.id).status, "attention");
   }
 });
+
+test("a manual search resumes a book returned to Wanted", async () => {
+  const { app } = await setup();
+  const item = app.add("audiobook", harbor);
+  app.store.updateItem(item.id, { lastSearch: -1 });
+  await app.search(item.id);
+  assert.ok(app.store.item(item.id).lastSearch! > 0);
+});

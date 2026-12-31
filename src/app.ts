@@ -1,6 +1,6 @@
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
-import { binFolder, expire, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
+import { binFolder, expire, missingEntry, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
 import { cleanup, separate } from "./cleanup.ts";
 import { randomUUID } from "node:crypto";
 import { forever, rules, type Sent } from "./seeding.ts";
@@ -145,9 +145,11 @@ export class App {
     return this.#oneAtATime(async () => {
       if (this.store.moves().length) throw new Error(INTERRUPTED);
       const next = { ...this.cfg, layout: layout(this.cfg, data) };
-      for (const { item, file } of this.store.bin())
-        if (path.dirname(file) !== folders(next, item.kind).bin)
-          throw new Error("Restore or expire the recycled books before changing that bin");
+      for (const entry of this.store.bin()) {
+        if (path.dirname(entry.file) === folders(next, entry.item.kind).bin) continue;
+        if (missingEntry(this.cfg, entry)) this.store.forgetEntry(entry.id);
+        else throw new Error("Restore or expire " + entry.item.title + " before changing that bin");
+      }
       for (const kind of KINDS) {
         if (data[kind]?.bin && (data[kind].upgrade || data[kind].bin !== this.cfg.layout?.[kind].bin)) {
           binFolder(next, kind);

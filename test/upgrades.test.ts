@@ -89,7 +89,7 @@ test("wanted comes first and a library book is checked at most once a week", asy
 });
 
 test("a restart before, between or after the two renames restores the original", async () => {
-  for (const step of [0, 1, 2]) {
+  for (const step of [-1, 0, 1, 2]) {
     const { app, cfg, item, dir, layout, bin } = await library();
     await app.saveLayout(layout);
     const stage = dir + "-stage";
@@ -99,13 +99,14 @@ test("a restart before, between or after the two renames restores the original",
     const replacement = ownBook(cfg, app.store, { ...item, path: stage });
     app.store.saveMoves([{ kind: item.kind, from: dir, to: bin + "/old", stamp: old.stamp },
       { kind: item.kind, from: stage, to: dir, stamp: replacement.stamp }]);
+    if (step === -1) renameSync(stage, stage + "-gone");
     if (step > 0) renameSync(dir, bin + "/old");
     if (step > 1) renameSync(stage, dir);
     app.store.close();
     const again = new App(cfg);
     assert.deepEqual(again.store.moves(), []);
     assert.equal(readFileSync(dir + "/original.mp3", "utf8"), "old");
-    assert.equal(readFileSync(stage + "/new.m4b", "utf8"), "new");
+    if (step >= 0) assert.equal(readFileSync(stage + "/new.m4b", "utf8"), "new");
     again.store.close();
   }
 });

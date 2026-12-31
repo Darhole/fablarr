@@ -154,7 +154,7 @@ function remove(item) {
 
 const editable = item => ["wanted", "attention"].includes(item.status);
 const versionButton = item => button(item.choices || item.lastSearch > 0 ? "Choose version" : "Find versions", () => choose(item),
-  { class: "main", disabled: state.locked && !item.choices && !item.lastSearch });
+  { class: "main", disabled: state.locked && !item.choices && !(item.lastSearch > 0) });
 
 export function wantedRow(item) {
   return h("li", {}, cover(item),

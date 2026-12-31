@@ -4,7 +4,7 @@ import path from "node:path";
 import { norm } from "./match.ts";
 import { checkDestination, isBook } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
-import { identity } from "./transfer.ts";
+import { identity, nodeId } from "./transfer.ts";
 import type { Store } from "./store.ts";
 import type { Item, Kind } from "./types.ts";
 
@@ -12,6 +12,8 @@ export interface Entry {
   id: string;
   at: number;
   item: Item;
+  problem?: string;
+  expiring?: string[];
   file: string;
   stamp: string;
 }
@@ -62,7 +64,8 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
   }
   // Finder adds and changes .DS_Store just by looking.
   const stamp = createHash("sha256").update(JSON.stringify([files.filter(f => path.basename(f.name) !== ".DS_Store"), directories])).digest("hex");
-  return { dirs, files, stamp, size };
+  const manifest = [...directories, ...files.filter(f => path.basename(f.name) !== ".DS_Store")].map(f => JSON.stringify(f));
+  return { dirs, files, stamp, size, manifest };
 }
 
 export function ownBook(cfg: Folders, store: Store, item: Item) {
@@ -103,6 +106,15 @@ function moveFolder(cfg: Folders, move: Move) {
 export function recoverMoves(cfg: Folders, store: Store) {
   const moves = store.moves();
   if (!moves.length) return;
+  // A failed database write can leave the plan after rollback and staging cleanup.
+  if (moves.length === 2) {
+    const [old, stage] = moves as [Move, Move];
+    inside(cfg, old);
+    inside(cfg, stage);
+    if (stage.to === old.from && !lstatSync(stage.from, { throwIfNoEntry: false }) &&
+        !lstatSync(old.to, { throwIfNoEntry: false }) && inspect(cfg, old.from, old.kind).stamp === old.stamp)
+      return store.saveMoves();
+  }
   for (const m of moves.reverse()) {
     inside(cfg, m);
     if (lstatSync(m.from, { throwIfNoEntry: false }) && inspect(cfg, m.from, m.kind).stamp === m.stamp) continue;
@@ -139,10 +151,15 @@ export function recycle(cfg: Folders, store: Store, item: Item, token: string, f
   });
 }
 
-function recorded(cfg: Folders, entry: Entry) {
+function checkPath(cfg: Folders, entry: Entry) {
   const { item, file, id, stamp } = entry;
   if (!/^\d{4}-\d\d-\d\d-[a-f0-9-]{36}$/.test(id) || file !== path.join(binFolder(cfg, item.kind), id))
     throw new Error("Restore the original recycle bin path");
+}
+
+function recorded(cfg: Folders, entry: Entry) {
+  checkPath(cfg, entry);
+  const { file, item, stamp } = entry;
   const tree = inspect(cfg, file, item.kind);
   if (tree.stamp !== stamp) throw new Error("This recycled book changed. Check it by hand");
   return tree;
@@ -172,19 +189,44 @@ export function restore(cfg: Folders, store: Store, id: string) {
   });
 }
 
+export function missingEntry(cfg: Folders, entry: Entry) {
+  checkPath(cfg, entry);
+  return !lstatSync(entry.file, { throwIfNoEntry: false });
+}
+
 export function expire(cfg: Folders, store: Store, now = Date.now()) {
+  const problems = [];
   for (const entry of store.bin()) {
-    const { days, upgrade } = folders(cfg, entry.item.kind);
-    if ((!cfg.layout?.deleteBooks && !upgrade) || !days || entry.at + days * 86400000 > now) continue;
-    const { files, dirs } = recorded(cfg, entry);
-    for (const f of files) {
-      const file = path.join(entry.file, f.name);
-      realFolder(cfg.mediaDir, path.dirname(file));
-      if (identity(file) !== f.identity) throw new Error("A recycled file changed during expiry");
-      unlinkSync(file);
+    try {
+      if (missingEntry(cfg, entry)) {
+        store.forgetEntry(entry.id);
+        continue;
+      }
+      const { days, upgrade } = folders(cfg, entry.item.kind);
+      if ((!cfg.layout?.deleteBooks && !upgrade) || !days || entry.at + days * 86400000 > now) continue;
+      const tree = entry.expiring ? inspect(cfg, entry.file, entry.item.kind) : recorded(cfg, entry);
+      if (entry.expiring) {
+        const expected = new Set(entry.expiring);
+        if (!tree.manifest.every(f => expected.has(f))) throw new Error("A recycled file changed during expiry");
+      } else {
+        entry.expiring = tree.manifest;
+        store.recycle(entry);
+      }
+      const nodes = tree.files.map(f => nodeId(path.join(entry.file, f.name)));
+      for (const [i, f] of tree.files.entries()) {
+        const file = path.join(entry.file, f.name);
+        realFolder(cfg.mediaDir, path.dirname(file));
+        if (identity(file) !== f.identity || nodeId(file) !== nodes[i]) throw new Error("A recycled file changed during expiry");
+        unlinkSync(file);
+      }
+      for (const d of tree.dirs.reverse()) rmdirSync(d);
+      store.forgetEntry(entry.id);
+      store.log("Expired from recycle bin: " + entry.item.title);
+    } catch (e) {
+      const problem = e instanceof Error && !("code" in e) ? e.message : "Check the bin folder and permissions";
+      problems.push(entry.item.title + " — " + problem);
+      if (entry.problem !== problem) store.recycle({ ...entry, problem });
     }
-    for (const d of dirs.reverse()) rmdirSync(d);
-    store.forgetEntry(entry.id);
-    store.log("Expired from recycle bin: " + entry.item.title);
   }
+  if (problems.length) throw new Error(problems.join(". "));
 }

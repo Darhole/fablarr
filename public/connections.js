@@ -144,6 +144,7 @@ function media(layout, bin, formats, reload) {
   function showBin(limit = 20) {
     entries.replaceChildren(...bin.slice(0, limit).map(entry => h("div", { class: "actions" },
       line(entry.title, entry.kind, new Date(entry.at).toLocaleDateString()),
+      entry.problem && notice(entry.problem, "warn"),
       button("Restore", async () => {
         await api("POST", "/restore", { id: entry.id });
         bin = bin.filter(b => b.id !== entry.id);

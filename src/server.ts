@@ -190,7 +190,7 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
-    if (route === "GET /connections") return { bin: store.bin().map(({ id, item, at }) => ({ id, title: item.title, kind: item.kind, at })),
+    if (route === "GET /connections") return { bin: store.bin().map(({ id, item, at, problem }) => ({ id, title: item.title, kind: item.kind, at, problem })),
       formats: FORMATS, fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
     if (route === "GET /sites") {

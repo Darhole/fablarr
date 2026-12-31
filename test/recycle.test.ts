@@ -48,6 +48,8 @@ test("delete to Wanted pauses searches, leaves seeding intact and restores to th
   await app.deleteBook(item.id, token, true);
   app.scan();
   assert.equal(app.store.item(item.id).status, "wanted");
+  app.store.forgetOldReleases();
+  app.store.checkProwlarr("changed");
   assert.equal(app.store.item(item.id).lastSearch, -1);
   assert.equal(statSync(source).nlink, 2);
   const entry = app.store.bin()[0]!;
@@ -159,4 +161,39 @@ test("looking at the bin in Finder doesn't stop a restore or its expiry", async 
   writeFileSync(file + "/.DS_Store", "another view");
   await app.emptyBin(Date.now() + 31 * 86400000);
   assert.ok(!existsSync(file));
+});
+
+test("expiry resumes a partial deletion, skips a changed entry and forgets missing folders", async t => {
+  const { app, layout, item, dir, bin } = await library();
+  await app.saveLayout(layout);
+  writeFileSync(dir + "/cover.jpg", "a");
+  await app.deleteBook(item.id, (await app.deleteBook(item.id))!.token, false);
+  const first = app.store.bin()[0]!;
+  const save = app.store.recycle.bind(app.store);
+  const mock = t.mock.method(app.store, "recycle", (entry: typeof first) => {
+    save(entry);
+    if (entry.expiring && !entry.problem) throw new Error("interrupted");
+  });
+  await assert.rejects(app.emptyBin(Infinity), /interrupted/);
+  mock.mock.restore();
+  renameSync(first.file + "/cover.jpg", bin + "/saved");
+  const id = first.id.slice(0, 11) + crypto.randomUUID();
+  const bad = { ...first, id, file: bin + "/" + id };
+  mkdirSync(bad.file);
+  writeFileSync(bad.file + "/book.pdf", "other");
+  save(bad);
+  await assert.rejects(app.emptyBin(Infinity), /North/);
+  assert.ok(!existsSync(first.file));
+  assert.ok(app.store.bin()[0]!.problem);
+  renameSync(bad.file, bad.file + "-away");
+  await app.emptyBin(Infinity);
+  assert.deepEqual(app.store.bin(), []);
+});
+
+test("a second saved path to the same directory prevents deletion", async () => {
+  const { app, layout, item, dir } = await library();
+  await app.saveLayout(layout);
+  symlinkSync(dir, dir + "-alias");
+  app.store.addItem("ebook", { ...item, title: "Other", sourceId: "other" }, "have", dir + "-alias");
+  await assert.rejects(app.deleteBook(item.id), /Another book/);
 });
