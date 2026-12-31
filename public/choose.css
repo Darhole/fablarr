@@ -118,7 +118,8 @@
   max-height: 12rem;
   overflow: auto;
   margin: 0;
-  padding-inline-start: 1.5rem;
+  padding: 0;
+  list-style: none;
   color: var(--soft);
   font-size: 0.875rem;
 }
