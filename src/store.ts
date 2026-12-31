@@ -1,3 +1,4 @@
+import type { Block } from "./failures.ts";
 import type { Entry, Move } from "./recycle.ts";
 import { forever, type Rules, type Sent } from "./seeding.ts";
 import { DISCORD_DEFAULTS, type DiscordSettings } from "./discord.ts";
@@ -10,6 +11,9 @@ import { bookKey, NOTHING_KNOWN } from "./lookup.ts";
 import type { Book, Download, Item, ItemStatus, Judgement, Kind, Release } from "./types.ts";
 
 export interface Settings {
+  retryTorrent?: boolean;
+  retryUsenet?: boolean;
+  stalledHours?: number;
   preference?: "torrent" | "usenet" | "none";
   retention?: number;
   minimumAge?: number;
@@ -84,6 +88,9 @@ export class Store {
         wantNarrator TEXT, status TEXT NOT NULL, path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER,
         format TEXT, size INTEGER,
         UNIQUE (kind, key));
+      CREATE TABLE IF NOT EXISTS blocked (key TEXT PRIMARY KEY, link TEXT, title TEXT, site TEXT);
+      CREATE TABLE IF NOT EXISTS tries (itemId INTEGER, at INTEGER);
+      CREATE INDEX IF NOT EXISTS triesByBook ON tries(itemId, at);
       CREATE TABLE IF NOT EXISTS bin (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sent (hash TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, itemId INTEGER, name TEXT, destination TEXT);
@@ -223,7 +230,7 @@ export class Store {
       .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ?, format = ?, size = ? WHERE id = ?")
       .run(i.status, i.path, i.note, i.lastSearch, i.wantNarrator, i.format, i.size, id);
     // Nobody chooses a version of a book that's here, and a big library's old results would take hundreds of megabytes.
-    if (change.status === "have") this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(id);
+    if (change.status === "have") this.clearReleases(id);
   }
   updateBook(id: number, book: Book): void {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
@@ -267,6 +274,23 @@ export class Store {
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
     for (const f of files) save.run(f.source, itemId, f.name, f.destination);
   }
+  blocks(): Block[] {
+    return this.#db.prepare("SELECT * FROM blocked ORDER BY rowid DESC").all() as unknown as Block[];
+  }
+  block(b: Block) {
+    this.#db.prepare("INSERT OR REPLACE INTO blocked VALUES (?, ?, ?, ?)").run(b.key, b.link, b.title, b.site);
+  }
+  unblock(key: string) {
+    this.#db.prepare("DELETE FROM blocked WHERE key = ?").run(key);
+  }
+  tries(id: number) {
+    return Number(this.#db.prepare("SELECT COUNT(*) AS n FROM tries WHERE itemId = ? AND at > ?").get(id, Date.now() - 86400000)!.n);
+  }
+  tried(id: number) {
+    this.#db.prepare("DELETE FROM tries WHERE at <= ?").run(Date.now() - 86400000);
+    this.#db.prepare("INSERT INTO tries VALUES (?, ?)").run(id, Date.now());
+  }
+
   bin(): Entry[] {
     return this.#db.prepare("SELECT data FROM bin ORDER BY rowid DESC").all().map(r => JSON.parse(String(r.data)));
   }

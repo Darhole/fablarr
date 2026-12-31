@@ -67,7 +67,8 @@ export function client(cfg: Config): Client {
       if (torrents.some((t: any) => Array.isArray(t.labels) && labels.every(label => t.labels.includes(label))))
         throw new Error("A Transmission job has both book labels. Remove one label before importing");
       return category => torrents.filter((t: any) => Array.isArray(t.labels) && t.labels.includes(category))
-        .map((t: any) => torrent(t.hashString, t.name, t.downloadDir, t.percentDone, ![1, 2].includes(t.status), t.error));
+        .map((t: any) => ({ ...torrent(t.hashString, t.name, t.downloadDir, t.percentDone, ![1, 2].includes(t.status), t.error),
+          failed: t.error === 3 })); // 1 and 2 are tracker warnings or errors, not a failed torrent.
     },
     async files(hash) {
       const { torrents } = await transmission("torrent-get", { ids: [hash], fields: ["files", "fileStats"] });

@@ -15,6 +15,13 @@ test("opens a database saved by 086e30c with a custom category and an imported t
   assert.equal(layout.torrent, "link");
   assert.equal(layout.usenet, "link");
   assert.equal(layout.audiobook.rename, false);
+  assert.equal(layout.deleteBooks, false);
+  assert.equal(layout.audiobook.upgrade, false);
+  assert.equal(layout.ebook.upgrade, false);
+  assert.equal(layout.ebook.bin, "");
+  assert.equal(layout.ebook.days, 30);
+  const settings = app.store.settings();
+  assert.ok(!settings.retryTorrent && !settings.retryUsenet && !settings.stalledHours);
   assert.equal(layout.audiobook.naming, "series");
   assert.equal(app.store.download("a".repeat(40))?.status, "imported");
   assert.equal(app.store.sent("a".repeat(40)), undefined);

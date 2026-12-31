@@ -223,3 +223,22 @@ for (const client of ["SABnzbd", "NZBGet"]) {
     assert.equal(!!statSync(folder + "/book.epub", { throwIfNoEntry: false }), client === "SABnzbd");
   });
 }
+
+for (const client of ["SABnzbd", "NZBGet"]) {
+  test(client + " blocks a failed job by indexer, title and size and skips it on the next search", async () => {
+    const { fake, app, item } = await news(client);
+    app.store.saveSettings({ ...app.store.settings(), retryUsenet: true, autoSearch: true });
+    await app.searchAndGrab(item.id);
+    if (client === "SABnzbd") fake.jobs[0]!.labels = ["ENCRYPTED"];
+    else fake.jobs[0]!.status = "FAILURE/UNPACK";
+    await app.checkDownloads();
+    assert.equal(app.store.blocks().length, 1);
+    assert.equal(fake.jobs.length, 1);
+    const [r] = await app.search(item.id);
+    assert.equal(r!.verdict, "no");
+    assert.match(r!.reasons.join(), /Blocked/);
+    const { blocked } = await import("../src/failures.ts");
+    assert.equal(blocked({ ...r!, siteId: 4 }, app.store.blocks()), false);
+    assert.equal(blocked({ ...r!, size: r!.size + 1 }, app.store.blocks()), false);
+  });
+}

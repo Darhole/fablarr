@@ -157,7 +157,7 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
       } else fields[name] = text.trim();
     }
     if (name !== "item") return;
-    const { title, enclosure, link, magneturl, length, size, pubDate, seeders, usenetdate, password } = fields;
+    const { title, enclosure, link, magneturl, infohash, length, size, pubDate, seeders, usenetdate, password } = fields;
     fields = Object.create(null);
     const url = [enclosure, link, magneturl].find((s) => s && safeLink(s, d));
     if (!url) { refused = true; return; }
@@ -166,6 +166,7 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
       ? /^\d{10}$/.test(usenetdate) ? Number(usenetdate) * 1000 : Date.parse(usenetdate) : null;
     results.push({ title: title.slice(0, 500).replaceAll(d.key, "…"), site: d.name, siteId: d.id, protocol: d.protocol,
       priority: d.priority, minimum: d.minimum, url, size: Number(size || length) || 0,
+      infoHash: infohash && /^[a-f0-9]{40}$/i.test(infohash) ? infohash.toLowerCase() : undefined,
       password: password === "1" || password === "true",
       published: posted || Date.parse(pubDate ?? "") || null, seeders: d.protocol === "torrent" && /^\d+$/.test(seeders ?? "") ? Number(seeders) : null });
   });

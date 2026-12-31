@@ -49,6 +49,13 @@ function downloadRow(d) {
     live && h("progress", { value: d.progress, "aria-label": "Progress" })),
   h("div", { class: "actions" },
     !live && button(imported ? "Import another book" : "Match files", () => assign(d), { class: undecided ? "main" : "" }),
+    (live || undecided) && d.itemId && !state.locked &&
+      (d.hash.startsWith("u") ? state.settings.retryUsenet : !!(state.settings.retryTorrent || state.settings.stalledHours)) &&
+      button("Block and try another", async () => {
+        if (!confirm("Block " + d.name + " and try another clear match? This can start a download.")) return;
+        await api("POST", "/downloads/" + d.hash + "/block");
+        await refresh();
+      }),
     (live || undecided) && button("Ignore", async () => {
       await api("POST", "/downloads/" + d.hash + "/ignore");
       await refresh();
@@ -190,6 +197,20 @@ function prowlarrIndexers() {
 
 function searching() {
   const s = state.settings;
+  const torrents = h("input", { type: "checkbox", checked: !!s.retryTorrent });
+  const news = h("input", { type: "checkbox", checked: !!s.retryUsenet });
+  const stalled = h("input", { type: "checkbox", checked: !!s.stalledHours });
+  const hours = h("input", { type: "number", min: 1, step: 1, value: s.stalledHours || 24 });
+  const blocked = h("div");
+  async function list() {
+    const entries = await api("GET", "/blocked");
+    blocked.replaceChildren(...entries.map(b => h("div", {}, line(b.title, b.site), button("Unblock", async () => {
+      await api("POST", "/unblock", { key: b.key });
+      await list();
+    }))));
+    if (!entries.length) blocked.replaceChildren(line("No blocked downloads"));
+  }
+  list().catch(e => blocked.replaceChildren(notice(e.message, "warn")));
   const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
   const preference = h("select", {}, [["torrent", "Prefer torrents"], ["usenet", "Prefer Usenet"], ["none", "No preference"]]
@@ -205,7 +226,15 @@ function searching() {
       line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
       h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")), line("Separate words with commas."), words),
-    button("Save changes", () => saveSettings({ autoSearch: auto.checked, preference: preference.value,
+    h("section", { class: "editor" }, h("h2", {}, "Block failed downloads and try the next one"),
+      h("label", { class: "check" }, torrents, "Torrents the client reports as errored"),
+      h("label", { class: "check" }, news, "Failed or encrypted Usenet jobs"),
+      h("label", { class: "check" }, stalled, "Also block torrents with no progress"),
+      h("label", {}, "Hours without progress", hours),
+      line("Automatic retries require automatic search. Fablarr tries saved clear matches first, up to three downloads per book in 24 hours."),
+      h("h3", {}, "Blocked downloads"), blocked),
+    button("Save changes", () => saveSettings({ retryTorrent: torrents.checked, retryUsenet: news.checked,
+      stalledHours: stalled.checked ? hours.valueAsNumber : 0, autoSearch: auto.checked, preference: preference.value,
       retention: retention.valueAsNumber, minimumAge: minimumAge.valueAsNumber,
       ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) }), { class: "main" })];
 }

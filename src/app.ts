@@ -1,5 +1,5 @@
+import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
-import { FORMATS } from "./match.ts";
 import { binFolder, expire, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
 import { cleanup, separate } from "./cleanup.ts";
 import { randomUUID } from "node:crypto";
@@ -15,7 +15,7 @@ import { Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
-import { BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
+import { FORMATS, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
 import { Prowlarr, searchTerms, type Site } from "./prowlarr.ts";
 import { finishedFiles, usenet } from "./usenet.ts";
@@ -365,10 +365,11 @@ export class App {
     const current = this.store.settings();
     const enabled = this.store.direct().filter(d => d.enabled && direct.some(old => old.version === d.version));
     const unique = new Map<string, Release>();
+    const blocks = this.store.blocks();
     for (const r of found) {
       if (r.siteId < 0 ? !enabled.some(d => d.id === r.siteId) :
           !current.siteIds.includes(r.siteId) || identities.get(r.siteId) !== current.identities?.[r.siteId]) continue;
-      const key = JSON.stringify([r.protocol ?? "torrent", r.title.toLowerCase(), r.size]);
+      const key = JSON.stringify([r.protocol ?? "torrent", r.title.toLowerCase(), r.size, blocked(r, blocks)]);
       const old = unique.get(key);
       if (!old || (r.priority ?? 25) < (old.priority ?? 25) ||
           (r.priority === old.priority && (r.seeders ?? 0) > (old.seeders ?? 0))) unique.set(key, r);
@@ -376,9 +377,14 @@ export class App {
     return this.#saveJudged(item, [...unique.values()]);
   }
 
+  marked(releases: StoredRelease[]): StoredRelease[] {
+    const blocks = this.store.blocks();
+    return releases.map(r => blocked(r, blocks) ? { ...r, verdict: "no", reasons: [blockedNote] } : r);
+  }
+
   #saveJudged(item: Item, releases: Release[]): StoredRelease[] {
     const { ignoreWords, preference } = this.store.settings();
-    return this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords, published: r.published }) })), preference));
+    return this.marked(this.store.setReleases(item.id, rank(releases.map((r) => ({ ...r, ...judge(r.title, item, { ignoreWords, published: r.published }) })), preference)));
   }
 
   // Changing what a book is
@@ -456,11 +462,15 @@ export class App {
   /** `allowed` is only given when the app chose the release itself. */
   async #grab(release: StoredRelease, allowed?: () => boolean, upgrade?: Sent["upgrade"]): Promise<void> {
     if (this.cfg.locked) throw new Locked();
+    if (blocked(release, this.store.blocks())) throw new UsedBefore(blockedNote);
     const problem = this.unavailable(release);
     if (problem) throw new Error(problem);
     const item = this.store.item(release.itemId);
     if (!upgrade) checkStillNeeded(item);
     if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
+    const retries = this.store.settings();
+    const tracking = retries.retryTorrent || retries.retryUsenet || retries.stalledHours;
+    if (tracking && this.store.tries(item.id) >= 3) throw new Error(retryLimit);
     const direct = this.store.direct().find(d => d.id === release.siteId);
     if (allowed && !allowed()) throw new Error("Searching was switched off");
     // Claimed first, so the book can't be changed while the torrent is on its way.
@@ -498,6 +508,7 @@ export class App {
         sent = { client: this.cfg.usenet!.client, url: this.cfg.usenet!.url, tag: "", rules: settings };
       } else {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
+        if (this.store.blocks().some(b => b.key === hash)) throw new UsedBefore(blockedNote);
         const there = await this.#job(item.kind, hash);
         const used = this.store.download(hash);
         if (upgrade && (used || there)) throw new UsedBefore("Already in the client or used before");
@@ -506,7 +517,7 @@ export class App {
           throw new UsedBefore(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
         }
         this.#stillClaimed(item.id, !!upgrade);
-        if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
+        if (allowed && used?.status === "ignored" && used.note !== blockedNote) throw new UsedBefore("You ignored that download");
         if (there) await recheck();
         else {
           const tag = settings.mode === "forever" ? "" : "fab-" + randomUUID();
@@ -523,6 +534,10 @@ export class App {
         else this.store.updateItem(item.id, { status: item.status, note: item.note });
       }
       throw e;
+    }
+    if (sent) {
+      sent.attempt = attempt(release, item.id, hash);
+      if (tracking) this.store.tried(item.id);
     }
     if (sent && upgrade) {
       sent.upgrade = upgrade;
@@ -555,7 +570,7 @@ export class App {
       } else checkStillNeeded(item);
 
       const releases = await this.#search(item, allowed);
-      const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored").map((d) => d.name));
+      const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored" && d.note !== blockedNote).map((d) => d.name));
       const matches = clearMatches(releases, this.store.settings().preference).filter(r => !this.unavailable(r));
       for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {
         if (!allowed()) return false;
@@ -584,9 +599,10 @@ export class App {
       const { token } = ownBook(this.cfg, this.store, item);
       if (bookFacts(item.path!, item.kind).format !== item.format) throw new Error("Check the current library format");
       const releases = await this.#search(item, allowed);
+      const blocks = this.store.blocks();
       const choices = releases.flatMap(r => {
         const match = improvement(item, r.title, r.published);
-        return match && !this.unavailable(r) ? [{ ...r, ...match }] : [];
+        return match && !blocked(r, blocks) && !this.unavailable(r) ? [{ ...r, ...match }] : [];
       });
       const order = FORMATS[item.kind];
       const picks = clearMatches(choices, this.store.settings().preference)
@@ -638,6 +654,68 @@ export class App {
     return t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : this.downloader.files(t.hash);
   }
 
+  blockAndRetry(hash: string) {
+    return this.#oneAtATime(async () => {
+      const d = this.store.download(hash);
+      if (!d || !["attention", "downloading"].includes(d.status)) throw new Error("Choose an active or failed download");
+      await this.#block(d, true);
+    });
+  }
+
+  async #block(d: Download, manual: boolean) {
+    const sent = this.store.sent(d.hash);
+    const settings = this.store.settings();
+    const enabled = d.hash.startsWith("u") ? settings.retryUsenet : settings.retryTorrent || settings.stalledHours;
+    if (!enabled || !d.itemId || sent?.attempt?.itemId !== d.itemId)
+      throw new Error("Enable failed download handling for a job sent by Fablarr");
+    const id = d.itemId;
+    const item = this.store.item(id);
+    const upgrading = !!sent.upgrade;
+    const allowed = () => {
+      const s = this.store.settings();
+      return (manual || s.autoSearch) && !!(d.hash.startsWith("u") ? s.retryUsenet : s.retryTorrent || s.stalledHours);
+    };
+    const limit = this.store.tries(id) >= 3;
+    const other = this.store.downloads().some(x => x.itemId === id && x.hash !== d.hash && x.status === "downloading");
+    const note = limit ? retryLimit : "Download blocked. Choose another version";
+    this.store.together(() => {
+      this.store.block(sent.attempt!);
+      this.store.saveDownload({ ...d, status: "ignored", note: blockedNote });
+      if (!other && item.status !== "have") this.store.updateItem(id, { status: "attention", note });
+      this.store.log(d.name + " · " + note, id);
+    });
+    if (limit || this.cfg.locked || !allowed() || this.connections.layoutProblem) return;
+    if (upgrading ? !upgradable(this.cfg, item) : item.status === "have") return;
+    if (other) return;
+    const ignored = new Set(this.store.downloads().filter(x => x.status === "ignored" && x.note !== blockedNote).map(x => x.name));
+    const tried = new Set<string>();
+    const tryMatches = async (results: StoredRelease[]) => {
+      const { ignoreWords, preference } = this.store.settings();
+      const blocks = this.store.blocks();
+      const matches = results.flatMap(r => {
+        if (blocked(r, blocks) || this.unavailable(r) || ignored.has(r.title) || tried.has(r.url)) return [];
+        const match = upgrading ? improvement(item, r.title, r.published) : judge(r.title, item, { ignoreWords, published: r.published });
+        return match ? [{ ...r, ...match }] : [];
+      });
+      for (const pick of clearMatches(matches, preference)) {
+        if (!allowed() || tried.size >= 3) break;
+        tried.add(pick.url);
+        try {
+          const upgrade = upgrading ? { itemId: id, token: ownBook(this.cfg, this.store, item).token, format: pick.format! } : undefined;
+          await this.#grab(pick, allowed, upgrade);
+          return true;
+        } catch (e) { if (!(e instanceof UsedBefore)) throw e; }
+      }
+      return false;
+    };
+    try {
+      if (await tryMatches(this.store.releases(id)) || !allowed() || tried.size >= 3) return;
+      await tryMatches(await this.#search(item, allowed));
+    } catch (e) {
+      this.store.log("Retry stopped: " + message(e), id);
+    }
+  }
+
   async #checkUsenet() {
     const active = this.store.downloads().filter(d => d.hash.startsWith("u") && d.status === "downloading");
     if (!active.length) return;
@@ -647,7 +725,8 @@ export class App {
       const current = this.store.download(d.hash);
       if (current?.status !== "downloading" || current.itemId !== d.itemId) continue;
       const job = jobs.get(d.hash);
-      if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? "Job missing or renamed. Restore its original name and history in the Usenet client, then choose Match files in Review");
+      if (job?.failed && this.store.settings().retryUsenet && this.store.sent(d.hash)?.attempt?.itemId === d.itemId) await this.#block(d, false);
+      else if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? "Job missing or renamed. Restore its original name and history in the Usenet client, then choose Match files in Review");
       else await this.#follow(d.kind, job);
     }
   }
@@ -676,10 +755,11 @@ export class App {
         for (const kind of KINDS) {
           const category = folders(this.cfg, kind).category;
           const torrents = inventory ? inventory(category) : await this.downloader.list(category);
+          const before = this.store.downloads();
           for (const t of torrents) await this.#follow(kind, t);
           const present = new Set(torrents.map((t) => t.hashV1));
-          for (const d of this.store.downloads())
-            if (d.kind === kind && d.status === "downloading" && !d.hash.startsWith("u") && !present.has(d.hash))
+          for (const d of before)
+            if (d.kind === kind && d.status === "downloading" && !d.hash.startsWith("u") && !present.has(d.hash) && this.store.download(d.hash)?.status === "downloading")
               this.#needsAttention(d.hash, GONE);
         }
         this.problems.qbittorrent = null;
@@ -706,7 +786,7 @@ export class App {
       const fits = this.store
         .items("wanted")
         .filter((i) => i.lastSearch !== -1 && i.kind === kind && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
-      const item = !old && fits.length === 1 ? fits[0]! : null;
+      const item = !old && fits.length === 1 && !this.store.blocks().some(b => b.key === t.hashV1) ? fits[0]! : null;
       const before = d;
       d = {
         hash: t.hashV1, kind, itemId: item?.id ?? null, name: t.name, progress: t.progress, note: null,
@@ -724,6 +804,18 @@ export class App {
       this.store.updateItem(d.itemId!, { status: "downloading", note: null });
     }
     if (d.status !== "downloading" && d.status !== "unmatched") return;
+    if (d.status === "downloading" && !d.hash.startsWith("u") && !t.done) {
+      const { retryTorrent, stalledHours } = this.store.settings();
+      const sent = (retryTorrent || stalledHours) ? this.store.sent(d.hash) : undefined;
+      if (sent?.attempt && sent.attempt.itemId === d.itemId && sent.url === this.cfg.qbit.url && sent.client === this.cfg.client) {
+        if (d.progress !== t.progress) {
+          sent.attempt.progressAt = Date.now();
+          this.store.saveSent(d.hash, sent);
+        }
+        if ((retryTorrent && t.failed) || (stalledHours && Date.now() - sent.attempt.progressAt >= stalledHours * HOUR))
+          return this.#block(d, false);
+      }
+    }
     if (d.progress !== t.progress || d.note !== t.problem) {
       d = { ...d, progress: t.progress, note: t.problem };
       this.store.saveDownload(d);

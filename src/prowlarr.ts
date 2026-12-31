@@ -91,6 +91,7 @@ export class Prowlarr {
         title: String(r.title).replaceAll(this.#key, "…").slice(0, 500),
         site: String(r.indexer),
         siteId: Number(r.indexerId),
+        infoHash: typeof r.infoHash === "string" && /^[a-f0-9]{40}$/i.test(r.infoHash) ? r.infoHash.toLowerCase() : undefined,
         size: Number(r.size) || 0,
         protocol: r.protocol,
         seeders: r.protocol === "torrent" && typeof r.seeders === "number" ? r.seeders : null,

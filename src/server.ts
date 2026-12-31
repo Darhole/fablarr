@@ -1,4 +1,5 @@
 import { examples } from "./naming.ts";
+import { blockedNote } from "./failures.ts";
 import { upgradable } from "./upgrades.ts";
 import { FORMATS, rank } from "./match.ts";
 // The web page and the small API behind it.
@@ -153,7 +154,8 @@ export function createWebServer(app: App): Server {
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
-  const withoutLinks = (releases: StoredRelease[]) => rank(releases, store.settings().preference).map(({ url: _url, ...r }) => ({ ...r, unavailable: app.unavailable(r) }));
+  const withoutLinks = (releases: StoredRelease[]) => rank(app.marked(releases), store.settings().preference)
+    .map(({ url: _url, infoHash: _hash, ...r }) => ({ ...r, unavailable: r.reasons.includes(blockedNote) ? blockedNote : app.unavailable(r) }));
 
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
     const path = url.pathname.slice(REQUEST_API.length - 1);
@@ -196,6 +198,7 @@ export function createWebServer(app: App): Server {
       const { siteIds, identities } = store.settings();
       return list.map(s => ({ ...s, selected: s.enabled && siteIds.includes(s.id) && identities?.[s.id] === s.identity }));
     }
+    if (route === "GET /blocked") return store.blocks().map(({ key, title, site }) => ({ key, title, site }));
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /discord") {
       const { hook, events } = store.discord();
@@ -227,6 +230,8 @@ export function createWebServer(app: App): Server {
       await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old, true)));
       return;
     }
+    if (route === "POST /unblock") return store.unblock(str(data.key, 100));
+    if (route === "POST /downloads/<id>/block") return app.blockAndRetry(key);
     if (route === "POST /seeding") return app.saveRules(data);
     if (route === "POST /names") return examples(data, kind(data.kind));
     if (route === "POST /rename") return app.rename(data.books);
@@ -274,6 +279,8 @@ export function createWebServer(app: App): Server {
         preference: data.preference === "usenet" || data.preference === "none" ? data.preference : "torrent",
         retention: whole(data.retention ?? 0, 0, 100000),
         minimumAge: whole(data.minimumAge ?? 0, 0, 1000000),
+        retryTorrent: data.retryTorrent === true, retryUsenet: data.retryUsenet === true,
+        stalledHours: whole(data.stalledHours ?? 0, 0, 87600),
         autoSearch: data.autoSearch === true,
         siteIds: ids, identities,
         ignoreWords: strings(data.ignoreWords ?? []),

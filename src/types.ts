@@ -52,6 +52,7 @@ export interface Download {
 
 /** A search result, in Prowlarr's standard format. `url` never leaves the server. */
 export interface Release {
+  infoHash?: string;
   title: string;
   site: string;
   siteId: number;

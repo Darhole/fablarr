@@ -8,6 +8,7 @@ export interface Torrent {
   done: boolean;
   problem: string | null;
   submitted?: number;
+  failed?: boolean;
   shared?: boolean;
   tags?: string[];
   stopped?: boolean;
@@ -29,5 +30,5 @@ export function torrent(id: string, name: string, savePath: string, progress: nu
     throw new Error("Unexpected download details");
   const hash = id.toLowerCase();
   return { hash, hashV1: hash, name, savePath, progress, done: ready && !error && progress === 1,
-    problem: error ? "The client reports a download error" : null };
+    failed: !!error, problem: error ? "The client reports a download error" : null };
 }
