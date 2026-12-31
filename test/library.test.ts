@@ -163,3 +163,26 @@ test("counts a series by its highest whole number, and only looks it up now and 
   await app.countSeries(later + 1); // waits before asking again, and keeps the old count
   assert.deepEqual([asked, app.store.series().get("B000000001")!.total], [2, 4]);
 });
+
+test("changing library roots stops counting books left in the old folder", async () => {
+  const { app, cfg } = await setup();
+  const layout = app.connections.media(cfg);
+  const put = () => {
+    const dir = path.join(layout.audiobook.library, "Mira West/Low Tide");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "book.m4b"), "x");
+    return dir;
+  };
+  put();
+  app.scan();
+  const id = app.store.items("have")[0]!.id;
+  layout.audiobook.library += "-new";
+  mkdirSync(layout.audiobook.library);
+  await app.saveLayout(layout);
+  assert.equal(app.store.item(id).status, "attention");
+  assert.equal(app.store.item(id).path, null);
+  const dir = put();
+  app.scan();
+  assert.equal(app.store.item(id).path, dir);
+  assert.equal(app.store.item(id).status, "have");
+});

@@ -173,6 +173,9 @@ export class Store {
     return this.#db.prepare("SELECT json_extract(book, '$.seriesId') AS seriesId FROM items WHERE seriesId IS NOT NULL ORDER BY id")
       .all().map((row) => String(row.seriesId));
   }
+  // Download progress, history and other unrelated writes don't affect matching.
+  matchRevision = 0;
+
   addItem(kind: Kind, book: Omit<Book, "genres"> & Partial<Book>, status: "wanted" | "have", filePath: string | null, now = Date.now()): Item {
     // IDs are never used twice, so work on a removed book can't land on a new one.
     const last: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'lastItemId'").get();
@@ -181,6 +184,7 @@ export class Store {
       .prepare("INSERT INTO items (id, kind, key, book, status, path, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, kind, bookKey(book), JSON.stringify(book), status, filePath, now);
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('lastItemId', ?)").run(String(id));
+    this.matchRevision++;
     this.joinWaiting(kind, book, id);
     return this.item(id);
   }
@@ -189,7 +193,9 @@ export class Store {
     this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?").run(itemId, kind, bookKey(book));
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
-    const i = { ...this.item(id), ...change };
+    const before = this.item(id);
+    const i = { ...before, ...change };
+    if (before.status !== i.status || before.wantNarrator !== i.wantNarrator || before.path !== i.path) this.matchRevision++;
     if (change.status === "have") i.lastSearch = null; // its results go below, so it would have to be searched for afresh
     this.#db
       .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ?, format = ?, size = ? WHERE id = ?")
@@ -200,11 +206,15 @@ export class Store {
   updateBook(id: number, book: Book): void {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
     if (same) throw new Error("That book is already on the list");
+    const item = this.item(id);
     this.#db.prepare("UPDATE items SET book = ?, key = ? WHERE id = ?").run(JSON.stringify(book), bookKey(book), id);
-    this.joinWaiting(this.item(id).kind, book, id);
+    const matching = (b: Book) => JSON.stringify([b.title, b.subtitle, b.authors, b.narrators, b.series, b.seriesNo]);
+    if (item.status === "wanted" && matching(item) !== matching(book)) this.matchRevision++;
+    this.joinWaiting(item.kind, book, id);
   }
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {
+    this.matchRevision++;
     this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(id);
     // A finished import stays known. One still under way has no book now, and matches again if the book comes back.
     this.#db.prepare("UPDATE downloads SET itemId = NULL, note = NULL, status = CASE status WHEN 'imported' THEN status ELSE 'unmatched' END WHERE itemId = ?").run(id);
@@ -347,6 +357,7 @@ export class Store {
   }
   saveSettings(s: Settings): void {
     const previous = this.settings();
+    if (JSON.stringify(previous.ignoreWords) !== JSON.stringify(s.ignoreWords)) this.matchRevision++;
     if (previous.siteIds.some(id => previous.identities?.[id] !== s.identities?.[id]))
       this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify(s));

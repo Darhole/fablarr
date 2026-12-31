@@ -66,6 +66,7 @@ export class App {
   saveLayout(data: Layout) {
     return this.#oneAtATime(async () => {
       this.connections.saveLayout(this.cfg, data);
+      this.#unmatched.clear();
       this.scan();
     });
   }
@@ -79,6 +80,7 @@ export class App {
         this.problems.prowlarr = null;
       }
       if (service === "qbit") {
+        this.#unmatched.clear();
         this.downloader = client(this.cfg);
         this.problems.qbittorrent = this.categories = null;
       }
@@ -113,12 +115,17 @@ export class App {
   /** Brings the list in line with the library folders. */
   scan(): void {
     this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
-    if (this.connections.layoutProblem) return;
+    if (this.connections.layoutProblem || !existsSync(this.cfg.mediaDir)) return;
     this.store.together(() => this.#scan());
   }
 
   #scan(): void {
-    const paths = new Set(this.store.items("have").map((i) => i.path));
+    const paths = new Set<string>();
+    for (const item of this.store.items("have")) {
+      if (!item.path) continue;
+      if (item.path.startsWith(folders(this.cfg, item.kind).library + "/")) paths.add(item.path);
+      else this.store.updateItem(item.id, { status: "attention", path: null, format: null, size: null, note: "Outside the current library folder" });
+    }
     for (const kind of KINDS)
       for (const f of scanLibrary(this.cfg, kind)) {
         if (paths.has(f.path)) continue;
@@ -424,7 +431,7 @@ export class App {
       const signature = JSON.stringify([kind, t.name, t.savePath, t.done]);
       const previous = this.#unmatched.get(t.hashV1);
       if (d && t.done && previous?.signature === signature && previous.until > Date.now()
-          && previous.revision === this.store.revision()) return;
+          && previous.revision === this.store.matchRevision) return;
       const files = t.done ? await this.downloader.files(t.hash) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg);
@@ -441,7 +448,7 @@ export class App {
       if (!before || before.status !== d.status || before.kind !== kind || before.name !== t.name || before.progress !== t.progress)
         this.store.saveDownload(d);
       if (d.status === "unmatched" && t.done)
-        this.#unmatched.set(t.hashV1, { signature, until: Date.now() + 300_000, revision: this.store.revision() });
+        this.#unmatched.set(t.hashV1, { signature, until: Date.now() + 300_000, revision: this.store.matchRevision });
       if (item) this.store.updateItem(item.id, { status: "downloading", note: null });
     }
     if (missing(d) && d.itemId && this.#decides(d.itemId, d.hash)) {

@@ -6,7 +6,7 @@ Everything you own. A label on the cover shows a book's place in its series, suc
 
 When Fablarr recognizes a series, **Show missing books** lists the audiobooks and ebooks you can add.
 
-**Check folders** looks again for books you've added or removed yourself.
+**Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
 ## Add a book
 

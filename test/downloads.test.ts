@@ -204,7 +204,10 @@ test("a box set found by searching asks which files", async () => {
 test("unchanged unmatched downloads skip repeated file reads until a book changes", async () => {
   const { app, cfg, qbit } = await setup();
   finish(addByHand(qbit, "c", "Low Tide by Mira West"), cfg.mediaDir, cfg.qbitMediaDir, ["Low Tide.m4b"]);
+  const other = app.add("ebook", book("Another book"));
   await app.checkDownloads();
+  app.store.log("Unrelated activity");
+  app.store.updateBook(other.id, { ...book("Another book"), description: "Updated description" });
   const revision = app.store.revision();
   await app.checkDownloads();
   assert.equal(app.store.revision(), revision);
