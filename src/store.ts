@@ -189,6 +189,7 @@ export class Store {
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
     const i = { ...this.item(id), ...change };
+    if (change.status === "have") i.lastSearch = null; // its results go below, so it would have to be searched for afresh
     this.#db
       .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ?, format = ?, size = ? WHERE id = ?")
       .run(i.status, i.path, i.note, i.lastSearch, i.wantNarrator, i.format, i.size, id);
