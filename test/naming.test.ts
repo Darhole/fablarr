@@ -83,9 +83,9 @@ test("a failed database write rolls back every name, and reopening undoes an int
   assert.throws(() => renameBook(cfg, app.store, id, token), /disk full/);
   assert.equal(readFileSync(old + "/2.mp3", "utf8"), "2");
   assert.ok(!existsSync(target));
-  const { ino } = statSync(old);
+  const { birthtimeMs } = statSync(old);
   const changes = [{ from: "1.mp3", to: "North.mp3", temp: ".tmp", identity: identity(old + "/1.mp3") }];
-  app.store.saveRename({ id, old, target, changes, staged: true, ino });
+  app.store.saveRename({ id, old, target, changes, staged: true, created: birthtimeMs });
   renameSync(old + "/1.mp3", old + "/North.mp3");
   renameSync(old, target);
   app.store.close();

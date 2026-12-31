@@ -270,9 +270,9 @@ export class Store {
     else this.#db.prepare("DELETE FROM sent WHERE hash = ?").run(hash);
   }
 
-  rememberFiles(itemId: number, files: { source: string; name: string; destination: string }[]) {
+  rememberFiles(itemId: number, files: { from: string; source: string; name: string; destination: string }[]) {
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
-    for (const f of files) save.run(f.source, itemId, f.name, f.destination);
+    for (const f of files) save.run(JSON.stringify([f.from, f.source]), itemId, f.name, f.destination);
   }
   blocks(): Block[] {
     return this.#db.prepare("SELECT * FROM blocked ORDER BY rowid DESC").all() as unknown as Block[];
@@ -326,13 +326,17 @@ export class Store {
     if (plan) this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('rename', ?)").run(JSON.stringify(plan));
     else this.#db.exec("DELETE FROM settings WHERE key = 'rename'");
   }
-  renameFiles(itemId: number, changes: { identity: string; to: string }[]) {
-    const update = this.#db.prepare("UPDATE imports SET name = ? WHERE itemId = ? AND destination = ?");
-    for (const f of changes) update.run(f.to, itemId, f.identity);
+  renameFiles(itemId: number, changes: { from: string; identity: string; to: string }[]) {
+    const find = this.#db.prepare("SELECT source FROM imports WHERE itemId = ? AND destination = ? AND name = ?");
+    const update = this.#db.prepare("UPDATE imports SET name = ? WHERE source = ?");
+    const rows = changes.map(f => find.all(itemId, f.identity, f.from));
+    rows.forEach((matches, i) => {
+      for (const row of matches) update.run(changes[i]!.to, row.source!);
+    });
   }
-  importedFile(source: string) {
+  importedFile(from: string, source: string) {
     return this.#db.prepare("SELECT path, name, destination FROM imports JOIN items ON items.id = imports.itemId WHERE source = ? AND status = 'have'")
-      .get(source) as { path: string; name: string; destination: string } | undefined;
+      .get(JSON.stringify([from, source])) as { path: string; name: string; destination: string } | undefined;
   }
 
   downloads(): Download[] {

@@ -5,7 +5,7 @@ import type { Config } from "./config.ts";
 import { folders, realFolder } from "./media.ts";
 import { reached } from "./seeding.ts";
 import type { Store } from "./store.ts";
-import { unchanged } from "./transfer.ts";
+import { nodeId, unchanged } from "./transfer.ts";
 import { usenet } from "./usenet.ts";
 
 const key = (file: string) => path.resolve(file).normalize().toLowerCase();
@@ -78,16 +78,23 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
         [...files].some(f => f === key(p) || f.startsWith(key(p) + "/"))));
       return safe;
     }
+    const nodes = new Map<string, string>();
+    function same(file: string, stamp: string) {
+      if (!unchanged(file, stamp)) return false;
+      const current = nodeId(file);
+      if (!nodes.has(file)) nodes.set(file, current);
+      return nodes.get(file) === current;
+    }
     function verified() {
       if (cfg.locked || store.itemIfThere(item.id)?.path !== item.path) return false;
       realFolder(cfg.mediaDir, item.path!);
       return receipt!.files.every(f => {
-        const saved = store.importedFile(f.source);
+        const saved = store.importedFile(f.from, f.source);
         if (!saved || saved.path !== item.path || saved.destination !== f.destination) return false;
         const dest = path.join(saved.path, saved.name);
         realFolder(cfg.mediaDir, path.dirname(dest));
         realFolder(cfg.mediaDir, path.dirname(f.from));
-        return unchanged(dest, f.destination) && (moved || unchanged(f.from, f.source));
+        return same(dest, f.destination) && (moved || same(f.from, f.source));
       });
     }
     if (!verified()) continue;

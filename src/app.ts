@@ -889,7 +889,7 @@ export class App {
             this.store.rememberFiles(item.id, made);
             this.store.log("Upgraded " + item.title + " to " + upgrade.format.toUpperCase(), item.id);
           }, target);
-          return;
+          return item.path!;
         }
         if (latest.status === "have") throw new Error("The book changed during import");
         this.store.together(() => {

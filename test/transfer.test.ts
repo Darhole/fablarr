@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { transfer } from "../src/transfer.ts";
 import { tempDir } from "./fakes.ts";
@@ -18,7 +18,7 @@ for (const code of ["EXDEV", "ENOTSUP", "EACCES", "EPERM", "EEXIST"]) {
     t.mock.method(fs, "link", async () => { throw Object.assign(new Error(code), { code }); });
     await assert.rejects(transfer(target, list, "link", () => {}));
     const fallback = transfer(target, list, "fallback", () => {});
-    if (code === "EXDEV" || code === "ENOTSUP") {
+    if (code === "EXDEV" || code === "ENOTSUP" || code === "EPERM") {
       await fallback;
       assert.equal(readFileSync(target + "/a.epub", "utf8"), "book");
     } else await assert.rejects(fallback);
@@ -46,9 +46,36 @@ test("a move waits for the copy to be on the disk, and keeps the original if tha
     assert.ok(existsSync(list[0]!.from));
     return { sync: async () => { throw new Error("Disk error"); }, close: async () => {} };
   });
+  await assert.rejects(transfer(target, list, "copy", () => assert.fail("Saved it")), /Disk error/);
   await assert.rejects(transfer(target, list, "move", () => assert.fail("Saved it")), /Disk error/);
   assert.equal(readFileSync(list[0]!.from, "utf8"), "book");
   t.mock.restoreAll();
   await transfer(target, list, "move", () => {});
   assert.deepEqual([existsSync(list[0]!.from), readFileSync(target + "/a.epub", "utf8")], [false, "book"]);
+});
+
+test("a move verifies the final location after a staged upgrade", async () => {
+  const { target, list } = sample();
+  await transfer(target, list, "move", () => {
+    renameSync(target, target + "-final");
+    return target + "-final";
+  });
+  assert.ok(!existsSync(list[0]!.from));
+  assert.equal(readFileSync(target + "-final/a.epub", "utf8"), "book");
+});
+
+test("unfinished copies are identified and left alone", async () => {
+  const { target, list } = sample();
+  mkdirSync(target);
+  writeFileSync(target + "/.fablarr-incomplete", "");
+  await assert.rejects(transfer(target, list, "copy", () => {}), /Unfinished copy/);
+  assert.ok(existsSync(target + "/.fablarr-incomplete"));
+});
+
+test("saved fingerprints contain only creation, modification and size", async () => {
+  const { identity } = await import("../src/transfer.ts");
+  const { list } = sample();
+  const file = list[0]!.from;
+  const s = await fs.stat(file, { bigint: true });
+  assert.equal(identity(file), [s.birthtimeNs, s.mtimeNs, s.size].join("/"));
 });

@@ -46,7 +46,7 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
   let size = 0;
   const directories = [];
   for (const folder of dirs) {
-    directories.push([path.relative(dir, folder), lstatSync(folder).ino]);
+    directories.push([path.relative(dir, folder), lstatSync(folder).birthtimeMs]);
     for (const name of readdirSync(folder).sort()) {
       const file = path.join(folder, name);
       const s = lstatSync(file);
@@ -61,7 +61,7 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
     }
   }
   // Finder adds and changes .DS_Store just by looking.
-  const stamp = createHash("sha256").update(JSON.stringify([root.ino, files.filter(f => path.basename(f.name) !== ".DS_Store"), directories])).digest("hex");
+  const stamp = createHash("sha256").update(JSON.stringify([files.filter(f => path.basename(f.name) !== ".DS_Store"), directories])).digest("hex");
   return { dirs, files, stamp, size };
 }
 

@@ -5,11 +5,16 @@ import type { Method } from "./media.ts";
 
 export const incomplete = ".fablarr-incomplete";
 
-/** Leaves out the disk's number, as some disks get a new one at each restart. */
+/** Mounts can assign new device and inode numbers after restart. */
 export function identity(file: string) {
   const s = lstatSync(file, { bigint: true });
   if (!s.isFile()) throw new Error("Expected a regular file");
-  return [s.ino, s.birthtimeNs, s.mtimeNs, s.size].join("/");
+  return [s.birthtimeNs, s.mtimeNs, s.size].join("/");
+}
+
+export function nodeId(file: string) {
+  const s = lstatSync(file, { bigint: true });
+  return s.dev + "/" + s.ino;
 }
 
 export function unchanged(file: string, expected: string) {
@@ -31,7 +36,12 @@ async function flush(file: string) {
 
 /** Reserve the final name exclusively. Even after a restart scans skip unfinished folders. */
 export async function transfer(target: string, sources: { from: string; to: string; size: number }[], method: Method,
-  commit: (files: Imported[]) => void) {
+  commit: (files: Imported[]) => string | void) {
+  let final = target;
+  const nodes = new Map<string, string>();
+  const same = (file: string, original: string, stamp: string) =>
+    unchanged(file, stamp) && nodeId(file) === nodes.get(original);
+  for (const f of sources) nodes.set(f.from, nodeId(f.from));
   const planned = sources.map(f => ({ ...f, source: identity(f.from) }));
   const marker = path.join(target, incomplete);
   const dirs = [target];
@@ -39,6 +49,8 @@ export async function transfer(target: string, sources: { from: string; to: stri
   try {
     mkdirSync(target);
   } catch (e: any) {
+    if (e.code === "EEXIST" && lstatSync(marker, { throwIfNoEntry: false }))
+      throw new Error("Unfinished copy in the library. Check the files before trying again");
     if (e.code === "EEXIST") throw new Error("This book's folder already exists in the library");
     throw e;
   }
@@ -58,7 +70,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       if (!copy) {
         try { await fs.link(from, dest); }
         catch (e: any) {
-          if (!["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(e.code)) throw e;
+          if (!(method === "fallback" && e.code === "EPERM") && !["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(e.code)) throw e;
           if (method !== "fallback") throw new Error("Hard links need a shared disk and mount with hard link support");
           copy = true;
         }
@@ -74,18 +86,20 @@ export async function transfer(target: string, sources: { from: string; to: stri
       }
       const destination = identity(dest);
       made.push({ from, source, name: to, destination });
-      if (method === "move") await flush(dest);
-      if (lstatSync(dest).size !== size || (!copy && source !== destination)) throw new Error("The imported file didn't match the download");
+      nodes.set(dest, nodeId(dest));
+      if (copy) await flush(dest);
+      if (lstatSync(dest).size !== size || (!copy && nodes.get(from) !== nodes.get(dest))) throw new Error("The imported file didn't match the download");
     }
-    if (made.some(f => !unchanged(f.from, f.source) || !unchanged(path.join(target, f.name), f.destination)))
+    if (copy) for (const dir of [...dirs].reverse().concat(path.dirname(target))) await flush(dir).catch(() => {});
+    if (made.some(f => !same(f.from, f.from, f.source) || !same(path.join(target, f.name), path.join(target, f.name), f.destination)))
       throw new Error("Files changed during import");
     unlinkSync(marker);
     marked = false;
-    commit(made);
+    final = commit(made) ?? target;
   } catch (e) {
     for (const f of made) {
       const file = path.join(target, f.name);
-      if (unchanged(file, f.destination)) unlinkSync(file);
+      if (same(file, file, f.destination)) unlinkSync(file);
     }
     for (const dir of dirs.slice(1).reverse()) rmdirSync(dir);
     if (marked && readdirSync(target).some(name => name !== incomplete)) throw e;
@@ -94,10 +108,8 @@ export async function transfer(target: string, sources: { from: string; to: stri
     throw e;
   }
   // A failed unlink must never roll back the only remaining copy.
-  // Not every network disk can do this for a folder.
-  if (method === "move") for (const dir of [...dirs, path.dirname(target)]) await flush(dir).catch(() => {});
   if (method === "move") for (const f of made) {
-    if (!unchanged(f.from, f.source) || !unchanged(path.join(target, f.name), f.destination))
+    if (!same(f.from, f.from, f.source) || !same(path.join(final, f.name), path.join(target, f.name), f.destination))
       throw new Error("Files changed after import. Check Downloads");
     unlinkSync(f.from);
   }

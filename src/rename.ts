@@ -51,7 +51,7 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   if (store.pendingRename()) throw new Error("Check the unfinished rename first");
   mkdirSync(path.dirname(target), { recursive: true });
   const changes = files.filter(f => f.from !== f.to).map(f => ({ ...f, temp: "." + randomUUID() }));
-  const plan = { id, old, target, changes, staged: false, ino: root.ino };
+  const plan = { id, old, target, changes, staged: false, created: root.birthtimeMs };
   store.saveRename(plan);
   try {
     for (const f of changes) move(path.join(old, f.from), path.join(old, f.temp));
@@ -75,7 +75,7 @@ export interface Rename {
   old: string;
   target: string;
   staged: boolean;
-  ino: number;
+  created: number;
   changes: { from: string; to: string; temp: string; identity: string }[];
 }
 
@@ -95,12 +95,12 @@ export function recoverRename(cfg: Folders, store: Store) {
     throw new Error("Restore the previous library paths");
   if (!lstatSync(old, { throwIfNoEntry: false }) && plan.staged) {
     const root = realFolder(cfg.mediaDir, target);
-    if (root.ino !== plan.ino) throw new Error("The book folder changed");
+    if (root.birthtimeMs !== plan.created) throw new Error("The book folder changed");
     realFolder(cfg.mediaDir, path.dirname(old));
     move(target, old);
   }
   const root = realFolder(cfg.mediaDir, old);
-  if (root.ino !== plan.ino) throw new Error("The book folder changed");
+  if (root.birthtimeMs !== plan.created) throw new Error("The book folder changed");
   function restore(from: string, to: string, expected: string) {
     const source = path.join(old, from), dest = path.join(old, to);
     for (const file of [source, dest]) {

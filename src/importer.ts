@@ -232,7 +232,7 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
     return main.length > 0 && main.every(f => {
       const file = source(kind, savePath, f.name, cfg, f.size);
       if (statSync(file).nlink > 1) return true;
-      const saved = store?.importedFile(identity(file));
+      const saved = store?.importedFile(file, identity(file));
       return saved && unchanged(path.join(saved.path, saved.name), saved.destination);
     });
   } catch {
@@ -242,7 +242,7 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Imports the files into a new folder. Undoes only its own files if anything fails. */
 export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
-  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => void = () => {}, beside?: string) {
+  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => string | void = () => {}, beside?: string) {
   const sizes = new Map(files.map(f => [f.name, f.size]));
   const plan = planFiles(item.kind, files, confirmed);
   const main = plan.filter(f => isBook(item.kind, f.to));
