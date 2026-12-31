@@ -14,7 +14,7 @@ When Fablarr recognizes a series, **Show missing books** lists the audiobooks an
 
 Fablarr can delete a book it found in a scan only if the folder is named after the book and holds one book file. Delete others yourself, then press **Check folders**.
 
-Deleted books are listed in **Settings > Media Management > Deleting and upgrades**. Press **Restore** to return one to its original folder. That isn't possible if something else is in the folder now, or the book is on your list again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to the version from before an upgrade, tick **Let Fablarr delete book files** and save. Use **Delete files** on the new version, then **Restore** the old one. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
+Deleted books are listed in **Settings > Media Management > Deleting and upgrades**. Press **Restore** to return one to its original folder. That isn't possible if something else is in the folder now, or if the book is downloading or back in the library. The same goes if you took it off the list and then added it again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to the version from before an upgrade, tick **Let Fablarr delete book files** and save. Use **Delete files** on the new version, then **Restore** the old one. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
 
 ## Format upgrades
 
@@ -57,7 +57,7 @@ A result without a matching client tells you which client to set up. Usenet post
 
 - **Requests:** a book someone asked for, if requests wait for you. Approve it, or decline it with a reason they'll see.
 - **Choose a version:** books with search results to pick from.
-- **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. The book has to be on your wanted list first, including each book in a box set. For the other books in a box set, use **Import another book** under Imported downloads in Activity.
+- **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. The book has to be on your wanted list first. For the other books in a box set, add each to the list, then use **Import another book** under Imported downloads in Activity.
 - **Check books:** something else needs a look, such as a library folder that's gone.
 
 **Ignore** stops Fablarr following a download. It stays in the client with its seeding rules, and Fablarr won't pick it by itself again. Ignored downloads are listed in Activity if you change your mind.

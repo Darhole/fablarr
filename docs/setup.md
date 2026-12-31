@@ -149,7 +149,7 @@ Hard links only work if a library and its downloads are on the same disk **and i
       - /srv/books:/mnt/media/books
 ```
 
-Create the folders below under `/srv` before you save. The settings to match, for a client that isn't in Docker:
+Before you save, create `/srv/audio/Library`, `/srv/audio/Incoming`, `/srv/books/Library` and `/srv/books/Ready` on the server. For a client that isn't in Docker, the settings are:
 
 | Type | Library | Downloads | Download folder on the client |
 |---|---|---|---|
@@ -184,7 +184,7 @@ Choose what happens to a finished torrent and a finished Usenet job:
 [Deleting books](using.md#delete-and-restore-books) and [upgrades](using.md#format-upgrades) both start off, and both need a recycle bin.
 
 1. Back up your library and Fablarr's database.
-2. On the server, make a bin folder for each book type, on the same disk as its library but outside the library and Downloads. With the default folders, make `Recycle/Audiobooks` and `Recycle/Ebooks` inside your media folder. In step 4, those are `/mnt/media/Recycle/Audiobooks` and `/mnt/media/Recycle/Ebooks`. In the two-disk example, make `/srv/audio/Recycle` and `/srv/books/Recycle`, and enter `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`.
+2. On the server, make a bin folder for each book type, on the same disk as its library but outside the library and Downloads. With the default folders, make `Recycle/Audiobooks` and `Recycle/Ebooks` inside your media folder. In step 4, enter them as `/mnt/media/Recycle/Audiobooks` and `/mnt/media/Recycle/Ebooks`. In the two-disk example, make `/srv/audio/Recycle` and `/srv/books/Recycle`, and enter `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`.
 3. In **Settings > Media Management > Deleting and upgrades**, tick what you want. The bin settings then appear.
 4. Enter the bin folders and how many days to keep books. It starts at 30, and 0 keeps them forever. For upgrades, also choose the format that's good enough to stop at.
 5. Press **Save Media Management**.
@@ -281,10 +281,9 @@ Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` privat
 
 ```sh
 mkdir -p -m 700 backups
-docker compose exec fablarr node -e "new (require('node:sqlite').DatabaseSync)('/config/fablarr.db').exec(\"VACUUM INTO '/config/backup.db'\")"
-mv data/backup.db "backups/fablarr-$(date +%Y%m%d-%H%M%S).db"
-docker compose pull
-docker compose up -d
+docker compose exec fablarr node -e "new (require('node:sqlite').DatabaseSync)('/config/fablarr.db').exec(\"VACUUM INTO '/config/backup.db'\")" &&
+  mv data/backup.db "backups/fablarr-$(date +%Y%m%d-%H%M%S).db" &&
+  docker compose pull && docker compose up -d
 ```
 
 Fablarr can stay on while it makes the backup. Copying `fablarr.db` yourself while it's running can miss recent changes. This doesn't include your books, recycle bins, `compose.yml` or secret files, so back those up separately.
