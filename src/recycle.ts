@@ -60,7 +60,8 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
       }
     }
   }
-  const stamp = createHash("sha256").update(JSON.stringify([root.dev, root.ino, files, directories])).digest("hex");
+  // Finder adds and changes .DS_Store just by looking.
+  const stamp = createHash("sha256").update(JSON.stringify([root.ino, files.filter(f => path.basename(f.name) !== ".DS_Store"), directories])).digest("hex");
   return { dirs, files, stamp, size };
 }
 
@@ -74,7 +75,7 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
     throw new Error("Another book uses this folder");
   const { files, stamp, size } = inspect(cfg, dir, kind);
   const main = files.filter(f => isBook(kind, f.name));
-  const known = files.every(f => store.knownFile(item.id, f.name, f.identity));
+  const known = files.every(f => path.basename(f.name) === ".DS_Store" || store.knownFile(item.id, f.name, f.identity));
   if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(item.title)) ||
       files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
     throw new Error("Cannot verify that this folder holds just one book");

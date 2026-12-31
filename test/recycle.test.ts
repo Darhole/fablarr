@@ -144,3 +144,19 @@ test("leaving the list and restoring keeps the book identity and does not touch 
   assert.equal(app.store.item(item.id).path, dir);
   assert.equal(statSync(source).ino, statSync(dir + "/book.pdf").ino);
 });
+
+test("looking at the bin in Finder doesn't stop a restore or its expiry", async () => {
+  const { app, item, dir, layout } = await library();
+  await app.saveLayout(layout);
+  await app.deleteBook(item.id, (await app.deleteBook(item.id))!.token, false);
+  const [entry] = app.store.bin();
+  writeFileSync(entry!.file + "/.DS_Store", "view");
+  await app.restore(entry!.id);
+  assert.ok(existsSync(dir + "/book.pdf"));
+  const again = app.store.items()[0]!;
+  await app.deleteBook(again.id, (await app.deleteBook(again.id))!.token, false);
+  const file = app.store.bin()[0]!.file;
+  writeFileSync(file + "/.DS_Store", "another view");
+  await app.emptyBin(Date.now() + 31 * 86400000);
+  assert.ok(!existsSync(file));
+});

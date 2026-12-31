@@ -37,3 +37,18 @@ test("lack of space stops before copying and a short copy never costs the origin
   assert.ok(!existsSync(target));
   assert.equal(readFileSync(list[0]!.from, "utf8"), "book");
 });
+
+test("a move waits for the copy to be on the disk, and keeps the original if that fails", async t => {
+  const { target, list } = sample();
+  const open = fs.open;
+  t.mock.method(fs, "open", async (file: string) => {
+    if (!file.endsWith(".epub")) return open(file);
+    assert.ok(existsSync(list[0]!.from));
+    return { sync: async () => { throw new Error("Disk error"); }, close: async () => {} };
+  });
+  await assert.rejects(transfer(target, list, "move", () => assert.fail("Saved it")), /Disk error/);
+  assert.equal(readFileSync(list[0]!.from, "utf8"), "book");
+  t.mock.restoreAll();
+  await transfer(target, list, "move", () => {});
+  assert.deepEqual([existsSync(list[0]!.from), readFileSync(target + "/a.epub", "utf8")], [false, "book"]);
+});

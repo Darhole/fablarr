@@ -5,10 +5,11 @@ import type { Method } from "./media.ts";
 
 export const incomplete = ".fablarr-incomplete";
 
+/** Leaves out the disk's number, as some disks get a new one at each restart. */
 export function identity(file: string) {
   const s = lstatSync(file, { bigint: true });
   if (!s.isFile()) throw new Error("Expected a regular file");
-  return [s.dev, s.ino, s.birthtimeNs, s.mtimeNs, s.size].join("/");
+  return [s.ino, s.birthtimeNs, s.mtimeNs, s.size].join("/");
 }
 
 export function unchanged(file: string, expected: string) {
@@ -20,6 +21,12 @@ export interface Imported {
   source: string;
   name: string;
   destination: string;
+}
+
+/** Waits until it's really on the disk, so a power cut can't take the copy after the original is gone. */
+async function flush(file: string) {
+  const handle = await fs.open(file);
+  try { await handle.sync(); } finally { await handle.close(); }
 }
 
 /** Reserve the final name exclusively. Even after a restart scans skip unfinished folders. */
@@ -67,6 +74,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       }
       const destination = identity(dest);
       made.push({ from, source, name: to, destination });
+      if (method === "move") await flush(dest);
       if (lstatSync(dest).size !== size || (!copy && source !== destination)) throw new Error("The imported file didn't match the download");
     }
     if (made.some(f => !unchanged(f.from, f.source) || !unchanged(path.join(target, f.name), f.destination)))
@@ -86,6 +94,8 @@ export async function transfer(target: string, sources: { from: string; to: stri
     throw e;
   }
   // A failed unlink must never roll back the only remaining copy.
+  // Not every network disk can do this for a folder.
+  if (method === "move") for (const dir of [...dirs, path.dirname(target)]) await flush(dir).catch(() => {});
   if (method === "move") for (const f of made) {
     if (!unchanged(f.from, f.source) || !unchanged(path.join(target, f.name), f.destination))
       throw new Error("Files changed after import. Check Downloads");
