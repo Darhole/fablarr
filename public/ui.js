@@ -10,7 +10,9 @@ export function h(tag, props = {}, ...children) {
     else if (key in el) el[key] = value;
     else el.setAttribute(key, value);
   }
-  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  // Some ad blockers break if they see plain text being added, so it goes in as text nodes.
+  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)
+    .map((c) => c instanceof Node ? c : document.createTextNode(c)));
   return el;
 }
 
