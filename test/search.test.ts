@@ -322,10 +322,10 @@ test("a slow save can't undo a newer one", async () => {
   const slow = fetch(`${url}/api/settings`, { method: "POST", headers: { "content-type": "application/json", authorization: "Basic " + btoa(":" + app.cfg.password) }, body: JSON.stringify({
     sitesVersion: app.connections.sitesVersion, siteIds: [1], identities: { 1: sites[0]!.identity }, autoSearch: true, ignoreWords: [] }) });
   await new Promise((r) => setTimeout(r, 50));
-  settings({ ignoreWords: ["newer"] });
+  settings({ autoSearch: false, siteIds: [] }); // a newer save, though it was off already
   answer();
   assert.equal((await slow).status, 400);
-  assert.deepEqual([app.store.settings().autoSearch, app.store.settings().ignoreWords], [false, ["newer"]]);
+  assert.deepEqual([app.store.settings().autoSearch, app.store.settings().siteIds], [false, []]);
 });
 
 test("an indexer added again is a different one", () => {

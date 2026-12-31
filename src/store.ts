@@ -355,7 +355,10 @@ export class Store {
     const row: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'settings'").get();
     return { ...DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
   }
+  /** Counts saves, so a slow one can tell that a newer one finished first, even if it changed nothing. */
+  settingsSaves = 0;
   saveSettings(s: Settings): void {
+    this.settingsSaves++;
     const previous = this.settings();
     if (JSON.stringify(previous.ignoreWords) !== JSON.stringify(s.ignoreWords)) this.matchRevision++;
     if (previous.siteIds.some(id => previous.identities?.[id] !== s.identities?.[id]))
