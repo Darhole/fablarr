@@ -14,7 +14,7 @@
     Ebooks/
   ```
 
-- For qBittorrent, create two categories, `Audiobooks` and `Ebooks`, saving to the two `Downloads` folders above.
+- Choose how your [download client](#download-client) will distinguish audiobooks from ebooks. The default category or label names are `Audiobooks` and `Ebooks`. Deluge uses the two save folders instead.
 - Optional: a free [Hardcover API key](https://hardcover.app/account/api/keys/new?scope=read:catalog). It fills in series, mostly for ebooks. It only needs the `read:catalog` permission.
 
 ## Install
@@ -63,7 +63,7 @@ Finish active downloads before switching clients. Changing the client or address
 
 ## Media Management
 
-In **Settings > Media Management**, set each library and download folder as Fablarr sees it. Use absolute paths under `/mnt/media` (or `MEDIA_DIR`). Keep all four folders separate. Use real directories without symbolic links. Give Fablarr read access to downloads and write access to libraries. Set separate categories or labels for the two book types.
+In **Settings > Media Management**, set each library and download folder as Fablarr sees it. Use absolute paths under `/mnt/media` (or `MEDIA_DIR`). Keep all four folders separate. Use real directories without symbolic links. Give Fablarr read access to downloads and write access to libraries. Use different category or label names for the two book types. For Deluge, leave the names at their defaults and give each type a dedicated download folder.
 
 Choose how to name **new book folders** for each type. The default uses `Author/Series/02 - Title` for numbered series and `Author/Title` for standalone books. The other choices always use `Author/Title` or `Author/Author - Title`. Original filenames stay intact. Saving scans the libraries without reorganizing existing files.
 
@@ -117,7 +117,7 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | | Used when there's no API key |
 | `HARDCOVER_API_KEY` | | Optional |
 | `MEDIA_DIR` | `/mnt/media` | The media folder as Fablarr sees it |
-| `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The same folder as qBittorrent sees it |
+| `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | Media root as the download client sees it. A remote path for a book type takes precedence |
 | `DATA_DIR` | `/config` | Where it keeps its records |
 | `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
 | `ALLOWED_HOSTS` | | Extra names you open it with, separated by commas. IP addresses, `localhost` and `.local` names always work |
@@ -181,7 +181,7 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Transmission refuses the connection | Check the RPC username and password, the full `/transmission/rpc` path and the server’s allowed hosts and addresses. Allow only the network or host that needs access. |
 | Deluge refuses the password or reports no connection | Use the Web UI password and the `/json` path. Open the Web UI and connect it to the intended daemon. |
 | rTorrent refuses the request | Check the proxy’s HTTP Basic login and XML-RPC path, usually `/RPC2`. Keep the raw SCGI socket private. |
-| Test works but a job is missing from Activity | Check the [client’s category, label or save folder](#download-client), then allow 20 seconds. For Deluge, the job’s save path must match the configured download folder exactly. |
+| Test works but a job is missing from Activity | Check [how your client identifies manual downloads](using.md#torrents-you-add-yourself), then allow 20 seconds. For Deluge, the job’s save path must match the configured download folder exactly. |
 | rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
 | "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
 | Import fails with `EXDEV` | Mount the common parent of the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. |

@@ -40,8 +40,8 @@ What's downloading, what's been imported or ignored, and a history.
 
 ## Settings
 
-- **Connections** lets you test and save Prowlarr, your download client and Hardcover separately. Save one before editing the next. Leave a saved secret blank to keep it. For a different address, enter the login again.
-- **[Media Management and Remote Path Mappings](setup.md#media-management)** control each library, download folder, category, naming style and client path. Press **Save folders** for both sections.
+- **Connections** lets you test and save Prowlarr, your download client and Hardcover separately. Save one before editing the next. Leave a saved secret blank to keep it. Enter the login again when you change the client or its address.
+- **[Media Management and Remote Path Mappings](setup.md#media-management)** let you choose folders, naming styles and client paths for each book type. Set categories or labels here if your client uses them. Press **Save folders** for both sections.
 - **Fablarr password** lets you change it with the current one. [Forgot it?](setup.md#change-or-reset-the-password)
 
 - **Sites to search:** only the ones you tick are ever searched.
@@ -62,4 +62,11 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 
 ## Torrents you add yourself
 
-Use the [configured category or label](setup.md#download-client) and matching download folder. In Deluge only the folder matters. If the name clearly matches a wanted book, Fablarr imports it when it finishes. Otherwise it appears in Review.
+Use the download folder you chose for audiobooks or ebooks in **Settings > Media Management**. Then check how your client identifies the book type.
+
+- **qBittorrent** — Assign the matching category.
+- **Transmission** — Apply the matching label.
+- **Deluge** — Set the job’s save path to the exact download folder for that type. Fablarr follows every job there, so keep unrelated downloads elsewhere.
+- **rTorrent** — Use the matching `custom1` label.
+
+Fablarr checks the client every 20 seconds, even while searching is locked. If the torrent name clearly matches one wanted book, Fablarr imports it when it finishes. For an unclear match, open **Review > Match files**. If the job never appears, check the [client settings and folder mappings](setup.md#if-somethings-wrong).

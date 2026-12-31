@@ -11,7 +11,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 - **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person.
-- **By hand too:** torrents you add to the client yourself are matched to your list.
+- **Manual downloads** — Fablarr checks [torrents you add yourself](docs/using.md#torrents-you-add-yourself) against your wanted list. If the match is unclear, you can choose the book in Review.
 
 It works on phones and computers, in light and dark. It has no packages to install and no build step: only Node 24 or newer, or Docker.
 
@@ -19,7 +19,14 @@ It works on phones and computers, in light and dark. It has no packages to insta
 
 Copy the example Compose file, set your account, folders and network, then start the container. Use the code in its log to set a password and connect your services in Settings. The [setup guide](docs/setup.md) walks through each step.
 
-Choose qBittorrent, Transmission 4, Deluge 2 or rTorrent. [Configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks, even on different disks. Each library and its downloads must share a filesystem. The three newer client integrations have been tested with simulated responses only.
+Choose one [download client](docs/setup.md#download-client) and [configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks. The two formats can live on different disks. Each library and its downloads must share a filesystem and a common Docker mount.
+
+| Download client | How Fablarr recognizes book downloads |
+|---|---|
+| qBittorrent | Category |
+| Transmission 4 | Label |
+| Deluge 2 | Dedicated save folder |
+| rTorrent | `custom1` label |
 
 <details>
 <summary>See the setup screens</summary>
@@ -61,7 +68,7 @@ A new install can look up books, but it can't search torrent sites or download a
 
 ## What to expect
 
-- This is a hobby project, made for one home server and tested on that one: a Mac with Docker, Prowlarr, qBittorrent and Silo.
+- Fablarr started on a Mac running Docker, Prowlarr, qBittorrent and Silo. Transmission, Deluge and rTorrent have been tested with simulated responses only.
 - Most of the code was written by AI, with the owner deciding what it should do. AI models reviewed it too, and it has automatic tests. No professional has audited it.
 - There's no promise of help, fixes or new features.
 - You're responsible for what you download, and for following the law and the rules of every site you use it with, including any on automated tools.
@@ -71,4 +78,4 @@ A new install can look up books, but it can't search torrent sites or download a
 
 Fablarr is free software under the [GNU AGPL](LICENSE), version 3 or later. You can use, change and share it. If you share a changed version, or let others use one over a network, you have to offer them its source code under the same license. It comes with no warranty.
 
-It isn't connected with Sonarr, Radarr, Prowlarr, qBittorrent, Silo or the book sites it looks things up on.
+Fablarr is an independent project. It has no affiliation with the apps or book catalogues mentioned here.

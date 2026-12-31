@@ -30,4 +30,4 @@ The lock stops new torrent searches and downloads. Catalogue lookups, library sc
 
 ## Why did Test pass but my book never appeared?
 
-Test checks connectivity. Check the job’s category or label, its final save folder and the library permissions. Deluge matches the save folder alone. See [troubleshooting](docs/setup.md#if-somethings-wrong).
+Test checks connectivity. Check [how your client identifies book downloads](docs/using.md#torrents-you-add-yourself), the final save path and the library permissions. See [troubleshooting](docs/setup.md#if-somethings-wrong).

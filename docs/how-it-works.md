@@ -6,7 +6,8 @@
 2. Fablarr asks Prowlarr to search the ticked sites, first for title and author, then for the title alone if nothing came back.
 3. Each result is judged as a match, unsure or no.
 4. The best match goes through Prowlarr to the chosen client. Fablarr requests unlimited seeding in qBittorrent. Check the seeding rules in other clients.
-5. Every 20 seconds Fablarr reads the client's list. When a download finishes, its files are hard-linked into the library.
+5. Every 20 seconds Fablarr checks the configured categories, labels or save folders. It also [matches downloads you added yourself](using.md#torrents-you-add-yourself).
+6. For a finished download, Fablarr translates the client’s path to the local download folder for that book type and hard-links the selected files into its library.
 
 ## How a release is judged
 
@@ -20,14 +21,14 @@ Among matches, the most seeders wins. A release with no seeders, or whose site d
 
 ## Where books go
 
-The [defaults](setup.md#media-management) can be changed independently for audiobooks and ebooks.
+Each book type has its own [library folder and naming style](setup.md#media-management). With the default series layout, an audiobook goes here.
 
 ```
 Audiobooks/Author/Series/02 - Title/
 Audiobooks/Author/Title/              (no series)
 ```
 
-Ebooks use the same layout in `Ebooks/`. An existing folder is reused when only the spelling differs, such as "J.K." and "J. K.". Discs become `Disc 1`, `Disc 2` and so on.
+Ebooks default to the same layout in `Ebooks/`. The other naming styles skip the series folder and use either the title alone or the author and title together. An existing folder is reused when only the spelling differs, such as "J.K." and "J. K.". Discs become `Disc 1`, `Disc 2` and so on.
 
 If a download could be more than one book, Fablarr asks rather than guesses.
 
