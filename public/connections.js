@@ -12,8 +12,8 @@ function connection(service, title, fields, reload) {
   const inputs = {};
   const result = notice("");
   const controls = [];
-  if (service !== "hardcover") controls.push(line("Leave a saved login blank to keep it. Enter it again if you change the address.",
-    service === "prowlarr" && "A new address clears search results and turns off its indexers and automatic search."));
+  if (service !== "hardcover") controls.push(line("Leave a saved login blank to keep it. Enter it again if you change the address." +
+    (service === "prowlarr" ? " A new address clears search results and turns off its indexers and automatic search." : "")));
   for (const [name, label] of Object.entries(labels)) {
     if (!name.startsWith(service.toUpperCase() + "_")) continue;
     const { fixed, value, saved } = fields[name];
