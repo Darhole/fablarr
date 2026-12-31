@@ -1,4 +1,5 @@
 import { Connections, type Service } from "./connections.ts";
+import { Discord } from "./discord.ts";
 import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
 import { existsSync } from "node:fs";
@@ -41,6 +42,7 @@ export class App {
   readonly cfg: Config;
   readonly store: Store;
   readonly connections: Connections;
+  readonly discord: Discord;
   lookup: Lookup;
   prowlarr: Prowlarr;
   indexers = new Indexers();
@@ -61,6 +63,7 @@ export class App {
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
     this.password = new Password(cfg, this.store);
+    this.discord = new Discord(cfg.discordUrl, this.store);
     this.lookup = new Lookup(cfg);
     this.prowlarr = new Prowlarr(cfg.prowlarr, cfg.locked);
     this.downloader = client(cfg);

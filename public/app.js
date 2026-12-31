@@ -1,4 +1,5 @@
 import { connections } from "./connections.js";
+import { discord } from "./discord.js";
 import { directIndexers } from "./indexers.js";
 import { $, notice, h, button, api, toast, refresh, state, icon, line, rows, kindName, kindSwitch, cover, openDialog, closeDialog } from "./ui.js";
 import { library } from "./library.js";
@@ -207,7 +208,7 @@ function settings() {
       if (askSettings) await api("POST", "/ask-settings", askSettings());
       await refresh(false);
       toast("Settings saved");
-    }, { class: "main" }), connections())];
+    }, { class: "main" }), connections(), discord())];
 }
 
 const nav = document.querySelector("nav");
@@ -248,7 +249,7 @@ function draw() {
   document.title = names[page()] + " · Fablarr";
   $("page").replaceChildren(...pages[page()]());
 }
-const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover" };
+const serviceNames = { folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover", discord: "Discord" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";

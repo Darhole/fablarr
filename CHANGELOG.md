@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Discord
+
+- Settings > Discord posts new, approved, declined and ready book requests to a channel through a webhook. It's off until you add one.
+
 ### Indexers and Usenet
 
 - Existing Prowlarr selections and torrent jobs continue without setup. Add direct Torznab or Newznab connections in [Indexers](docs/setup.md#indexers). New addresses start off. Test works while an indexer is off once Fablarr is unlocked.

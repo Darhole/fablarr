@@ -54,6 +54,8 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Each profile can run two catalogue lookups at once and 30 a minute. Up to six profiles can look up books at once, with 120 lookups a minute in all. Asking only adds a book to the wanted list, and what the app gets back never names releases, protocols, indexers or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
 
+**Discord.** Off until you save a webhook. A post holds the book's title, author, year and cover address, the type, and the names of the people who asked. A declined request's reason stays private. Only the webhook's number and token are kept, so posts can only go to Discord, and the page never gets them back. Posts can't ping anyone.
+
 ## What it talks to
 
 | Service | For | What it's sent |
@@ -83,6 +85,7 @@ Covers load in your browser straight from the last four.
 | `src/media.ts` | Paths, categories and folder checks |
 | `src/store.ts` | Its records, in one SQLite file |
 | `src/requests.ts` | What other people ask for, and their limits |
+| `src/discord.ts` | Posts about requests, sent through a Discord webhook |
 | `src/server.ts` | The page's API, the request API, the password, and checks on what comes in |
 | `src/http.ts`, `src/errors.ts` | Limits on what's read, and which errors people may see |
 | `public/setup.html`, `public/setup.js` | First visit, setup code and password |

@@ -196,6 +196,14 @@ To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
 
 Keep the request key private. Anyone with it can ask for books as a Silo admin, or see and withdraw other people's requests. It doesn't open Fablarr's own page.
 
+### Post requests to Discord
+
+1. In Discord, open the settings of the channel you want and go to Integrations > Webhooks. Make a webhook and copy its URL.
+2. In Fablarr, go to Settings > Discord, below the connections. Paste the URL and press **Test**. A short message appears in the channel.
+3. Choose what to post and press **Save Discord**.
+
+Silo's own webhook can post in the same channel. Everyone who can read the channel sees who asked for what. Anyone with the webhook's URL can post there, so keep it private.
+
 ## Update and back up
 
 Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include indexer keys. Back up `compose.yml` and any secret files separately. The database backup does not include your books.

@@ -178,7 +178,7 @@ export function createWebServer(app: App): Server {
 
     if (route === "GET /state") {
       const locked = app.cfg.locked;
-      const problems = { ...app.problems, folders: app.folders, categories: app.categories, hardcover: app.lookup.hardcover.problem };
+      const problems = { ...app.problems, folders: app.folders, categories: app.categories, hardcover: app.lookup.hardcover.problem, discord: app.discord.problem };
       // The page asks every few seconds and says what it already has, so a long list is only put together again once something changes.
       const version = digest(JSON.stringify([started, store.revision(), locked, problems, app.indexers.problems])).toString("hex");
       if (url.searchParams.get("have") === version) return null;
@@ -194,6 +194,10 @@ export function createWebServer(app: App): Server {
       return list.map(s => ({ ...s, selected: s.enabled && siteIds.includes(s.id) && identities?.[s.id] === s.identity }));
     }
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
+    if (route === "GET /discord") {
+      const { hook, events } = store.discord();
+      return { saved: Boolean(hook), events };
+    }
     if (route === "GET /items/<id>") {
       const item = store.item(id);
       return { ...item, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
@@ -231,6 +235,12 @@ export function createWebServer(app: App): Server {
       return { key: store.requestKey() };
     }
     if (route === "DELETE /request-key") return store.saveRequestKey(null);
+    if (route === "POST /discord/test") return app.discord.test(data.url);
+    if (route === "POST /discord") {
+      const on = (event: string) => data.events?.[event] === true;
+      return app.discord.save(data.url, { asked: on("asked"), approved: on("approved"), declined: on("declined"), ready: on("ready") });
+    }
+    if (route === "DELETE /discord") return app.discord.remove();
     if (route === "POST /asks/<id>/approve") return requests.decide(id, true, null);
     if (route === "POST /asks/<id>/decline") return requests.decide(id, false, optional(data.reason, 300));
     if (route === "POST /people")

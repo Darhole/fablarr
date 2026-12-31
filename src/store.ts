@@ -1,3 +1,4 @@
+import { DISCORD_DEFAULTS, type DiscordSettings } from "./discord.ts";
 import type { Direct } from "./indexers.ts";
 // The app's own records, in one SQLite file.
 import { mkdirSync } from "node:fs";
@@ -60,6 +61,8 @@ export interface StoredAsk {
   added: boolean;
   /** It uses one of the person's places, as joining a book already there doesn't. */
   counts: boolean;
+  /** The book being ready has been noted, so it's only announced once. */
+  told: boolean;
   askedAt: number;
 }
 
@@ -94,10 +97,14 @@ export class Store {
         id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, book TEXT NOT NULL,
         itemId INTEGER, status TEXT NOT NULL, reason TEXT, added INTEGER NOT NULL, counts INTEGER NOT NULL, askedAt INTEGER NOT NULL,
         UNIQUE (person, kind, key));
+      CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, body TEXT NOT NULL);
     `);
     this.#addColumn("items", "format", "TEXT");
     this.#addColumn("items", "size", "INTEGER");
     this.#addColumn("history", "itemId", "INTEGER");
+    // Books that were ready before Fablarr could post about them aren't news.
+    if (this.#addColumn("asks", "told", "INTEGER NOT NULL DEFAULT 0"))
+      this.#db.exec("UPDATE asks SET told = 1 WHERE itemId IN (SELECT id FROM items WHERE status = 'have')");
     this.together(() => this.#upgrade());
     // A grab that was cut off leaves a book with no download behind it.
     this.#db.exec(`UPDATE items SET status = 'wanted', note = NULL WHERE status = 'downloading'
@@ -138,9 +145,10 @@ export class Store {
   }
 
   /** Brings a file made by an earlier version up to date. */
-  #addColumn(table: string, column: string, type: string): void {
+  #addColumn(table: string, column: string, type: string): boolean {
     const has = this.#db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
     if (!has) this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    return !has;
   }
 
   /** Goes up with every change to the records, so it's the same only if nothing changed. */
@@ -301,21 +309,44 @@ export class Store {
         JOIN people ON people.id = asks.person LEFT JOIN items ON items.id = asks.itemId
         WHERE (?1 IS NULL OR person = ?1) AND (?2 IS NULL OR asks.status = ?2) ORDER BY asks.id DESC`)
       .all(person, status);
-    return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added, counts: !!r.counts }));
+    return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added, counts: !!r.counts, told: !!r.told }));
   }
-  addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt" | "itemStatus">): number {
+  addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt" | "itemStatus" | "told">): number {
     const result = this.#db
       .prepare("INSERT INTO asks (person, kind, key, book, itemId, status, added, counts, askedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(a.person, a.kind, a.key, JSON.stringify(a.book), a.itemId, a.status, Number(a.added), Number(a.counts), Date.now());
     return Number(result.lastInsertRowid);
   }
-  updateAsk(ask: StoredAsk, change: Partial<Pick<StoredAsk, "status" | "itemId" | "reason" | "added" | "counts">>): void {
+  updateAsk(ask: StoredAsk, change: Partial<Pick<StoredAsk, "status" | "itemId" | "reason" | "added" | "counts" | "told">>): void {
     const a = { ...ask, ...change };
-    this.#db.prepare("UPDATE asks SET status = ?, itemId = ?, reason = ?, added = ?, counts = ? WHERE id = ?")
-      .run(a.status, a.itemId, a.reason, Number(a.added), Number(a.counts), a.id);
+    this.#db.prepare("UPDATE asks SET status = ?, itemId = ?, reason = ?, added = ?, counts = ?, told = ? WHERE id = ?")
+      .run(a.status, a.itemId, a.reason, Number(a.added), Number(a.counts), Number(a.told), a.id);
   }
   removeAsk(id: number): void {
     this.#db.prepare("DELETE FROM asks WHERE id = ?").run(id);
+  }
+
+  /** Requests whose books have turned up since the last call, together for each book. */
+  newlyReady(): StoredAsk[][] {
+    const ready = "status = 'approved' AND told = 0 AND itemId IN (SELECT id FROM items WHERE status = 'have')";
+    if (!this.#db.prepare(`SELECT 1 FROM asks WHERE ${ready} LIMIT 1`).get()) return [];
+    const asks = this.asks(null, "approved").filter((a) => !a.told && a.itemStatus === "have").reverse();
+    this.#db.exec(`UPDATE asks SET told = 1 WHERE ${ready}`);
+    return [...Map.groupBy(asks, (a) => a.itemId).values()];
+  }
+
+  /** Discord posts that haven't been sent yet. */
+  addPost(body: string, now = Date.now()): void {
+    this.#db.prepare("INSERT INTO posts (at, body) VALUES (?, ?)").run(now, body);
+  }
+  nextPost(): { id: number; body: string } | undefined {
+    return this.#db.prepare("SELECT id, body FROM posts ORDER BY id LIMIT 1").get() as any;
+  }
+  removePost(id: number): void {
+    this.#db.prepare("DELETE FROM posts WHERE id = ?").run(id);
+  }
+  forgetPosts(before: number): void {
+    this.#db.prepare("DELETE FROM posts WHERE at < ?").run(before);
   }
 
   /** How many books each series has, and when that was looked up. */
@@ -397,6 +428,15 @@ export class Store {
   }
   saveAskSettings(s: AskSettings): void {
     this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('asks', ?)").run(JSON.stringify(s));
+  }
+
+  discord(): DiscordSettings {
+    const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'discord'").get();
+    return row ? JSON.parse(String(row.value)) : DISCORD_DEFAULTS;
+  }
+  saveDiscord(s: DiscordSettings | null): void {
+    if (s) this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('discord', ?)").run(JSON.stringify(s));
+    else this.#db.exec("DELETE FROM settings WHERE key = 'discord'; DELETE FROM posts");
   }
 
   /** What other apps send to ask for books. Null until the owner makes one, and then none can. */

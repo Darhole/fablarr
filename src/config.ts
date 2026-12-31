@@ -34,6 +34,7 @@ export interface Config {
   audibleUrl: string;
   openLibraryUrl: string;
   appleUrl: string;
+  discordUrl: string;
   /** Optional. Without a key, Hardcover is left out. */
   hardcover: { url: string; apiKey: string };
 }
@@ -60,6 +61,7 @@ export function loadConfig(): Config {
     audibleUrl: "https://api.audible.com",
     openLibraryUrl: "https://openlibrary.org",
     appleUrl: "https://itunes.apple.com",
+    discordUrl: "https://discord.com",
     hardcover: {
       url: "https://api.hardcover.app/v1/graphql",
       apiKey: read("HARDCOVER_API_KEY").replace(/^Bearer\s+/i, ""),

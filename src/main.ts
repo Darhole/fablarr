@@ -17,6 +17,7 @@ async function every(seconds: number, job: () => Promise<void>) {
     await new Promise((r) => setTimeout(r, seconds * 1000));
   }
 }
+void every(5, () => app.discord.work());
 void every(20, () => app.checkDownloads());
 void every(60, () => app.autoSearch());
 void every(15, () => app.fillDetails());

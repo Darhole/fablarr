@@ -55,6 +55,7 @@ Fablarr follows Usenet jobs it sent itself. If a job fails or needs a password, 
 - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
 - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
 - **Requests from other people:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Below that, everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit, which saves by itself.
+- **Discord:** posts new, approved, declined and ready requests to a channel. You choose which. If Discord can't be reached, Fablarr keeps trying for a day. [How to set it up](setup.md#post-requests-to-discord).
 
 ## Requests from other people
 

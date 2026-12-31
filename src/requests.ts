@@ -134,7 +134,7 @@ export class Requests {
     let id: number;
     if (before && known) { // declined once, but on the list now
       id = before.id;
-      store.updateAsk(before, { status: "approved", itemId: known.id, reason: null, added: false, counts: false });
+      store.updateAsk(before, { status: "approved", itemId: known.id, reason: null, added: false, counts: false, told: false });
     } else {
       const waits = !known && !person.admin && store.askSettings().askFirst;
       const item = waits ? null : (known ?? this.#app.add(kind, book));
@@ -147,6 +147,7 @@ export class Requests {
     const updated = store.asks(person.id);
     const ask = updated.find((a) => a.id === id)!;
     store.log(`${person.name} asked for ${book.title} (${kind})`, ask.itemId);
+    if (ask.itemStatus !== "have") this.#app.discord.tell("asked", ask); // or else it's about to be announced as ready
     return { request: this.#view(ask), me: this.#me(person, updated) };
   }
 
@@ -179,10 +180,14 @@ export class Requests {
     const { store } = this.#app;
     const ask = store.asks(null, "waiting").find((a) => a.id === id);
     if (!ask) throw new Error("That request isn't waiting any more");
-    if (!yes) return store.updateAsk(ask, { status: "declined", reason });
+    if (!yes) {
+      store.updateAsk(ask, { status: "declined", reason });
+      return this.#app.discord.tell("declined", { ...ask, status: "declined" });
+    }
     const item = this.#app.add(ask.kind, ask.book);
     const added = item.status === "wanted"; // or else it turned out to be in the library
     store.updateAsk(ask, { status: "approved", itemId: item.id, added, counts: added });
+    if (item.status !== "have") this.#app.discord.tell("approved", { ...ask, status: "approved" });
   }
 
   // Working things out
