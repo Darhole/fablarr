@@ -82,7 +82,7 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
       files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
     throw new Error("Cannot verify that this folder holds just one book");
   const token = createHash("sha256").update(JSON.stringify([item.id, dir, stamp, folders(cfg, kind).bin])).digest("hex");
-  return { dir, stamp, size, count: files.length, token };
+  return { dir, stamp, size, known, count: files.length, token };
 }
 
 function inside(cfg: Folders, move: Move) {
@@ -138,7 +138,8 @@ function run(cfg: Folders, store: Store, moves: Move[], finish: () => void) {
 }
 
 export function recycle(cfg: Folders, store: Store, item: Item, token: string, finish: () => void, replacement?: string) {
-  const { dir, stamp, token: current } = ownBook(cfg, store, item);
+  const { dir, stamp, token: current, known } = ownBook(cfg, store, item);
+  if (replacement && !known) throw new Error("Cannot verify the current edition");
   if (current !== token) throw new Error("The book or settings changed. Check again");
   const { kind } = item;
   const id = new Date().toISOString().slice(0, 10) + "-" + randomUUID();
@@ -152,7 +153,7 @@ export function recycle(cfg: Folders, store: Store, item: Item, token: string, f
 }
 
 function checkPath(cfg: Folders, entry: Entry) {
-  const { item, file, id, stamp } = entry;
+  const { item, file, id } = entry;
   if (!/^\d{4}-\d\d-\d\d-[a-f0-9-]{36}$/.test(id) || file !== path.join(binFolder(cfg, item.kind), id))
     throw new Error("Restore the original recycle bin path");
 }

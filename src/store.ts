@@ -93,6 +93,7 @@ export class Store {
       CREATE INDEX IF NOT EXISTS triesByBook ON tries(itemId, at);
       CREATE TABLE IF NOT EXISTS bin (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sent (hash TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS editions (itemId INTEGER PRIMARY KEY, title TEXT);
       CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, itemId INTEGER, name TEXT, destination TEXT);
       CREATE INDEX IF NOT EXISTS importsByBook ON imports(itemId);
       CREATE TABLE IF NOT EXISTS downloads (
@@ -270,7 +271,12 @@ export class Store {
     else this.#db.prepare("DELETE FROM sent WHERE hash = ?").run(hash);
   }
 
-  rememberFiles(itemId: number, files: { from: string; source: string; name: string; destination: string }[]) {
+  edition(itemId: number) {
+    return this.#db.prepare("SELECT title FROM editions WHERE itemId = ?").get(itemId)?.title as string | undefined;
+  }
+  rememberFiles(itemId: number, files: { from: string; source: string; name: string; destination: string }[], title: string) {
+    this.#db.prepare("INSERT OR REPLACE INTO editions VALUES (?, ?)").run(itemId, title);
+    this.#db.prepare("DELETE FROM imports WHERE itemId = ?").run(itemId);
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
     for (const f of files) save.run(JSON.stringify([f.from, f.source]), itemId, f.name, f.destination);
   }

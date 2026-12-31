@@ -4,11 +4,11 @@ import { App } from "../src/app.ts";
 import { blocked, blockedNote, retryLimit } from "../src/failures.ts";
 import { addByHand, harbor, serveApp, setup, signedIn } from "./setup.ts";
 
-async function downloads(autoSearch = true) {
+async function downloads(autoSearch = true, retryTorrent = true) {
   const ctx = await setup(() => ["M4B", "M4B English", "Unabridged M4B", "M4B 2019", "M4B Part 1"].map((suffix, i) => ({
     title: "The Glass Harbor Mira J. Holloway " + suffix, seeders: 10 - i, file: i + ".m4b",
   })));
-  ctx.settings({ retryTorrent: true, autoSearch });
+  ctx.settings({ retryTorrent, autoSearch });
   const item = ctx.app.add("audiobook", harbor);
   assert.ok(await ctx.app.searchAndGrab(item.id));
   return { ...ctx, item };
@@ -120,4 +120,26 @@ test("a manual search resumes a book returned to Wanted", async () => {
   app.store.updateItem(item.id, { lastSearch: -1 });
   await app.search(item.id);
   assert.ok(app.store.item(item.id).lastSearch! > 0);
+});
+
+test("turning on retries counts the current download toward the limit", async () => {
+  const { app, item, qbit, settings } = await downloads(true, false);
+  settings({ autoSearch: true, retryTorrent: true });
+  for (let i = 0; i < 3; i++) {
+    qbit.torrents[i]!.state = "error";
+    await app.checkDownloads();
+  }
+  assert.equal(app.store.tries(item.id), 3);
+  assert.equal(qbit.torrents.length, 3);
+});
+
+test("search responses mark blocked releases once", async t => {
+  const { app, item } = await downloads();
+  const mark = t.mock.method(app, "marked");
+  const base = await serveApp(app);
+  const res = await signedIn(base + "/api/items/" + item.id + "/search", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+  });
+  assert.equal(res.status, 200);
+  assert.equal(mark.mock.callCount(), 1);
 });

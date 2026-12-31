@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
+import { identity } from "../src/transfer.ts";
 import { finish } from "./fakes.ts";
 import { harbor, setup, book } from "./setup.ts";
 import { improvement } from "../src/upgrades.ts";
 import { ownBook } from "../src/recycle.ts";
 
 const title = "The Glass Harbor Mira J. Holloway Tom Reyes English 2019 M4B";
-async function library() {
+async function library(original = title.replace("M4B", "MP3")) {
   const ctx = await setup(() => [{ title, seeders: 5, file: "new.m4b" }]);
   const { app, cfg } = ctx;
   const dir = cfg.mediaDir + "/Audiobooks/Mira J. Holloway/The Glass Harbor";
@@ -19,6 +20,11 @@ async function library() {
   const b = app.store.addItem("audiobook", { ...harbor, language: "English" }, "have", dir);
   app.scan();
   const item = app.store.item(b.id);
+  if (original) {
+    const from = dir + "/original.mp3";
+    const files = [{ from, name: "original.mp3", source: identity(from), destination: identity(from) }];
+    app.store.rememberFiles(item.id, files, original);
+  }
   const layout = app.connections.media(cfg);
   layout.audiobook = { ...layout.audiobook, upgrade: true, bin };
   return { ...ctx, dir, bin, item, layout };
@@ -154,4 +160,42 @@ test("all new features off leaves the library, client and search untouched", asy
   assert.equal(prowlarr.searches.length, 0);
   assert.equal(qbit.torrents.length, 1);
   assert.equal(readFileSync(dir + "/original.mp3", "utf8"), "old");
+});
+
+test("scans, a different narrator and unverified imports cannot authorize a replacement", async () => {
+  for (const old of ["", "MP3", title.replace("M4B", "MP3").replace("Tom Reyes", "Ava North")]) {
+    const { app, layout, item, prowlarr } = await library(old);
+    await app.saveLayout(layout);
+    await assert.rejects(app.upgrade(item.id), /eligible/);
+    assert.equal(prowlarr.searches.length, 0);
+  }
+});
+
+test("an upgrade swaps cleanup receipts only when the import commits", async () => {
+  const { app, cfg, layout, item, qbit } = await library();
+  await app.saveLayout(layout);
+  const hash = "d".repeat(40);
+  app.store.saveDownload({ hash, name: "old", kind: item.kind, status: "imported", itemId: item.id, note: null, progress: 1 });
+  app.store.saveSent(hash, { client: "qBittorrent", url: cfg.qbit.url, tag: "", rules: app.store.rules(),
+    receipt: { itemId: item.id, path: "old", files: [] } });
+  await app.upgrade(item.id);
+  assert.ok(app.store.sent(hash)?.receipt);
+  const job = qbit.torrents[0]!;
+  finish(job, cfg.mediaDir, cfg.qbitMediaDir, ["new.m4b"]);
+  await app.checkDownloads();
+  assert.ok(!app.store.sent(hash)?.receipt);
+  assert.equal(app.store.sent(job.hash)?.receipt?.files.length, 1);
+  assert.equal(app.store.edition(item.id), title);
+});
+
+test("failed upgrades wait for the normal schedule", async () => {
+  const { app, layout, item, qbit, settings, prowlarr } = await library();
+  await app.saveLayout(layout);
+  settings({ retryTorrent: true, autoSearch: true });
+  await app.upgrade(item.id);
+  const before = prowlarr.searches.length;
+  qbit.torrents[0]!.state = "error";
+  await app.checkDownloads();
+  assert.equal(app.store.blocks().length, 1);
+  assert.equal(prowlarr.searches.length, before);
 });

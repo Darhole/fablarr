@@ -547,15 +547,9 @@ export class App {
     }
     if (sent) {
       sent.attempt = attempt(release, item.id, hash);
-      if (tracking) this.store.tried(item.id);
+      this.store.tried(item.id);
     }
-    if (sent && upgrade) {
-      sent.upgrade = upgrade;
-      for (const d of this.store.downloads()) if (d.itemId === item.id && d.status === "imported") {
-        const older = this.store.sent(d.hash);
-        if (older?.receipt) this.store.saveSent(d.hash, { ...older, receipt: undefined });
-      }
-    }
+    if (sent && upgrade) sent.upgrade = upgrade;
     this.store.saveSent(hash, sent);
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
     this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
@@ -603,10 +597,11 @@ export class App {
       this.#ready();
       const item = this.store.item(id);
       const allowed = () => automaticAt === undefined || this.store.settings().autoSearch;
-      if (!allowed() || !upgradable(this.cfg, item)) throw new Error("This book isn't eligible for an upgrade");
+      if (!allowed() || !upgradable(this.cfg, item, this.store)) throw new Error("This book isn't eligible for an upgrade");
       if (this.store.downloads().some(d => d.itemId === id && d.status === "downloading")) return false;
       if (automaticAt !== undefined && (item.lastSearch ?? 0) >= automaticAt - 7 * DAY) return false;
-      const { token } = ownBook(this.cfg, this.store, item);
+      const { token, known } = ownBook(this.cfg, this.store, item);
+      if (!known) throw new Error("Cannot verify the current edition");
       if (bookFacts(item.path!, item.kind).format !== item.format) throw new Error("Check the current library format");
       const releases = await this.#search(item, allowed);
       const blocks = this.store.blocks();
@@ -638,7 +633,7 @@ export class App {
     if (!next && !KINDS.some(k => this.cfg.layout?.[k].upgrade)) return;
     const active = new Set(this.store.downloads().filter(d => d.status === "downloading").map(d => d.itemId));
     const upgrade = !next && this.store.items("have")
-      .filter(i => !active.has(i.id) && upgradable(this.cfg, i) && (i.lastSearch ?? 0) < now - 7 * DAY)
+      .filter(i => !active.has(i.id) && upgradable(this.cfg, i, this.store) && (i.lastSearch ?? 0) < now - 7 * DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
     const chosen = next || upgrade;
     if (!chosen) return;
@@ -695,8 +690,8 @@ export class App {
       if (!other && item.status !== "have") this.store.updateItem(id, { status: "attention", note });
       this.store.log(d.name + " · " + note, id);
     });
-    if (limit || this.cfg.locked || !allowed() || this.connections.layoutProblem) return;
-    if (upgrading ? !upgradable(this.cfg, item) : item.status === "have") return;
+    if ((upgrading && !manual) || limit || this.cfg.locked || !allowed() || this.connections.layoutProblem) return;
+    if (upgrading ? !upgradable(this.cfg, item, this.store) : item.status === "have") return;
     if (other) return;
     const ignored = new Set(this.store.downloads().filter(x => x.status === "ignored" && x.note !== blockedNote).map(x => x.name));
     const tried = new Set<string>();
@@ -858,7 +853,7 @@ export class App {
       if (!d) return null;
       const item = this.store.item(d.itemId);
       const upgrade = this.store.sent(hash)?.upgrade;
-      if (upgrade && (picked || !upgradable(this.cfg, item) || upgrade.itemId !== item.id ||
+      if (upgrade && (picked || !upgradable(this.cfg, item, this.store) || upgrade.itemId !== item.id ||
           improvement(item, d.name)?.format !== upgrade.format)) throw new Error("Upgrade settings or edition changed");
       if (!upgrade && item.status === "have") {
         this.store.saveDownload({ ...d, itemId: null, status: "ignored", progress: 1, note: null });
@@ -880,6 +875,14 @@ export class App {
       await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {
         if (!current()) throw new Error("The download changed during import");
         const latest = this.store.item(item.id);
+        const recordImport = () => {
+          this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
+          this.store.rememberFiles(item.id, made, d.name);
+          const sent = this.store.sent(hash);
+          if (sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
+            this.store.saveSent(hash, { ...sent, receipt: { itemId: item.id, path: t.savePath, files: made } });
+          else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
+        };
         if (upgrade) {
           if (bookFacts(target, item.kind).format !== upgrade.format || improvement(latest, d.name)?.format !== upgrade.format ||
               bookFacts(item.path!, item.kind).format !== item.format)
@@ -887,21 +890,19 @@ export class App {
           recycle(this.cfg, this.store, latest, upgrade.token, () => {
             this.store.updateItem(item.id, { ...bookFacts(item.path!, item.kind), lastSearch: Date.now(), note: null });
             this.store.clearReleases(item.id);
-            this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
-            this.store.rememberFiles(item.id, made);
+            for (const d of this.store.downloads()) if (d.itemId === item.id && d.status === "imported") {
+              const older = this.store.sent(d.hash);
+              if (older?.receipt) this.store.saveSent(d.hash, { ...older, receipt: undefined });
+            }
+            recordImport();
             this.store.log("Upgraded " + item.title + " to " + upgrade.format.toUpperCase(), item.id);
           }, target);
           return item.path!;
         }
         if (latest.status === "have") throw new Error("The book changed during import");
         this.store.together(() => {
-          this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
           this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
-          this.store.rememberFiles(item.id, made);
-          const sent = this.store.sent(hash);
-          if (sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
-            this.store.saveSent(hash, { ...sent, receipt: { itemId: item.id, path: t.savePath, files: made } });
-          else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
+          recordImport();
           this.store.log(`${item.title} is in the library`, item.id);
         });
       }, upgrade ? item.path! : undefined, this.store);

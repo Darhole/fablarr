@@ -154,7 +154,7 @@ export function createWebServer(app: App): Server {
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
-  const withoutLinks = (releases: StoredRelease[]) => rank(app.marked(releases), store.settings().preference)
+  const withoutLinks = (releases: StoredRelease[]) => rank(releases, store.settings().preference)
     .map(({ url: _url, infoHash: _hash, ...r }) => ({ ...r, unavailable: r.reasons.includes(blockedNote) ? blockedNote : app.unavailable(r) }));
 
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
@@ -206,9 +206,9 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /items/<id>") {
       const item = store.item(id);
-      return { ...item, upgrade: upgradable(app.cfg, item), deleteBooks: app.cfg.layout?.deleteBooks === true, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
+      return { ...item, upgrade: upgradable(app.cfg, item, store), deleteBooks: app.cfg.layout?.deleteBooks === true, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
     }
-    if (route === "GET /items/<id>/releases") return withoutLinks(store.releases(id));
+    if (route === "GET /items/<id>/releases") return withoutLinks(app.marked(store.releases(id)));
     if (route === "GET /items/<id>/editions") return app.lookup.editions(store.item(id));
     if (route === "GET /downloads/<id>/files") return app.contents(key);
 
