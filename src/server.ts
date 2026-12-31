@@ -100,10 +100,14 @@ export function createWebServer(app: App): Server {
   }
 
   async function body(req: IncomingMessage): Promise<any> {
-    let text = "";
-    for await (const chunk of req) if ((text += chunk).length > 100_000) throw new Error("Too much data");
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      if ((size += chunk.length) > 100_000) throw new Error("Too much data");
+      chunks.push(chunk);
+    }
     try {
-      return JSON.parse(text || "{}");
+      return JSON.parse(Buffer.concat(chunks).toString() || "{}"); // joined first, as a letter can be split between chunks
     } catch {
       throw new Error("Expected JSON");
     }
@@ -146,7 +150,7 @@ export function createWebServer(app: App): Server {
     if (route === "POST /settings")
       return store.saveSettings({
         autoSearch: data.autoSearch === true,
-        siteIds: Array.isArray(data.siteIds) ? data.siteIds.filter(Number.isInteger) : [],
+        siteIds: Array.isArray(data.siteIds) ? data.siteIds.filter((id: unknown) => Number.isInteger(id) && (id as number) > 0) : [],
         ignoreWords: strings(data.ignoreWords ?? []),
       });
     if (route === "POST /items/<id>/search") return withoutLinks(await app.search(id));

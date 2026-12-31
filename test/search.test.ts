@@ -249,3 +249,13 @@ test("a copy found during a grab stops it", async () => {
   await assert.rejects(app.searchAndGrab(item.id), /changed while/);
   assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status, app.store.downloads().length], [0, "have", 0]);
 });
+
+test("a magnet link can't carry a second address", async () => {
+  const magnet = `magnet:?xt=urn:btih:${"a".repeat(40)}`;
+  const { app, qbit } = await setup(() => [{ title: "Low Tide Mira West M4B", seeders: 5, file: "x", downloadUrl: `${magnet}\nhttp://192.168.1.1/second` }]);
+  const item = app.add("audiobook", book("Low Tide"));
+  await assert.rejects(app.searchAndGrab(item.id), /don't go through Prowlarr/);
+  await assert.rejects(app.prowlarr.fetchTorrent(`${magnet}\r\nhttp://x/`), /doesn't go through/);
+  assert.equal(qbit.torrents.length, 0);
+  assert.deepEqual(await app.prowlarr.fetchTorrent(`${magnet}&dn=Low Tide`), { magnet: `${magnet}&dn=Low Tide` });
+});
