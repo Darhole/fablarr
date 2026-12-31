@@ -67,11 +67,36 @@ To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
 
 ## Let people ask for books in Silo
 
-1. Make a long random key, for example with `openssl rand -hex 32`, and save it as `secrets/request_key`.
-2. In `compose.yml`, set `REQUEST_KEY_FILE: /run/secrets/request_key`, and add `request_key` to both secrets lists.
-3. Set `ALLOWED_HOSTS: fablarr`, and put Fablarr on a network that Silo is on too.
-4. Run `docker compose up -d`.
-5. Install [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), and give it `http://fablarr:8787` and the key.
+This lets people with a Silo account ask for books on a page called Library Card.
+
+1. Make a long random key and save it as `secrets/request_key`:
+
+   ```sh
+   openssl rand -hex 32 > secrets/request_key
+   ```
+
+2. In `compose.yml`, add the key and put Fablarr on Silo's network. Keep what's already in each part:
+
+   ```yaml
+   services:
+     fablarr:
+       environment:
+         REQUEST_KEY_FILE: /run/secrets/request_key
+         ALLOWED_HOSTS: fablarr
+       secrets: [request_key]
+       networks: [default, silo]
+
+   networks:
+     silo: { name: silo_default, external: true }
+
+   secrets:
+     request_key: { file: ./secrets/request_key }
+   ```
+
+   `silo_default` is the usual name of Silo's network. `docker network ls` lists yours.
+
+3. Run `docker compose up -d`.
+4. Install [Fablarr for Silo](https://github.com/Darhole/fablarr-silo/blob/main/docs/setup.md), and give it `http://fablarr:8787` and the key.
 
 The key only allows searching for books and making requests. It doesn't open the page or anything else.
 

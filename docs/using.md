@@ -49,7 +49,9 @@ What's downloading, what's been imported or ignored, and a history.
 
 ## Requests from other people
 
-People ask on the Library Card page in Silo. By default everyone may, for 10 books every 7 days, and the book goes straight onto the wanted list. Silo admins have no limit.
+People ask on the Library Card page in Silo. By default everyone may, for 10 books every 7 days, and the book goes straight onto the wanted list. Silo admins have no limit. With automatic search on, that can lead to a download without you seeing it first. To decide each time, turn on **Ask me before adding a book** in Settings.
+
+![Requests waiting for a yes, in Review](images/requests.png)
 
 - Asking for a book that's already wanted follows it, and doesn't count toward the limit.
 - People can withdraw a request until its download starts. That takes the book off the list, unless someone else asked for it too or you added it.
