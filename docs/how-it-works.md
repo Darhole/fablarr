@@ -3,9 +3,9 @@
 ## From wanted to library
 
 1. A book goes on the wanted list.
-2. Fablarr asks Prowlarr to search the ticked sites, first for title and author, then for the title alone if nothing came back.
+2. Fablarr searches enabled Prowlarr and direct indexers in parallel, first for title and author, then for the title alone if nothing came back.
 3. Each result is judged as a match, unsure or no.
-4. The best match goes through Prowlarr to the chosen client. Fablarr requests unlimited seeding in qBittorrent. Check the seeding rules in other clients.
+4. The best clear match goes to the matching client as a torrent, magnet or NZB file. Fablarr requests unlimited seeding in qBittorrent. Check the seeding rules in other clients.
 5. Every 20 seconds Fablarr checks the configured categories, labels or save folders. It also [matches downloads you added yourself](using.md#torrents-you-add-yourself).
 6. For a finished download, Fablarr translates the client’s path to the local download folder for that book type and hard-links the selected files into its library.
 
@@ -17,7 +17,11 @@
 - **Unsure:** words left over, a box set, part of a book, no author or format named, a format other than M4B or EPUB, or your chosen narrator isn't named.
 - **Match:** nothing left to question.
 
-Among matches, the most seeders wins. A release with no seeders, or whose site doesn't say how many it has, is never chosen automatically.
+All indexers get the same search terms. Fablarr removes an edition label such as “(Full-Cast Edition)” and tries both names of books it knows under two titles. An upload from a year before the chosen recording came out cannot match when the edition is missing from its title.
+
+Results with the same protocol, title ignoring case and byte count appear once. Lower indexer priority wins that choice. Ranking puts the right book first, then M4B or EPUB, then the protocol preference and most seeders. Priority breaks remaining ties. With no preference, Usenet ranks between 10 and 9 seeders. Automatic choices need a configured client, a known seeder count meeting the minimum for torrents, or a post within any Usenet age limits.
+
+Each indexer has a separate timeout. Direct calls to one origin start at least two seconds apart. After repeated failures or a rate limit, the delay grows up to an hour, longer if Retry-After requires it. These pauses last until their time runs out or Fablarr restarts. There is no RSS polling.
 
 ## Where books go
 
@@ -34,28 +38,28 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 ## Safety limits
 
-**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't search torrent sites, fetch a torrent or add one to a client. This is checked separately in the app, in the Prowlarr code and in each client adapter, and the page can't change it. While locked it still reads the client's list and imports finished books.
+**The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't test a direct indexer, search indexers, fetch a torrent or NZB or add a job to a client. This is checked separately in the app, in the Prowlarr code and in each client adapter, and the page can't change it. While locked it still reads the client's list and imports finished books.
 
-**Downloads.** It can only list and add torrents. There is no code to pause, move, rename or delete one. A hard link is the same file under a second name, so if you edit a book in the library yourself, the download changes too.
+**Downloads.** It can only list and add downloads. There is no code to pause, move, rename or delete one. A hard link is the same file under a second name, so if you edit a book in the library yourself, the download changes too.
 
 **The library.** It never overwrites a book. If the folder exists, it stops and tells you. If an import fails, it removes only the links it just made.
 
-**Sites.** It never contacts one directly. Searches and torrent files go through Prowlarr, and links or redirects to other websites are refused. If a site gives a magnet link, the client gets that.
+**Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It follows the returned job ID in the queue and history, then checks the finished path before importing.
 
-**What it keeps.** Covers aren't stored; your browser loads them from the book sites. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Search results, lists and torrent files are refused past 20 MB, and Node, which runs it, may keep 512 MB in its main memory area. In all it can use somewhat more.
+**What it keeps.** Covers aren't stored; your browser loads them from the book catalogues. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Direct XML replies are limited to 4 MB. Prowlarr results, client lists, NZBs and torrent files are refused past 20 MB, and Node, which runs it, may keep 512 MB in its main memory area. In all it can use somewhat more.
 
 **Privacy.** Download and tracker links are kept out of the page. Unexpected errors are shown without their details.
 
 **The page.** When Compose supplies no password and none is saved, the first visit requires the latest setup code from the server log. Other APIs and background tasks wait until setup finishes. The page checks a password on every request. Fablarr saves a salted scrypt hash and remembers a verified sign-in with a temporary key in memory. Wrong guesses are slowed down. Text from other services is never treated as code.
 
-**Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Each profile can run two catalogue lookups at once and 30 a minute. Up to six profiles can look up books at once, with 120 lookups a minute in all. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
+**Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Each profile can run two catalogue lookups at once and 30 a minute. Up to six profiles can look up books at once, with 120 lookups a minute in all. Asking only adds a book to the wanted list, and what the app gets back never names releases, protocols, indexers or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
 
 ## What it talks to
 
 | Service | For | What it's sent |
 |---|---|---|
-| Prowlarr | Searching and fetching torrents | Title and author |
-| Selected download client | Adding and following downloads | The torrent |
+| Prowlarr or selected direct indexers | Searching and fetching releases | Title and author |
+| Selected download client | Adding and following downloads | Torrent, magnet or NZB contents |
 | Audible | Book details, series and recordings | Your search, a title and author, or a book or series ID |
 | Hardcover | Missing series and more books, if you gave it a key | Your search or a series ID |
 | Open Library | More books | Your search |
@@ -73,6 +77,7 @@ Covers load in your browser straight from the last four.
 | `src/match.ts` | Judges releases and puts them in order |
 | `src/importer.ts` | Works out which files are the book, and links them |
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |
+| `src/indexers.ts`, `src/xml.ts`, `src/usenet.ts` | Direct connections, XML limits and Usenet clients |
 | `src/prowlarr.ts`, `src/torrent.ts` | Prowlarr and torrent files |
 | `src/clients.ts`, `src/download.ts`, `src/qbit.ts`, `src/rtorrent.ts` | Client selection, download details and client calls |
 | `src/media.ts` | Paths, categories and folder checks |
@@ -81,7 +86,7 @@ Covers load in your browser straight from the last four.
 | `src/server.ts` | The page's API, the request API, the password, and checks on what comes in |
 | `src/http.ts`, `src/errors.ts` | Limits on what's read, and which errors people may see |
 | `public/setup.html`, `public/setup.js` | First visit, setup code and password |
-| `public/connections.js` | Service tests, logins, media folders, remote paths and password changes |
+| `public/connections.js`, `public/indexers.js` | Service tests, logins, media folders, remote paths and password changes |
 | `public/library.js` | The library, categories and filters |
 | `public/books.js` | Adding, book details and the wanted list |
 | `public/choose.js` | Choosing a version, an edition or files |

@@ -11,7 +11,7 @@ Use [test/fakes.ts](test/fakes.ts) for client responses. Keep tests offline and 
 ## Before submitting a change
 
 - Keep runtime code dependency-free. The [code map](docs/how-it-works.md#the-code) shows where each part lives.
-- Add a regression test for a fix. For client work, check locked behaviour, credential handling and failure messages. Keep searches limited to selected sites.
+- Add a regression test for a fix. For client work, check locked behaviour, credential handling and failure messages. Keep searches limited to selected indexers.
 - Preserve hard-link-only imports. Never overwrite library files or move, edit or delete downloads.
 - For page changes, use the `h()` helper, check keyboard navigation, narrow screens and both colour schemes, and keep unchanged polls small.
 - Describe what changed and which checks you ran. Update the relevant guide and the unreleased changes for user-facing work.

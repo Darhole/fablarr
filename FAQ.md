@@ -4,9 +4,17 @@
 
 Run `docker compose logs fablarr` in the install folder. Use the latest code. A restart replaces an unused code. If the browser already asks for a username and password, use any username and the existing password. See [password recovery](docs/setup.md#change-or-reset-the-password) if you forgot it.
 
+## Do I need Prowlarr?
+
+No. In [Settings > Indexers](docs/setup.md#indexers), add a Torznab or Newznab indexer directly. You can use Prowlarr alongside it. A new address starts off, and Test needs both an enabled indexer and an unlocked installation.
+
+## Why is there no Download button?
+
+The matching client may be missing, or a Usenet post may fall outside your age limits. The reason appears beside the result. For failed or encrypted jobs, check the client and Review. Fablarr leaves the job alone.
+
 ## Can I use two download clients at once?
 
-Fablarr follows one client at a time. Choose qBittorrent, Transmission 4, Deluge 2 or rTorrent. The three alternatives to qBittorrent have only been tested with simulated responses. Finish active jobs before [switching clients](docs/setup.md#download-client).
+Yes. Choose one torrent client and one Usenet client. Fablarr sends torrents to qBittorrent, Transmission 4, Deluge 2 or rTorrent and NZBs to SABnzbd or NZBGet. Both clients need to see the same completed folders under the same paths. Only qBittorrent has been tried with a real client. Finish active jobs before [switching clients](docs/setup.md#download-client).
 
 ## Why is a setting greyed out?
 
@@ -26,7 +34,7 @@ An in-place edit changes the same file the client is seeding. Make a separate co
 
 ## Why can I see books while downloads are locked?
 
-The lock stops new torrent searches and downloads. Catalogue lookups, library scans and imports of completed jobs still work. Automatic search starts off. [Unlocking](docs/setup.md#unlock-it) still leaves you in control of which sites Fablarr can search.
+The lock stops new indexer searches and downloads. Catalogue lookups, library scans and imports of completed jobs still work. Automatic search starts off. [Unlocking](docs/setup.md#unlock-it) still leaves you in control of which indexers Fablarr can search.
 
 ## Why did Test pass but my book never appeared?
 

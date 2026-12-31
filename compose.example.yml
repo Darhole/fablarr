@@ -6,12 +6,14 @@ services:
     user: "501:20" # the account that owns the media folder
     ports: ["8787:8787"]
     environment:
-      TRACKER_ACCESS: "off" # locked. "on" allows searching and downloading
+      TRACKER_ACCESS: "off" # "on" allows enabled indexers, direct tests and downloads
     volumes:
       - ./data:/config
       - /path/to/media:/mnt/media
 
-# Put it on the same network as Prowlarr.
+# Configure Torznab, Newznab, SABnzbd and NZBGet in Settings.
+# Mount completed downloads and their library together for hard links.
+# Use Prowlarr’s network if needed. Remove this section for direct indexers only.
 networks:
   default:
     name: arr_default

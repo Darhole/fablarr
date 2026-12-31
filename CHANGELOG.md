@@ -2,15 +2,21 @@
 
 ## Unreleased
 
+### Indexers and Usenet
+
+- Existing Prowlarr selections and torrent jobs continue without setup. Add direct Torznab or Newznab connections in [Indexers](docs/setup.md#indexers). New addresses start off.
+- Searches run in parallel, merge duplicate results by priority and pause failing indexers. They leave edition labels out, try known alternate titles and reject older uploads when the recording came out later and the edition is missing.
+- Prowlarr can supply Usenet results too. Choose SABnzbd or NZBGet alongside a torrent client. Set a protocol preference, retention and minimum age. Failed or protected jobs need attention. These integrations have only been tested with simulated services.
+
 ### Installation and upgrades
 
 - New installations use a one-time setup code from the container log. Choose a password and configure services in Settings.
 - Compose values and secret files take priority over page settings.
-- [Back up the database](docs/setup.md#update-and-back-up) before updating. Changing Prowlarr’s address clears saved results and selected sites and switches automatic search off.
+- [Back up the database](docs/setup.md#update-and-back-up) before updating. Changing Prowlarr’s address clears saved results and selected indexers and switches automatic search off.
 
 ### Download clients and storage
 
-- Choose one client from qBittorrent, Transmission 4, Deluge 2 and rTorrent. The three new integrations have been tested with simulated responses only.
+- Choose one torrent client from qBittorrent, Transmission 4, Deluge 2 and rTorrent. The three new integrations have been tested with simulated responses only.
 - Configure separate library and download folders, naming styles and remote paths per book type. Deluge uses dedicated folders. Other clients use categories or labels.
 - [Review the mount examples](docs/setup.md#media-management) before changing disks. Imports still require hard links.
 

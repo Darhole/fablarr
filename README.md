@@ -1,6 +1,6 @@
 # Fablarr
 
-Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr, sends them to your download client and hard-links finished books into your library.
+Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you want. Fablarr finds them through Prowlarr or direct Torznab and Newznab indexers, sends them to your torrent or Usenet client and hard-links finished books into your library.
 
 ![The library](docs/images/library.png)
 
@@ -8,7 +8,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 
 - **Library:** browse by author, series, narrator or genre, with search and filters. See which books you're missing in series Fablarr recognizes.
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
-- **Choosing a version:** the right book first, then M4B or EPUB, then the most seeders. Anything unclear waits for you on one Review page, with the reasons.
+- **Choosing a version:** the right book first, then M4B or EPUB, then your torrent or Usenet preference. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links, so a book takes up space once and the download isn't touched. Box sets can be split into their books.
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person.
 - **Manual downloads** — Fablarr checks [torrents you add yourself](docs/using.md#torrents-you-add-yourself) against your wanted list. If the match is unclear, you can choose the book in Review.
@@ -19,7 +19,7 @@ It works on phones and computers, in light and dark. It has no packages to insta
 
 Copy the example Compose file, set your account, folders and network, then start the container. Use the code in its log to set a password and connect your services in Settings. The [setup guide](docs/setup.md) walks through each step.
 
-Choose one [download client](docs/setup.md#download-client) and [configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks. The two formats can live on different disks. Each library and its downloads must share a filesystem and a common Docker mount.
+Choose [one torrent client, one Usenet client or both](docs/setup.md#download-client) and [configure your folders](docs/setup.md#media-management) separately for audiobooks and ebooks. The two formats can live on different disks. Each library and its downloads must share a filesystem and a common Docker mount.
 
 | Download client | How Fablarr recognizes book downloads |
 |---|---|
@@ -27,6 +27,7 @@ Choose one [download client](docs/setup.md#download-client) and [configure your 
 | Transmission 4 | Label |
 | Deluge 2 | Dedicated save folder |
 | rTorrent | `custom1` label |
+| SABnzbd or NZBGet | Job ID returned when Fablarr sends an NZB |
 
 <details>
 <summary>See the setup screens</summary>
@@ -64,14 +65,14 @@ Open http://127.0.0.1:8799. Sign in with any username and `test-owner`. The demo
 
 ## It starts locked
 
-A new install can look up books, but it can't search torrent sites or download anything until you set `TRACKER_ACCESS` to `on`. Then it only searches the sites you tick in Settings. Automatic search is off at first. See [Unlock it](docs/setup.md#unlock-it).
+A new install can look up books, but it can't search indexers or download anything until you set `TRACKER_ACCESS` to `on`. Then it only searches the indexers you tick in Settings. Automatic search is off at first. See [Unlock it](docs/setup.md#unlock-it).
 
 ## What to expect
 
-- Fablarr started on a Mac running Docker, Prowlarr, qBittorrent and Silo. Transmission, Deluge and rTorrent have been tested with simulated responses only.
+- Fablarr started on a Mac running Docker, Prowlarr, qBittorrent and Silo. Direct indexers, SABnzbd, NZBGet, Transmission, Deluge and rTorrent have been tested with simulated responses only.
 - Most of the code was written by AI, with the owner deciding what it should do. AI models reviewed it too, and it has automatic tests. No professional has audited it.
 - There's no promise of help, fixes or new features.
-- You're responsible for what you download, and for following the law and the rules of every site you use it with, including any on automated tools.
+- You're responsible for what you download, and for following the law and the rules of every indexer you use it with, including any on automated tools.
 - Keep it on your home network. [Security](SECURITY.md) has the precautions to take, and how to report a problem privately.
 
 ## License

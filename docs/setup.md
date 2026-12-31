@@ -2,8 +2,8 @@
 
 ## What you need
 
-- **Prowlarr** and its API key (Prowlarr > Settings > General).
-- **One download client** with its web interface or RPC endpoint enabled. [Choose your client](#download-client).
+- **Prowlarr** and its API key (Prowlarr > Settings > General), or a [direct indexer](#indexers) and its key.
+- **A torrent client, a Usenet client or both** with its web interface or RPC endpoint enabled. [Choose your client](#download-client).
 - **A library and a download folder for each book type**. Create them first. These are the defaults. [Other layouts](#media-management) work too.
 
   ```
@@ -28,7 +28,7 @@ Use a trusted home network. The connection uses plain HTTP. Keep the port off th
    cp compose.example.yml compose.yml
    ```
 
-2. Edit `compose.yml`. Set `user` to the numbers from `id -u` and `id -g` for the account that owns the folders. Replace `/path/to/media` with the full path to your media folder. Change `arr_default` to Prowlarr’s Docker network. If Prowlarr runs outside Docker, remove the bottom `networks` section. Keep `TRACKER_ACCESS: "off"` to keep downloads locked.
+2. Edit `compose.yml`. Set `user` to the numbers from `id -u` and `id -g` for the account that owns the folders. Replace `/path/to/media` with the full path to your media folder. Change `arr_default` to Prowlarr’s Docker network. If you skip Prowlarr or run it outside Docker, remove the bottom `networks` section. Keep `TRACKER_ACCESS: "off"` to keep downloads locked.
 3. Start Fablarr and get the latest setup code.
 
    ```sh
@@ -39,16 +39,28 @@ Use a trusted home network. The connection uses plain HTTP. Keep the port off th
 4. Open `http://<server address>:8787`. Paste the code and choose a unique password of at least 12 characters. Sign in with any username and that password. Each restart replaces an unused code.
 5. In **Settings > Connections**, enter each service’s address as seen from Docker. Use **Test**, then the service’s **Save** button before moving on.
    - **Prowlarr** usually uses `http://prowlarr:9696` on the same Docker network. Paste its API key.
-   - **Download client** lets you [choose the client](#download-client). If your folders differ from the defaults, save [Media Management](#media-management) first. The client can start importing as soon as you save its login.
+   - **Torrent client** and **Usenet client** let you [choose your clients](#download-client). If your folders differ from the defaults, save [Media Management](#media-management) first. The client can start importing as soon as you save its login.
    - **Hardcover** is optional. Paste its catalogue key if you have one. Use **Remove key** to clear a key saved here.
 
-Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, site selections and automatic search. Check any folder or category warnings. Fablarr checks the client every 20 seconds. Only the client can confirm it has permission to write downloads.
+Test checks the connection without searching. Changes take effect when saved. Leave saved logins blank to keep them. Enter them again for a new address. Changing Prowlarr’s address clears earlier results, indexer selections and automatic search. Check any folder or category warnings. Fablarr checks the client every 20 seconds. Only the client can confirm it has permission to write downloads.
 
 Existing books in `Author/Title/` or `Author/Series/02 - Title/` appear after the library scan. Covers and details fill in gradually.
 
+## Indexers
+
+Use **Settings > Indexers**. Prowlarr lists both torrents and Usenet. Tick the indexers to use and press **Save changes**. Manage their connections and priorities in Prowlarr.
+
+For a direct connection, press **Add indexer**. Choose Torznab for torrents or Newznab for Usenet. Give it a name and enter the base address, API path (usually `/api`) and API key separately. Leave the key out of the address. Check the category numbers with your indexer. Audiobooks default to `3030` and ebooks to `7000,7020`. Separate numbers with commas.
+
+Priority runs from 1 to 50 and starts at 25. Lower wins. The minimum for automatic torrent downloads starts at one seeder. Save the indexer, then **Edit** it, tick **Switched on** and save again. Once [unlocked](#unlock-it), **Test** asks for capabilities only. A changed address, API path or type needs the key again and starts off. Editing or removing an indexer clears its saved results. Save each section before editing another.
+
 ## Download client
 
-Choose one in **Settings > Connections > Download client**. Use the address reachable from the container. The examples use Docker service names. For a client on the Mac running Docker Desktop, replace the service name with `host.docker.internal`.
+For Usenet, open **Settings > Connections > Usenet client**. Choose SABnzbd with its full API key or NZBGet with its username and password. Enter the web address including any base path, leaving off `/api` or `/jsonrpc`. Test and save. Configure your Usenet provider in that client.
+
+Create both book categories there. Point them at the matching completed folders under [Media Management](#media-management). Each job needs a separate folder or a single finished file. Keep history until import. If you also use torrents, both clients must see the same download paths. Keep incomplete files elsewhere.
+
+For torrents, choose one in **Settings > Connections > Torrent client**. Use the address reachable from the container. The examples use Docker service names. For a client on the Mac running Docker Desktop, replace the service name with `host.docker.internal`.
 
 | Client | Example address | Login and matching |
 |---|---|---|
@@ -57,7 +69,7 @@ Choose one in **Settings > Connections > Download client**. Use the address reac
 | Deluge 2 | `http://deluge:8112/json` | Web UI password. Connect the Web UI to its daemon first. Fablarr follows everything saved directly in each dedicated download folder. Labels are ignored. |
 | rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. For downloads use only letters A–Z, digits, dots, underscores and hyphens in labels and path components. |
 
-Enter the media folder as the client sees it, for example `/data` if the client uses `/data/Downloads/Audiobooks`. Use **Test**, then **Save Download client**. Test checks the connection without adding anything. Confirm the client's seeding and completed-folder rules separately. Disable automatic moves for these folders.
+Enter the media folder as the client sees it, for example `/data` if the client uses `/data/Downloads/Audiobooks`. Use **Test**, then **Save Torrent client**. Test checks the connection without adding anything. Confirm the client's seeding and completed-folder rules separately. Disable automatic moves for these folders.
 
 Finish active downloads before switching clients. Changing the client or address requires re-entering the login. Switching leaves existing jobs in the old client. If Compose supplies a qBittorrent address or login, remove those settings and recreate the container before switching.
 
@@ -124,13 +136,13 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 
 ## Unlock it
 
-1. Check the rules of each site you plan to use, including any on automated tools.
+1. Check the rules of each indexer you plan to use, including any on automated tools.
 2. Set `TRACKER_ACCESS: "on"` in `compose.yml`. Keep the quotes.
 3. Run `docker compose up -d`.
-4. In Fablarr, open Settings, tick the sites it may search and press **Save changes**. None are ticked at first.
+4. In Fablarr, open Settings, select [indexers](#indexers) and save. None are ticked at first.
 5. Leave automatic search off until you've picked a few books yourself and like the results.
 
-If a selected indexer disappears, is disabled or its identity changes in Prowlarr, Fablarr clears the selection and turns automatic search off when it detects the change. Reload Settings, check the list and tick the sites you trust again.
+If a selected indexer disappears, is disabled or its identity changes in Prowlarr, Fablarr clears the selection and turns automatic search off when it detects the change. Reload Settings, check the list and tick the indexers you trust again.
 
 To lock it again, set `TRACKER_ACCESS` back to `"off"` and run the same command.
 
@@ -159,7 +171,7 @@ Keep the request key private. Anyone with it can ask for books as a Silo admin, 
 
 ## Update and back up
 
-Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include your Prowlarr key. Back up `compose.yml` and any secret files separately. The database backup does not include your books.
+Fablarr keeps its records in `data/fablarr.db`. Keep `data` and `backups` private, because they hold saved connection logins, the password hash, the request key, and saved search results can include indexer keys. Back up `compose.yml` and any secret files separately. The database backup does not include your books.
 
 ```sh
 umask 077
@@ -195,4 +207,4 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Import fails with `EXDEV` | Mount the common parent of the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. |
 | Import fails with `EACCES` or `EPERM` | Check the Compose account, source file ownership and library write access. Some systems restrict hard links to files owned by another account. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
-| "Prowlarr is set to redirect for this site" | Turn off Redirect for that site in Prowlarr |
+| "Prowlarr is set to redirect for this indexer" | Turn off Redirect for that indexer in Prowlarr |
