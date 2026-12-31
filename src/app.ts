@@ -1,7 +1,7 @@
 import { cleanup, separate } from "./cleanup.ts";
 import { randomUUID } from "node:crypto";
 import { forever, rules, type Sent } from "./seeding.ts";
-import { renameBook } from "./rename.ts";
+import { recoverRename, renameBook } from "./rename.ts";
 import { Connections, type Service } from "./connections.ts";
 import { Discord } from "./discord.ts";
 import { Password } from "./password.ts";
@@ -66,6 +66,10 @@ export class App {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
+    if (!this.connections.layoutProblem) {
+      try { recoverRename(cfg, this.store); }
+      catch { this.connections.layoutProblem = "An interrupted rename needs the original library and files. Restore them and restart"; }
+    }
     this.password = new Password(cfg, this.store);
     this.discord = new Discord(cfg.discordUrl, this.store);
     this.lookup = new Lookup(cfg);
@@ -90,6 +94,7 @@ export class App {
 
   saveLayout(data: Layout) {
     return this.#oneAtATime(async () => {
+      if (this.store.pendingRename()) throw new Error("Restore the library and restart to finish undoing a rename");
       this.connections.saveLayout(this.cfg, data);
       this.#unmatched.clear();
       this.scan();

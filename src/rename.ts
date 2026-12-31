@@ -17,7 +17,7 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   const { library, rename, filePattern } = folders(cfg, item.kind);
   const old = item.path;
   if (item.status !== "have" || !old?.startsWith(library + "/")) throw new Error("Choose a book in the library");
-  realFolder(cfg.mediaDir, old);
+  const root = realFolder(cfg.mediaDir, old);
   const target = targetDir(cfg, item);
   if (target !== old) free(target);
   let parent = path.dirname(target);
@@ -48,28 +48,74 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   if (confirm === undefined) return { id, old, target, files: files.map(({ from, to }) => ({ from, to })), token };
   if (token !== confirm) throw new Error("The book or settings changed. Preview again");
 
-  const steps: [string, string][] = [];
-  function move(from: string, to: string) {
-    free(to);
-    renameSync(from, to);
-    steps.push([to, from]);
-  }
+  if (store.pendingRename()) throw new Error("Check the unfinished rename first");
+  mkdirSync(path.dirname(target), { recursive: true });
+  const changes = files.filter(f => f.from !== f.to).map(f => ({ ...f, temp: "." + randomUUID() }));
+  const plan = { id, old, target, changes, staged: false, dev: root.dev, ino: root.ino };
+  store.saveRename(plan);
   try {
-    mkdirSync(path.dirname(target), { recursive: true });
-    const changes = files.filter(f => f.from !== f.to).map(f => ({ ...f, temp: path.join(old, "." + randomUUID()) }));
-    for (const f of changes) move(path.join(old, f.from), f.temp);
-    for (const f of changes) move(f.temp, path.join(old, f.to));
+    for (const f of changes) move(path.join(old, f.from), path.join(old, f.temp));
+    store.saveRename({ ...plan, staged: true });
+    for (const f of changes) move(path.join(old, f.temp), path.join(old, f.to));
     if (old !== target) move(old, target);
     store.together(() => {
       store.updateItem(id, { path: target });
       store.renameFiles(id, changes);
       store.log("Renamed " + item.title, id);
+      store.saveRename();
     });
   } catch (e) {
-    for (const [from, to] of steps.reverse()) {
-      free(to);
-      renameSync(from, to);
-    }
+    recoverRename(cfg, store);
     throw e;
   }
+}
+
+export interface Rename {
+  id: number;
+  old: string;
+  target: string;
+  staged: boolean;
+  dev: number;
+  ino: number;
+  changes: { from: string; to: string; temp: string; identity: string }[];
+}
+
+function move(from: string, to: string) {
+  free(to);
+  renameSync(from, to);
+}
+
+/** Restore one interrupted rename before a scan can see half the new names. */
+export function recoverRename(cfg: Folders, store: Store) {
+  const plan = store.pendingRename();
+  if (!plan) return;
+  const { old, target, changes } = plan;
+  const item = store.item(plan.id);
+  const { library } = folders(cfg, item.kind);
+  if (item.path !== old || ![old, target].every(p => path.resolve(p) === p && p.startsWith(library + "/")))
+    throw new Error("Restore the previous library paths");
+  if (!lstatSync(old, { throwIfNoEntry: false }) && plan.staged) {
+    const root = realFolder(cfg.mediaDir, target);
+    if (root.dev !== plan.dev || root.ino !== plan.ino) throw new Error("The book folder changed");
+    realFolder(cfg.mediaDir, path.dirname(old));
+    move(target, old);
+  }
+  const root = realFolder(cfg.mediaDir, old);
+  if (root.dev !== plan.dev || root.ino !== plan.ino) throw new Error("The book folder changed");
+  function restore(from: string, to: string, expected: string) {
+    const source = path.join(old, from), dest = path.join(old, to);
+    for (const file of [source, dest]) {
+      if (!file.startsWith(old + "/")) throw new Error("Invalid rename path");
+      realFolder(cfg.mediaDir, path.dirname(file));
+    }
+    if (lstatSync(dest, { throwIfNoEntry: false }) && identity(dest) === expected) return;
+    if (identity(source) !== expected) throw new Error("A file changed during rename");
+    move(source, dest);
+  }
+  if (plan.staged) {
+    for (const f of changes) restore(f.to, f.temp, f.identity);
+    store.saveRename({ ...plan, staged: false });
+  }
+  for (const f of changes) restore(f.temp, f.from, f.identity);
+  store.saveRename();
 }

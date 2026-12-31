@@ -262,6 +262,14 @@ export class Store {
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
     for (const f of files) save.run(f.source, itemId, f.name, f.destination);
   }
+  pendingRename(): import("./rename.ts").Rename | undefined {
+    const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'rename'").get();
+    return row && JSON.parse(String(row.value));
+  }
+  saveRename(plan?: import("./rename.ts").Rename) {
+    if (plan) this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('rename', ?)").run(JSON.stringify(plan));
+    else this.#db.exec("DELETE FROM settings WHERE key = 'rename'");
+  }
   renameFiles(itemId: number, changes: { identity: string; to: string }[]) {
     const update = this.#db.prepare("UPDATE imports SET name = ? WHERE itemId = ? AND destination = ?");
     for (const f of changes) update.run(f.to, itemId, f.identity);

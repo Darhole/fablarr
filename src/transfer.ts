@@ -1,5 +1,5 @@
-import { constants, lstatSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { copyFile, link, statfs } from "node:fs/promises";
+import { constants, lstatSync, mkdirSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
 import type { Method } from "./media.ts";
 
@@ -49,7 +49,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
         dirs.push(dir);
       }
       if (!copy) {
-        try { await link(from, dest); }
+        try { await fs.link(from, dest); }
         catch (e: any) {
           if (!["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(e.code)) throw e;
           if (method !== "fallback") throw new Error("Hard links need a shared disk and mount with hard link support");
@@ -58,12 +58,12 @@ export async function transfer(target: string, sources: { from: string; to: stri
       }
       if (copy) {
         if (!checked) {
-          const space = await statfs(target, { bigint: true });
+          const space = await fs.statfs(target, { bigint: true });
           const bytes = planned.slice(made.length).reduce((sum, f) => sum + BigInt(f.size), 0n);
           if (space.bavail * space.bsize < bytes) throw new Error("Not enough free space in the library");
           checked = true;
         }
-        await copyFile(from, dest, constants.COPYFILE_EXCL);
+        await fs.copyFile(from, dest, constants.COPYFILE_EXCL);
       }
       const destination = identity(dest);
       made.push({ from, source, name: to, destination });
@@ -80,6 +80,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       if (unchanged(file, f.destination)) unlinkSync(file);
     }
     for (const dir of dirs.slice(1).reverse()) rmdirSync(dir);
+    if (marked && readdirSync(target).some(name => name !== incomplete)) throw e;
     if (marked) unlinkSync(marker);
     rmdirSync(target);
     throw e;

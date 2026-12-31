@@ -64,3 +64,35 @@ test("rename refuses a stale preview, linked folder or occupied target without c
   assert.equal(readFileSync(dir + "/a.epub", "utf8"), "first");
   assert.equal(readFileSync(dir + "/b.epub", "utf8"), "second");
 });
+
+test("a failed database write rolls back every name, and reopening undoes an interrupted rename", async () => {
+  const { app, cfg } = await setup();
+  const { renameSync } = await import("node:fs");
+  const { identity } = await import("../src/transfer.ts");
+  const { App } = await import("../src/app.ts");
+  const old = cfg.mediaDir + "/Audiobooks/Mira West/North";
+  mkdirSync(old, { recursive: true });
+  for (const n of ["1", "2"]) writeFileSync(old + "/" + n + ".mp3", n);
+  app.scan();
+  const id = app.store.items()[0]!.id;
+  const layout = app.connections.media(cfg);
+  layout.audiobook = { ...layout.audiobook, rename: true, naming: "author-title" };
+  await app.saveLayout(layout);
+  const { target, token } = renameBook(cfg, app.store, id)!;
+  app.store.renameFiles = () => { throw new Error("disk full"); };
+  assert.throws(() => renameBook(cfg, app.store, id, token), /disk full/);
+  assert.equal(readFileSync(old + "/2.mp3", "utf8"), "2");
+  assert.ok(!existsSync(target));
+  const { dev, ino } = statSync(old);
+  const changes = [{ from: "1.mp3", to: "North.mp3", temp: ".tmp", identity: identity(old + "/1.mp3") }];
+  app.store.saveRename({ id, old, target, changes, staged: true, dev, ino });
+  renameSync(old + "/1.mp3", old + "/North.mp3");
+  renameSync(old, target);
+  app.store.close();
+  const next = new App(cfg);
+  next.scan();
+  assert.equal(next.store.pendingRename(), undefined);
+  assert.equal(readFileSync(old + "/1.mp3", "utf8"), "1");
+  assert.equal(next.store.items().length, 1);
+  next.store.close();
+});

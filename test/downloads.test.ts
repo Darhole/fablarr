@@ -232,3 +232,33 @@ test("recognizes a copied file under another hash after reopening the database",
   assert.equal(next.store.download(t.hash)?.status, "imported");
   next.store.close();
 });
+
+test("a copy yields to the page, stays out of scans and can be ignored mid-copy", async t => {
+  const { app, cfg, qbit } = await setup();
+  const { serveApp, signedIn } = await import("./setup.ts");
+  const fs = (await import("node:fs/promises")).default;
+  const url = await serveApp(app);
+  await app.saveLayout({ ...app.connections.media(cfg), torrent: "copy" });
+  const item = app.add("audiobook", harbor);
+  const torrent = addByHand(qbit, "a", "Mira J. Holloway - Tidewater 02 - The Glass Harbor");
+  finish(torrent, cfg.mediaDir, cfg.qbitMediaDir, ["a.m4b"]);
+  const copy = fs.copyFile;
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  t.mock.method(fs, "copyFile", async (...args: Parameters<typeof copy>) => {
+    await copy(...args);
+    started.resolve();
+    await resume.promise;
+  });
+  const checking = app.checkDownloads();
+  await started.promise;
+  app.scan();
+  assert.equal(app.store.items().length, 1);
+  assert.equal(app.store.item(item.id).status, "downloading");
+  assert.equal((await signedIn(url + "/api/state")).status, 200);
+  app.ignore(torrent.hash);
+  resume.resolve();
+  await checking;
+  app.scan();
+  assert.equal(app.store.item(item.id).status, "wanted");
+  assert.ok(existsSync(cfg.mediaDir + "/Downloads/Audiobooks/a.m4b"));
+});

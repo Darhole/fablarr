@@ -139,3 +139,25 @@ test("opening Settings shows migrated ticks without reapproving a replacement", 
   app.prowlarr.sites = async () => [{ ...first, identity: "different" }];
   assert.equal((await list())[0].selected, false);
 });
+
+test("an unchanged poll skips 5,000 books and 100,000 saved results", async t => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const app = new App(testConfig());
+  const db = new DatabaseSync(app.cfg.dataDir + "/fablarr.db");
+  db.exec(`
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+    INSERT INTO items(id, kind, key, book, status, addedAt)
+      SELECT i, 'ebook', i, json_object('title', 'Book ' || i, 'authors', json_array('Author')), 'wanted', i FROM n;
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+    INSERT INTO releases(itemId, data) SELECT (i % 5000) + 1, '{"verdict":"match"}' FROM n;
+  `);
+  db.close();
+  const base = await serveApp(app);
+  const snapshot: any = await (await signedIn(base + "/api/state")).json();
+  assert.equal(snapshot.items.length, 5000);
+  assert.equal(snapshot.items[0].choices, 20);
+  t.mock.method(app.store, "items", () => assert.fail("read all books"));
+  t.mock.method(app.store, "choices", () => assert.fail("counted releases"));
+  assert.equal(await (await signedIn(base + "/api/state?have=" + snapshot.version)).text(), "null");
+  app.store.close();
+});

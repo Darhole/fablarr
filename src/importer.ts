@@ -1,5 +1,7 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { identity, incomplete, transfer, unchanged, type Imported } from "./transfer.ts";
+import { fileNames, render, safeName, type Named } from "./naming.ts";
+export { safeName };
 import type { Store } from "./store.ts";
 import path from "node:path";
 import { folders, realFolder, type Folders } from "./media.ts";
@@ -15,9 +17,6 @@ const EXTRAS: Record<Kind, RegExp> = {
   ebook: /\.(jpe?g|png|opf)$/i,
 };
 const DISC = /^(disc|disk|cd|part|pt)[ ._-]*\d+$/i;
-
-import { fileNames, render, safeName, type Named } from "./naming.ts";
-export { safeName };
 
 const ext = (n: string) => path.posix.extname(n).slice(1).toLowerCase();
 const withoutExt = (n: string) => path.posix.basename(n).replace(/\.[^.]+$/, "");
@@ -215,8 +214,8 @@ function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: 
   const rel = path.relative(remote, path.join(savePath, name));
   if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
     throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
-  realFolder(cfg.mediaDir, root);
   const file = path.join(root, rel);
+  realFolder(cfg.mediaDir, path.dirname(file));
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention("A file isn't a normal file inside Downloads");
@@ -225,7 +224,7 @@ function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: 
   return file;
 }
 
-/** True when every book file already has a second link, so it was imported before. */
+/** Check both hard links and saved copies that still exist. */
 export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[], cfg: Folders, store?: Store): boolean {
   const main = files.filter((f) => f.wanted && isBook(kind, f.name));
   try {
