@@ -61,9 +61,9 @@ export async function api(method, path, data) {
 let request = 0;
 export async function refresh(redraw = true) {
   const current = ++request;
-  const next = await api("GET", "/state");
+  const next = await api("GET", "/state?have=" + (state?.version ?? ""));
   if (current !== request) return;
-  state = next;
+  state = next ?? state; // null when nothing has changed
   document.dispatchEvent(new CustomEvent("snapshot", { detail: redraw }));
 }
 

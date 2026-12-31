@@ -169,8 +169,12 @@ export function createWebServer(app: App): Server {
     const id = Number(key);
     const route = `${req.method} ${path.replace(ID, "<id>")}`;
 
-    if (route === "GET /state")
-      return { items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked: app.cfg.locked, problems: { ...app.problems, hardcover: app.lookup.hardcover.problem } };
+    if (route === "GET /state") {
+      const state = { items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked: app.cfg.locked, problems: { ...app.problems, hardcover: app.lookup.hardcover.problem } };
+      // The page asks every few seconds and says what it already has, so a long list is only sent again once something changes.
+      const version = digest(JSON.stringify(state)).toString("hex");
+      return url.searchParams.get("have") === version ? null : { ...state, version };
+    }
     if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200)));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
