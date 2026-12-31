@@ -265,7 +265,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
   if ((method !== "link" || beside) && parent !== library) realFolder(library, parent);
-  checkDestination(library, target, item.kind, store);
+  if (settings.naming === "custom") checkDestination(library, target, item.kind, store);
   mkdirSync(path.dirname(target), { recursive: true });
   if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));
   await transfer(target, sources, method, made => commit(target, made));
@@ -277,11 +277,16 @@ export function folderId(dir: string) {
   return s ? s.dev + "/" + s.ino : dir;
 }
 
-export function checkDestination(library: string, target: string, kind: Kind, store?: Store, except?: number) {
+/**
+ * Makes sure no other book uses this folder. A custom pattern mustn't put it inside another book either (`apart`). The
+ * usual styles may: "Author/Sand" is a book, and "Author/Sand/02 - Sand Again" is the next one in the series Sand.
+ */
+export function checkDestination(library: string, target: string, kind: Kind, store?: Store, except?: number, apart = true) {
   const others = (store?.items() ?? []).filter(i => i.id !== except && i.path).map(i => i.path!);
   const ids = new Set(others.map(folderId));
   if (others.some(p => p.startsWith(target + "/"))) throw new Error("Another book uses this folder");
   for (let dir = target; dir.startsWith(library + "/"); dir = path.dirname(dir)) {
+    if (dir !== target && !apart) return;
     if (ids.has(folderId(dir)) || (dir !== target && holdsBook(dir, kind)))
       throw new Error("Another book uses this folder");
   }

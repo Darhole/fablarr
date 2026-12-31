@@ -14,18 +14,18 @@ function free(file: string) {
 /** Only the ID and preview fingerprint come from the page. Rebuild every path here. */
 export function renameBook(cfg: Folders, store: Store, id: number, confirm?: string) {
   const item = store.item(id);
-  const { library, rename, filePattern } = folders(cfg, item.kind);
+  const { library, rename, filePattern, naming } = folders(cfg, item.kind);
   const old = item.path;
   if (item.status !== "have" || !old?.startsWith(library + "/")) throw new Error("Choose a book in the library");
   const root = realFolder(cfg.mediaDir, old);
   const target = targetDir(cfg, item);
-  checkDestination(library, old, item.kind, store, id);
+  checkDestination(library, old, item.kind, store, id, naming === "custom");
   if (target !== old) free(target);
   let parent = path.dirname(target);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (parent === old || parent.startsWith(old + "/")) throw new Error("A book can't go inside itself");
   if (parent !== library) realFolder(library, parent);
-  checkDestination(library, target, item.kind, store, id);
+  checkDestination(library, target, item.kind, store, id, naming === "custom");
   const files = bookFiles(old).map(file => {
     const from = path.relative(old, file);
     return { from, to: from, identity: identity(file) };

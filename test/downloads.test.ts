@@ -262,3 +262,21 @@ test("a copy yields to the page, stays out of scans and can be ignored mid-copy"
   assert.equal(app.store.item(item.id).status, "wanted");
   assert.ok(existsSync(cfg.mediaDir + "/Downloads/Audiobooks/a.m4b"));
 });
+
+test("a series can share its name with a book, or have loose files, as before", async () => {
+  const { app, cfg, qbit } = await setup();
+  const get = async (letter: string, o: object) => {
+    const item = app.add("audiobook", book("x", { authors: ["Frank Vale"], ...o }));
+    const t = addByHand(qbit, letter, `${item.title} by Frank Vale M4B`);
+    finish(t, cfg.mediaDir, cfg.qbitMediaDir, [`${item.title}.m4b`]);
+    await app.checkDownloads();
+    return app.store.item(item.id);
+  };
+  const first = await get("a", { title: "Sand" });
+  const second = await get("b", { title: "Sand Again", series: "Sand", seriesNo: "2" });
+  writeFileSync(path.join(cfg.mediaDir, "Audiobooks/Frank Vale/loose.m4b"), "x");
+  const third = await get("c", { title: "Rain" });
+  assert.deepEqual([first, second, third].map((i) => [i.status, i.note]), Array(3).fill(["have", null]));
+  app.scan();
+  assert.equal(app.store.items().filter((i) => i.status === "have" && [first.id, second.id, third.id].includes(i.id)).length, 3);
+});
