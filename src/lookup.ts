@@ -18,6 +18,10 @@ export const NOTHING_KNOWN: Omit<Book, "title" | "authors" | "sourceId"> = {
 
 type Addresses = Pick<Config, "audibleUrl" | "openLibraryUrl" | "appleUrl" | "hardcover">;
 
+/** Stops waiting after `ms`. The lookup itself isn't cut off, so a slow site isn't mistaken for a broken one. */
+const within = <T>(ms: number, lookup: Promise<T>): Promise<T> =>
+  Promise.race([lookup, new Promise<never>((_, giveUp) => setTimeout(() => giveUp(new Error("Too slow")), ms).unref())]);
+
 export class Lookup {
   #cfg: Addresses;
   readonly hardcover: Hardcover;
@@ -41,12 +45,13 @@ export class Lookup {
     return fromAudible((await this.#json(`${this.#cfg.audibleUrl}/1.0/catalog/products?${q}`)).products, seriesId);
   }
 
-  async find(query: string): Promise<Book[]> {
+  /** Asks every source, then the backup if they knew little. Leaves out any that take longer than `wait`. */
+  async find(query: string, wait = 15_000, waitForBackup = 15_000): Promise<Book[]> {
     const o = new URLSearchParams({ q: query, limit: "15", fields: "key,title,subtitle,author_name,first_publish_year,cover_i" });
     const [audible, open, hardcover] = await Promise.allSettled([
-      this.#askAudible({ keywords: query, num_results: "20" }),
-      this.#json(`${this.#cfg.openLibraryUrl}/search.json?${o}`),
-      this.hardcover.find(query),
+      within(wait, this.#askAudible({ keywords: query, num_results: "20" })),
+      within(wait, this.#json(`${this.#cfg.openLibraryUrl}/search.json?${o}`)),
+      within(wait, this.hardcover.find(query)),
     ]);
     const nothing = [audible, open, hardcover].every((r) => r.status === "rejected");
     const books = merge(
@@ -56,7 +61,7 @@ export class Lookup {
     if (open.status === "fulfilled") books.push(...fromOpenLibrary(open.value.docs));
     const found = unique(books);
     if (found.length >= 3) return found;
-    const apple = await this.#searchApple(query).catch(() => null);
+    const apple = await within(waitForBackup, this.#searchApple(query)).catch(() => null);
     if (nothing && !apple) throw new Error("Couldn't reach the book lookups");
     return unique([...found, ...(apple ?? [])]);
   }

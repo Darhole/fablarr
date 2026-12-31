@@ -8,6 +8,8 @@ import type { Book, Item, Kind } from "./types.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const SEARCHES_KEPT = 3000;
+/** For the book lookups, then their backup. Silo gives up on a page after 10 seconds. */
+const WAITS = [5000, 1500] as const;
 const OFF_THE_LIST = "It was taken off the list";
 
 /** Says no, with the HTTP status to answer. */
@@ -46,7 +48,7 @@ export class Requests {
   async find(person: Person, query: string | null): Promise<unknown> {
     const q = query?.trim() ?? "";
     if (!q || q.length > 200) throw new Refused(400, "Type a title or an author");
-    const found = await this.#app.lookup.find(q).catch(() => {
+    const found = await this.#app.lookup.find(q, ...WAITS).catch(() => {
       throw new Refused(502, "The book lookups can't be reached right now. Try again later");
     });
     return {

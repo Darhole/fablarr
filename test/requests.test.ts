@@ -11,7 +11,10 @@ const zoe = "silo:7:a", sam = "silo:8:a", boss = "silo:1:a";
 async function asking(books: Book[] = [harbor]) {
   const s = await setup();
   s.app.cfg.requestKey = KEY;
-  s.app.lookup.find = async () => books;
+  s.app.lookup.find = async (_query, wait = Infinity, waitForBackup = Infinity) => {
+    assert.ok(wait + waitForBackup <= 7000); // as the plugin expects
+    return books;
+  };
   const url = await serveApp(s.app);
   const call = async (person: string, method: string, path: string, data?: unknown) => {
     const res = await fetch(`${url}/api/requests/v1${path}`, {

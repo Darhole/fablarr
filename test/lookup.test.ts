@@ -43,6 +43,18 @@ test("Apple Books only fills in blanks, and only for the same book", async () =>
   assert.deepEqual(asked, ["Low Tide Mira Holloway", "High Tide Mira Holloway", "low tide"]);
 });
 
+test("a slow source is left out, and the others still count", async () => {
+  const waiting: { destroy(): unknown }[] = [];
+  const slow = await serve((_req, res) => waiting.push(res));
+  const openLibraryUrl = await serve((_req, res) => res.end(JSON.stringify({ docs: [{ key: "/works/1", title: "Low Tide", author_name: ["Mira Holloway"] }] })));
+  const start = performance.now();
+  const lookup = new Lookup({ audibleUrl: slow, openLibraryUrl, appleUrl: slow, hardcover: { url: slow, apiKey: "k" } });
+  assert.deepEqual((await lookup.find("low tide", 200, 100)).map((b) => b.title), ["Low Tide"]);
+  assert.ok(performance.now() - start < 1000);
+  assert.equal(lookup.hardcover.problem, null);
+  waiting.forEach((res) => res.destroy());
+});
+
 test("leaves introduction writers out of the authors", () => {
   const [b] = fromAudible([product({ authors: [{ name: "Mira Holloway" }, { name: "Ana Poe — Introduction" }, { name: "Bo Lee - translator" }] })]);
   assert.deepEqual(b!.authors, ["Mira Holloway"]);
