@@ -9,6 +9,7 @@ import { Connections, type Service } from "./connections.ts";
 import { Discord } from "./discord.ts";
 import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
+import path from "node:path";
 import { existsSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
@@ -145,7 +146,7 @@ export class App {
       if (this.store.moves().length) throw new Error(INTERRUPTED);
       const next = { ...this.cfg, layout: layout(this.cfg, data) };
       for (const { item, file } of this.store.bin())
-        if (!file.startsWith(folders(next, item.kind).bin + "/") || !folders(next, item.kind).bin)
+        if (path.dirname(file) !== folders(next, item.kind).bin)
           throw new Error("Restore or expire the recycled books before changing that bin");
       for (const kind of KINDS) {
         if (data[kind]?.bin && (data[kind].upgrade || data[kind].bin !== this.cfg.layout?.[kind].bin)) {
@@ -688,7 +689,7 @@ export class App {
     const note = limit ? retryLimit : "Download blocked. Choose another version";
     this.store.together(() => {
       this.store.block(sent.attempt!);
-      this.store.saveDownload({ ...d, status: !manual && !settings.autoSearch ? "attention" : "ignored", note: blockedNote });
+      this.store.saveDownload({ ...d, status: limit || (!manual && !settings.autoSearch) ? "attention" : "ignored", note: limit ? retryLimit : blockedNote });
       if (!other && item.status !== "have") this.store.updateItem(id, { status: "attention", note });
       this.store.log(d.name + " · " + note, id);
     });
@@ -733,8 +734,16 @@ export class App {
       const current = this.store.download(d.hash);
       if (current?.status !== "downloading" || current.itemId !== d.itemId) continue;
       const job = jobs.get(d.hash);
-      if (job?.failed && this.store.settings().retryUsenet && this.store.sent(d.hash)?.attempt?.itemId === d.itemId) await this.#block(d, false);
-      else if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? "Job missing or renamed. Restore its original name and history in the Usenet client, then choose Match files in Review");
+      if (job?.failed && this.store.settings().retryUsenet && this.store.sent(d.hash)?.attempt?.itemId === d.itemId) {
+        await this.#block(d, false);
+        if (!this.cfg.locked && this.store.rules().usenet && job.history && !job.shared) {
+          const api = usenet(this.cfg);
+          let complete = false;
+          const fresh = (await api.jobs((_, ok) => complete = ok)).get(d.hash);
+          if (complete && fresh?.history && fresh.failed && !fresh.shared && fresh.jobId && !this.cfg.locked)
+            await api.remove(fresh.jobId); // History only. Failed files were never verified.
+        }
+      } else if (!job || job.problem) this.#needsAttention(d.hash, job?.problem ?? "Job missing or renamed. Restore its original name and history in the Usenet client, then choose Match files in Review");
       else await this.#follow(d.kind, job);
     }
   }

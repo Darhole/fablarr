@@ -156,6 +156,8 @@ export function restore(cfg: Folders, store: Store, id: string) {
   const { kind, path: to } = item;
   const { library } = folders(cfg, kind);
   if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Error("Restore the original library first");
+  if (store.items("have").some(other => other.path && (to.startsWith(other.path + "/") || other.path.startsWith(to + "/"))))
+    throw new Error("Another library book uses this folder");
   const existing = store.findItem(kind, item);
   if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
   let parent = path.dirname(to);
@@ -172,9 +174,8 @@ export function restore(cfg: Folders, store: Store, id: string) {
 
 export function expire(cfg: Folders, store: Store, now = Date.now()) {
   for (const entry of store.bin()) {
-    const { days } = folders(cfg, entry.item.kind);
-    const settings = folders(cfg, entry.item.kind);
-    if ((!cfg.layout?.deleteBooks && !settings.upgrade) || !days || entry.at + days * 86400000 > now) continue;
+    const { days, upgrade } = folders(cfg, entry.item.kind);
+    if ((!cfg.layout?.deleteBooks && !upgrade) || !days || entry.at + days * 86400000 > now) continue;
     const { files, dirs } = recorded(cfg, entry);
     for (const f of files) {
       const file = path.join(entry.file, f.name);

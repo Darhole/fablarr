@@ -242,3 +242,19 @@ for (const client of ["SABnzbd", "NZBGet"]) {
     assert.equal(blocked({ ...r!, size: r!.size + 1 }, app.store.blocks()), false);
   });
 }
+
+test("opted-in removal clears only failed Usenet history and leaves unverified files alone", async () => {
+  const { app, cfg, fake, item } = await news("SABnzbd");
+  app.store.saveSettings({ ...app.store.settings(), retryUsenet: true });
+  await app.saveRules({ ...app.store.rules(), usenet: true, usenetFiles: true });
+  await app.searchAndGrab(item.id);
+  const folder = cfg.mediaDir + "/Downloads/Ebooks/Failed";
+  mkdirSync(folder);
+  writeFileSync(folder + "/partial.epub", "keep");
+  fake.jobs[0]!.path = "/host/media/Downloads/Ebooks/Failed";
+  fake.jobs[0]!.status = "Failed";
+  await app.checkDownloads();
+  assert.equal(fake.jobs.length, 0);
+  assert.equal(statSync(folder + "/partial.epub").size, 4);
+  assert.equal(app.store.item(item.id).status, "attention");
+});
