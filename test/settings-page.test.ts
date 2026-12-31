@@ -18,3 +18,18 @@ test("Save seeding and cleanup sends what the server accepts", async () => {
   assert.deepEqual(Object.keys(rules(sent)).sort(), Object.keys(forever).sort());
   assert.deepEqual(Object.keys(sent).sort(), Object.keys(forever).sort());
 });
+
+test("a recycle bin field that has been shown stays while someone edits it", () => {
+  const source = readFileSync(new URL("../public/connections.js", import.meta.url), "utf8");
+  const code = /const shown = new Set\(\);[\s\S]*?\n  }\n/.exec(source)![0];
+  const field = (props: object) => { const label = { hidden: false }; return { ...props, label, closest: () => label }; };
+  const fields = { upgrade: { checked: false }, cutoff: field({}), bin: field({ value: "" }), days: field({}) };
+  const deletion = { checked: false }, binHints = { hidden: false }, upgradeHint = { hidden: false };
+  const show = runInNewContext(code + "showOptions", { bin: [], inputs: { ebook: fields }, deletion, binHints, upgradeHint });
+  const hidden = () => { show(); return [fields.bin.label.hidden, fields.days.label.hidden, binHints.hidden]; };
+  assert.deepEqual(hidden(), [true, true, true]);
+  deletion.checked = true;
+  assert.deepEqual(hidden(), [false, false, false]);
+  deletion.checked = false;
+  assert.deepEqual(hidden(), [false, false, false]);
+});

@@ -167,16 +167,15 @@ function media(layout, bin, formats, reload) {
   });
   importing.push(line("Hard link needs a shared filesystem and mount. Move removes only imported Usenet files after checking the copies."));
   const books = [], upgrades = [], bins = [], mappings = [];
-  /** What only matters with an option on is hidden until then. */
+  /** What only matters with an option on is hidden until then. Once shown it stays, so it can't vanish while someone types. */
+  const shown = new Set();
   function showOptions() {
-    let any = bin.length > 0;
     for (const [kind, fields] of Object.entries(inputs)) {
       fields.cutoff.closest("label").hidden = !fields.upgrade.checked;
-      const used = deletion.checked || fields.upgrade.checked || fields.bin.value !== "" || bin.some(entry => entry.kind === kind);
-      for (const field of [fields.bin, fields.days]) field.closest("label").hidden = !used;
-      any ||= used;
+      if (deletion.checked || fields.upgrade.checked || fields.bin.value !== "" || bin.some(entry => entry.kind === kind)) shown.add(kind);
+      for (const field of [fields.bin, fields.days]) field.closest("label").hidden = !shown.has(kind);
     }
-    binHints.hidden = !any;
+    binHints.hidden = !shown.size;
     upgradeHint.hidden = !Object.values(inputs).some(fields => fields.upgrade.checked);
   }
   const upgradeHint = line("Needs a recycle bin, where the previous version goes. Upgrades need a clear English match with the same year and, for audiobooks, the same narrators. Automatic search checks weekly, after wanted books.");
