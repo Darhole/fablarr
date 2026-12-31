@@ -11,7 +11,7 @@ export function upgradable(cfg: Folders, item: Item, store: Store) {
 }
 
 /** Fail closed when we can't identify the edition from the release itself. */
-export function edition(item: Item, title: string, published?: number | null) {
+function edition(item: Item, title: string, published?: number | null) {
   const order = FORMATS[item.kind];
   const text = norm(title);
   if (!item.year || !/^(english|eng|en)$/i.test(item.language ?? "") || !/\b(english|eng|en)\b/.test(text)) return;

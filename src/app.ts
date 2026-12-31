@@ -516,6 +516,7 @@ export class App {
         if (!("file" in data)) throw new Error("Expected an NZB file");
         const key = direct?.key ?? this.cfg.prowlarr.apiKey;
         hash = await usenet(this.cfg).add(data.file, category, release.title, recheck, key);
+        this.store.tried(item.id);
         sent = { client: this.cfg.usenet!.client, url: this.cfg.usenet!.url, tag: "", rules: settings };
       } else {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
@@ -535,6 +536,7 @@ export class App {
           if (tag && this.downloader.all && (await this.downloader.all()).some(t => t.hashV1 === hash || t.hash === hash))
             throw new UsedBefore("That torrent is already in the client");
           await this.downloader.add(data, category, remote, recheck, settings === forever ? undefined : settings, tag);
+          this.store.tried(item.id);
           if (!used) sent = { client: this.cfg.client!, url: this.cfg.qbit.url, tag, rules: settings };
         }
       }
@@ -546,10 +548,7 @@ export class App {
       }
       throw e;
     }
-    if (sent) {
-      sent.attempt = attempt(release, item.id, hash);
-      this.store.tried(item.id);
-    }
+    if (sent) sent.attempt = attempt(release, item.id, hash);
     if (sent && upgrade) sent.upgrade = upgrade;
     this.store.saveSent(hash, sent);
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
@@ -777,6 +776,7 @@ export class App {
         const before = this.store.downloads();
         const active = new Set(before.filter(d => d.status === "downloading").map(d => d.hash));
         for (const hash of this.#timers.keys()) if (!active.has(hash)) this.#timers.delete(hash);
+        if (!this.store.settings().stalledHours) this.#timers.clear();
         const errors = groups.flatMap(g => g.torrents).filter(t => t.failed && active.has(t.hashV1) && this.store.sent(t.hashV1));
         const unsafe = errors.length > 1 || !!this.folders;
         for (const { kind, torrents } of groups) {

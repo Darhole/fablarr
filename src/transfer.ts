@@ -70,7 +70,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       if (!copy) {
         try { await fs.link(from, dest); }
         catch (e: any) {
-          if (!(method === "fallback" && e.code === "EPERM") && !["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(e.code)) throw e;
+          if (!["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"].includes(e.code)) throw e;
           if (method !== "fallback") throw new Error("Hard links need a shared disk and mount with hard link support");
           copy = true;
         }

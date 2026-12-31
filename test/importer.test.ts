@@ -267,7 +267,7 @@ test("a stopped copy is invisible even with a complete disc, and isn't reused", 
   writeFileSync(dir + "/.fablarr-incomplete", "");
   writeFileSync(dir + "/Disc 1/track.mp3", "partial");
   assert.deepEqual(scanLibrary(cfg, "audiobook"), []);
-  await assert.rejects(importBook(item, SAVE, files, cfg), /already exists/);
+  await assert.rejects(importBook(item, SAVE, files, cfg), /Unfinished copy/);
   assert.equal(readFileSync(dir + "/Disc 1/track.mp3", "utf8"), "partial");
 });
 

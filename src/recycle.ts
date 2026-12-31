@@ -47,7 +47,9 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
   const files = [];
   let size = 0;
   const directories = [];
+  const nodes = new Map<string, string>();
   for (const folder of dirs) {
+    nodes.set(folder, nodeId(folder));
     directories.push([path.relative(dir, folder), lstatSync(folder).birthtimeMs]);
     for (const name of readdirSync(folder).sort()) {
       const file = path.join(folder, name);
@@ -57,15 +59,16 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
       else {
         if (!s.isFile() || !(isBook(kind, name) || /\.(jpg|jpeg|png|cue|nfo|opf|pdf)$/i.test(name) || name === ".DS_Store"))
           throw new Error("Extra folder, unrecognized file or symbolic link. Check this book by hand");
+        nodes.set(file, nodeId(file));
         files.push({ name: path.relative(dir, file), identity: identity(file) });
         size += s.size;
       }
     }
   }
   // Finder adds and changes .DS_Store just by looking.
-  const stamp = createHash("sha256").update(JSON.stringify([files.filter(f => path.basename(f.name) !== ".DS_Store"), directories])).digest("hex");
   const manifest = [...directories, ...files.filter(f => path.basename(f.name) !== ".DS_Store")].map(f => JSON.stringify(f));
-  return { dirs, files, stamp, size, manifest };
+  const stamp = createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
+  return { dirs, files, stamp, size, manifest, nodes };
 }
 
 export function ownBook(cfg: Folders, store: Store, item: Item) {
@@ -174,8 +177,7 @@ export function restore(cfg: Folders, store: Store, id: string) {
   const { kind, path: to } = item;
   const { library } = folders(cfg, kind);
   if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Error("Restore the original library first");
-  if (store.items("have").some(other => other.path && (to.startsWith(other.path + "/") || other.path.startsWith(to + "/"))))
-    throw new Error("Another library book uses this folder");
+  checkDestination(library, to, kind, store, item.id);
   const existing = store.findItem(kind, item);
   if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
   let parent = path.dirname(to);
@@ -213,14 +215,17 @@ export function expire(cfg: Folders, store: Store, now = Date.now()) {
         entry.expiring = tree.manifest;
         store.recycle(entry);
       }
-      const nodes = tree.files.map(f => nodeId(path.join(entry.file, f.name)));
-      for (const [i, f] of tree.files.entries()) {
+      for (const f of tree.files) {
         const file = path.join(entry.file, f.name);
         realFolder(cfg.mediaDir, path.dirname(file));
-        if (identity(file) !== f.identity || nodeId(file) !== nodes[i]) throw new Error("A recycled file changed during expiry");
+        if (identity(file) !== f.identity || nodeId(file) !== tree.nodes.get(file)) throw new Error("A recycled file changed during expiry");
         unlinkSync(file);
       }
-      for (const d of tree.dirs.reverse()) rmdirSync(d);
+      for (const d of tree.dirs.reverse()) {
+        realFolder(cfg.mediaDir, d);
+        if (nodeId(d) !== tree.nodes.get(d)) throw new Error("A recycled folder changed during expiry");
+        rmdirSync(d);
+      }
       store.forgetEntry(entry.id);
       store.log("Expired from recycle bin: " + entry.item.title);
     } catch (e) {

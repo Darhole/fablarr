@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { existsSync, mkdirSync, renameSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { transfer } from "../src/transfer.ts";
 import { tempDir } from "./fakes.ts";
@@ -62,14 +62,6 @@ test("a move verifies the final location after a staged upgrade", async () => {
   });
   assert.ok(!existsSync(list[0]!.from));
   assert.equal(readFileSync(target + "-final/a.epub", "utf8"), "book");
-});
-
-test("unfinished copies are identified and left alone", async () => {
-  const { target, list } = sample();
-  mkdirSync(target);
-  writeFileSync(target + "/.fablarr-incomplete", "");
-  await assert.rejects(transfer(target, list, "copy", () => {}), /Unfinished copy/);
-  assert.ok(existsSync(target + "/.fablarr-incomplete"));
 });
 
 test("saved fingerprints contain only creation, modification and size", async () => {

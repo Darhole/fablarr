@@ -141,3 +141,12 @@ test("default hard links allow aliases inside their root while moves refuse them
   cfg.layout = { ...layout, usenet: "move" };
   await assert.rejects(importBook({ ...b, title: "South" }, remote, files, cfg, false, "usenet"));
 });
+
+test("matching timestamps and sizes cannot merge import records or rename both tracks", async () => {
+  const { app } = await setup();
+  const item = app.store.addItem("audiobook", harbor, "have", "/library/book");
+  const files = ["a", "b"].map(name => ({ name, from: "/downloads/" + name, source: "1/2/3", destination: "4/5/6" }));
+  app.store.rememberFiles(item.id, files, "book");
+  app.store.renameFiles(item.id, [{ from: "a", to: "b", identity: "4/5/6" }, { from: "b", to: "a", identity: "4/5/6" }]);
+  assert.deepEqual(files.map(f => app.store.importedFile(f.from, f.source)?.name), ["b", "a"]);
+});

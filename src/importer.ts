@@ -217,7 +217,7 @@ function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: 
   if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
     throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
   const file = path.join(root, rel);
-  if (strict) realFolder(cfg.mediaDir, path.dirname(file));
+  realFolder(cfg.mediaDir, strict ? path.dirname(file) : root);
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention("A file isn't a normal file inside Downloads");
@@ -264,6 +264,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
+  if ((method !== "link" || beside) && parent !== library) realFolder(library, parent);
   checkDestination(library, target, item.kind, store);
   mkdirSync(path.dirname(target), { recursive: true });
   if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));

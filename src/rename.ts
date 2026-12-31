@@ -20,12 +20,12 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   const root = realFolder(cfg.mediaDir, old);
   const target = targetDir(cfg, item);
   checkDestination(library, old, item.kind, store, id);
-  checkDestination(library, target, item.kind, store, id);
   if (target !== old) free(target);
   let parent = path.dirname(target);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (parent === old || parent.startsWith(old + "/")) throw new Error("A book can't go inside itself");
   if (parent !== library) realFolder(library, parent);
+  checkDestination(library, target, item.kind, store, id);
   const files = bookFiles(old).map(file => {
     const from = path.relative(old, file);
     return { from, to: from, identity: identity(file) };
