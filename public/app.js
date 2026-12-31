@@ -155,7 +155,7 @@ function keyRow(key) {
 }
 
 function settings() {
-  const s = state.settings;
+  const { settings: s, sitesVersion } = state;
   const sites = h("div", {}, line("Checking Prowlarr…"));
   const auto = h("input", { type: "checkbox", checked: s.autoSearch, disabled: state.locked });
   const words = h("input", { type: "text", value: s.ignoreWords.join(", "), id: "ignore" });
@@ -188,7 +188,7 @@ function settings() {
       line("Separate words with commas."), words),
     h("section", {}, h("h2", {}, "Requests from other people"), requests),
     button("Save changes", async () => {
-      await api("POST", "/settings", { autoSearch: auto.checked,
+      await api("POST", "/settings", { sitesVersion, autoSearch: auto.checked,
         siteIds: boxes ? boxes.filter(b => b.input.checked).map(b => b.id) : s.siteIds,
         ignoreWords: words.value.split(",").map(w => w.trim()).filter(Boolean) });
       if (askSettings) await api("POST", "/ask-settings", askSettings());

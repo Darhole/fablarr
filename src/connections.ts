@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync } from "node:fs";
 import path from "node:path";
 import { CATEGORY, type Config } from "./config.ts";
@@ -15,6 +16,8 @@ export type Service = keyof typeof fields;
 type Values = Record<string, string>;
 const secret = (name: string) => !name.endsWith("_URL") && name !== "QBIT_MEDIA_DIR";
 
+const fingerprint = (url: string) => createHash("sha256").update(url).digest("hex");
+
 function address(value: string) {
   if (!/^https?:\/\//i.test(value) || !URL.canParse(value) || /[?#@\\\s]/.test(value))
     throw new Error("Use an http:// or https:// address without a login, query or fragment");
@@ -23,6 +26,7 @@ function address(value: string) {
 
 /** Keep credentials with the address they were supplied for, even across changes to Compose. */
 export class Connections {
+  sitesVersion = randomUUID();
   #fixed: Set<string>;
   #store: Store;
   #values: Values;
@@ -46,10 +50,11 @@ export class Connections {
       if (url && names.some(n => secret(n) && this.#fixed.has(n))) this.#fixed.add(url);
       for (const name of names) {
         if (this.#fixed.has(name) || saved[name] === undefined) continue;
-        if (secret(name) && url && saved[url] !== values[url]) continue;
+        if (secret(name) && url && saved[url + "_ID"] !== fingerprint(values[url]!)) continue;
         values[name] = saved[name];
       }
     }
+    store.checkProwlarr(fingerprint(values.PROWLARR_URL!));
     this.#values = values;
     this.apply(cfg);
   }
@@ -63,7 +68,7 @@ export class Connections {
 
   page() {
     return Object.fromEntries(Object.entries(this.#values).map(([name, value]) => [name, {
-      fixed: this.#fixed.has(name), saved: Boolean(value), value: secret(name) ? "" : value,
+      fixed: this.#fixed.has(name), saved: Boolean(value), value: secret(name) || (name.endsWith("_URL") && /[?#@]/.test(value)) ? "" : value,
     }]));
   }
 
@@ -110,10 +115,12 @@ export class Connections {
     const v = this.#candidate(service, data);
     const saved = this.#store.connections();
     for (const name of fields[service]) {
-      if (!this.#fixed.has(name) || name.endsWith("_URL")) saved[name] = v[name]!;
+      if (name.endsWith("_URL")) saved[name + "_ID"] = fingerprint(v[name]!);
+      if (!this.#fixed.has(name)) saved[name] = v[name]!;
       else delete saved[name];
     }
-    this.#store.saveConnections(saved, v.PROWLARR_URL !== this.#values.PROWLARR_URL);
+    this.#store.saveConnections(saved, fingerprint(v.PROWLARR_URL!));
+    if (v.PROWLARR_URL !== this.#values.PROWLARR_URL) this.sitesVersion = randomUUID();
     this.#values = v;
     this.apply(cfg);
   }
@@ -125,6 +132,7 @@ export function folderProblem(root: string) {
     for (const dir of [category, "Downloads/" + category]) {
       const folder = path.join(root, dir);
       try {
+        if (dir.startsWith("Downloads/") && !lstatSync(path.join(root, "Downloads")).isDirectory()) throw new Error();
         if (!lstatSync(folder).isDirectory()) throw new Error();
         accessSync(folder, constants.R_OK | constants.W_OK | constants.X_OK);
       } catch {

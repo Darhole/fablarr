@@ -96,3 +96,30 @@ test("Hardcover test asks for no books and folder checks create nothing", async 
   await app.checkDownloads();
   assert.match(app.categories!, /Audiobooks/);
 });
+
+test("a Compose address change clears old sites and a stale page cannot restore them", async () => {
+  const { app, cfg, settings } = await setup();
+  settings({ autoSearch: true });
+  const stale = app.connections.sitesVersion;
+  const address = "http://example.invalid/?apikey=MARKER";
+  const changed = new App({ ...cfg, fixed: ["PROWLARR_URL", "QBIT_URL"],
+    prowlarr: { url: address, apiKey: "fake" }, qbit: { ...cfg.qbit, url: "http://user:MARKER@example.invalid" } });
+  assert.deepEqual(changed.store.settings().siteIds, []);
+  assert.equal(changed.store.settings().autoSearch, false);
+  await changed.saveConnection("prowlarr", { PROWLARR_API_KEY: "other" });
+  assert.doesNotMatch(JSON.stringify([changed.connections.page(), changed.store.connections()]), /MARKER/);
+  const url = await serveApp(changed);
+  const res = await signedIn(url + "/api/settings", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sitesVersion: stale, siteIds: [1], autoSearch: true }) });
+  assert.equal(res.status, 400);
+  assert.deepEqual(changed.store.settings().siteIds, []);
+});
+
+test("a book catalogue cannot redirect the server elsewhere", async () => {
+  let calls = 0;
+  const other = await serve((_req, res) => { calls++; res.end("{}"); });
+  const audibleUrl = await serve((_req, res) => res.writeHead(302, { location: other }).end());
+  const app = new App(testConfig({ audibleUrl }));
+  await assert.rejects(app.lookup.series("B000000001"));
+  assert.equal(calls, 0);
+});

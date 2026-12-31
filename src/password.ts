@@ -15,6 +15,7 @@ export class Password {
   #changing = false;
   #secret = randomBytes(32);
   #verified?: Buffer;
+  revision = 0;
   code = "";
 
   constructor(cfg: Config, store: Store) {
@@ -56,6 +57,7 @@ export class Password {
       const salt = randomBytes(16).toString("hex");
       const saved = salt + ":" + (await derive(password, salt)).toString("hex");
       this.#store.savePasswordHash(saved, first);
+      this.revision++;
       this.#saved = saved;
       this.#verified = this.#tag(password);
       this.code = "";

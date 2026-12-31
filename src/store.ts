@@ -315,13 +315,20 @@ export class Store {
     const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'connections'").get();
     return row ? JSON.parse(String(row.value)) : {};
   }
-  saveConnections(values: Record<string, string>, newProwlarr: boolean): void {
+  /** Site numbers only have meaning on the Prowlarr server where they were chosen. */
+  checkProwlarr(address: string): void {
+    const last = this.#db.prepare("SELECT value FROM settings WHERE key = 'prowlarrAddress'").get();
+    if (last?.value === address) return;
+    if (last) {
+      this.saveSettings({ ...this.settings(), siteIds: [], autoSearch: false });
+      this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
+    }
+    this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('prowlarrAddress', ?)").run(address);
+  }
+  saveConnections(values: Record<string, string>, address: string): void {
     this.together(() => {
       this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('connections', ?)").run(JSON.stringify(values));
-      if (newProwlarr) {
-        this.saveSettings({ ...this.settings(), siteIds: [], autoSearch: false });
-        this.#db.exec("DELETE FROM releases; UPDATE items SET lastSearch = NULL");
-      }
+      this.checkProwlarr(address);
     });
   }
 

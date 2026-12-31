@@ -1,11 +1,14 @@
-import { signedIn } from "./setup.ts";
 // Books that people ask for through another app.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Book } from "../src/types.ts";
-import { book, harbor, serveApp, setup } from "./setup.ts";
+import { request } from "node:http";
+import { App } from "../src/app.ts";
+import { createWebServer } from "../src/server.ts";
+import { listen, testConfig } from "./fakes.ts";
+import { book, harbor, serveApp, setup, signedIn } from "./setup.ts";
 
 const KEY = "request-key";
 const zoe = "silo:7:a", sam = "silo:8:a", boss = "silo:1:a";
@@ -277,4 +280,55 @@ test("results say how many books their series has, without waiting long", async 
   assert.equal(asked.length, 2); // remembered, and a slow one isn't asked again straight away
   app.store.forgetOldReleases(Date.now() + 61 * 24 * 60 * 60 * 1000);
   assert.equal(app.store.series().size, 0);
+});
+
+test("one profile cannot occupy every catalogue lookup", async () => {
+  const { app, call } = await asking();
+  const wait = Promise.withResolvers<Book[]>();
+  const started = Promise.withResolvers<void>();
+  let count = 0;
+  app.lookup.find = () => {
+    if (++count === 2) started.resolve();
+    return wait.promise;
+  };
+  const find = (id: string) => call(id, "GET", "/find?q=x");
+  const first = [find(zoe), find(zoe)];
+  await started.promise;
+  assert.equal((await find(zoe)).code, 429);
+  wait.resolve([harbor]);
+  await Promise.all(first);
+  assert.equal((await find(sam)).code, 200);
+  for (let i = 0; i < 28; i++) assert.equal((await find(zoe)).code, 200);
+  assert.equal((await find(zoe)).code, 429);
+});
+
+test("access revoked while a request is being sent takes effect before it changes anything", async t => {
+  const app = new App(testConfig({ password: "" }));
+  await app.password.save(app.password.code, "new-password", true);
+  app.store.saveRequestKey(KEY);
+  const owner = "Basic " + btoa("owner:new-password");
+  const server = createWebServer(app);
+  t.after(() => { server.close(); });
+  const url = await listen(server);
+  app.lookup.find = async () => [harbor];
+  const result = await (await fetch(url + "/api/requests/v1/find?q=x", { headers: { "x-api-key": KEY, "x-person-id": zoe } })).json() as any;
+  const ask = { bookId: result.books[0].id, kind: "ebook" };
+  async function during(path: string, data: object, revoke: () => Promise<void> | void) {
+    const started = Promise.withResolvers<void>();
+    server.once("request", req => req.once("readable", () => started.resolve()));
+    const answer = Promise.withResolvers<number>();
+    const req = request(url + path, { method: "POST", headers: { authorization: owner, "x-api-key": KEY,
+      "x-person-id": zoe, "content-type": "application/json" } }, res => answer.resolve(res.resume().statusCode!));
+    req.write("{");
+    await started.promise;
+    await revoke();
+    req.end(JSON.stringify(data).slice(1));
+    return answer.promise;
+  }
+  const path = "/api/requests/v1/requests";
+  assert.equal(await during(path, ask, () => app.store.savePerson(zoe, false, null)), 403);
+  assert.equal(await during(path, ask, () => app.store.saveRequestKey(null)), 401);
+  assert.deepEqual(app.store.items(), []);
+  assert.equal(await during("/api/request-key", {}, () => app.password.save("new-password", "changed-password", false)), 401);
+  assert.equal(app.store.requestKey(), null);
 });

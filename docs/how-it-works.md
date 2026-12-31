@@ -45,7 +45,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **The page.** The latest setup code from the server log is required to create the first password. Other APIs and background tasks wait. The page checks a password on every request. Fablarr saves a salted scrypt hash and remembers a verified sign-in with a temporary key in memory. Wrong guesses are slowed down. Text from other services is never treated as code.
 
-**Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
+**Requests.** Another app needs the request key, which opens only the request API. Wrong keys are slowed down too. Each profile can run two catalogue lookups at once and 30 a minute. Up to six profiles can look up books at once, with 120 lookups a minute in all. Asking only adds a book to the wanted list, and what the app gets back never names releases, sites or files. The calls are described in [Fablarr for Silo's API.md](https://github.com/Darhole/fablarr-silo/blob/main/API.md).
 
 ## What it talks to
 

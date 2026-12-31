@@ -154,13 +154,13 @@ export function createWebServer(app: App): Server {
   async function requestApi(req: IncomingMessage, url: URL): Promise<unknown> {
     const path = url.pathname.slice(REQUEST_API.length - 1);
     if (req.method === "GET" && path === "/check") return { app: "Fablarr", version: 1 };
+    const asking = req.method === "POST" && path === "/requests";
+    const data = asking ? await body(req) : null;
+    if (asking && req.headers["x-api-key"] !== store.requestKey()) throw new Refused(401, "Request key changed");
     const person = requests.person(req.headers["x-person-id"], req.headers["x-person-name"], req.headers["x-person-admin"] === "true");
     if (req.method === "GET" && path === "/find") return requests.find(person, url.searchParams.get("q"));
     if (req.method === "GET" && path === "/requests") return requests.list(person);
-    if (req.method === "POST" && path === "/requests") {
-      const data = await body(req);
-      return requests.ask(person, data?.bookId, data?.kind);
-    }
+    if (asking) return requests.ask(person, data?.bookId, data?.kind);
     const id = /^\/requests\/(\d{1,15})$/.exec(path)?.[1];
     if (req.method === "DELETE" && id) return requests.withdraw(person, Number(id));
     throw new Refused(404, "Not found");
@@ -180,7 +180,7 @@ export function createWebServer(app: App): Server {
       // The page asks every few seconds and says what it already has, so a long list is only put together again once something changes.
       const version = digest(JSON.stringify([started, store.revision(), locked, problems])).toString("hex");
       if (url.searchParams.get("have") === version) return null;
-      return { version, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
+      return { version, sitesVersion: app.connections.sitesVersion, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
@@ -195,7 +195,9 @@ export function createWebServer(app: App): Server {
     if (route === "GET /items/<id>/editions") return app.lookup.editions(store.item(id));
     if (route === "GET /downloads/<id>/files") return app.contents(key);
 
+    const revision = app.password.revision;
     const data = await body(req);
+    if (revision !== app.password.revision) throw new Refused(401, "Password changed");
     if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);
     if (route === "POST /connections") return app.saveConnection(data.service, data);
     if (route === "POST /password") return app.password.save(data.current, data.password, false);
@@ -210,6 +212,8 @@ export function createWebServer(app: App): Server {
     if (route === "POST /asks/<id>/decline") return requests.decide(id, false, optional(data.reason, 300));
     if (route === "POST /people")
       return store.savePerson(str(data.id, 200), data.allowed === true, data.max === null ? null : whole(data.max, 0, 1000));
+    if (route === "POST /settings" && data.sitesVersion !== app.connections.sitesVersion)
+      throw new Error("Prowlarr may have changed. Reload Settings and check the sites");
     if (route === "POST /settings")
       return store.saveSettings({
         autoSearch: data.autoSearch === true,

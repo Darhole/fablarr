@@ -29,6 +29,8 @@ const PROGRESS = { wanted: "looking", attention: "downloading", downloading: "do
 export class Requests {
   #app: App;
   /** Recent search results by ID, so an app sends back an ID and can't make up a book. */
+  #active = new Map<string, number>();
+  #recent: { person: string; at: number }[] = [];
   #found = new Map<string, Book>();
 
   constructor(app: App) {
@@ -50,6 +52,24 @@ export class Requests {
   async find(person: Person, query: string | null): Promise<unknown> {
     const q = query?.trim() ?? "";
     if (!q || q.length > 200) throw new Refused(400, "Type a title or an author");
+    const now = Date.now();
+    this.#recent = this.#recent.filter(r => now - r.at < 60_000);
+    const count = this.#active.get(person.id) ?? 0;
+    if (count >= 2 || this.#active.size >= 6 || this.#recent.length >= 120 ||
+      this.#recent.filter(r => r.person === person.id).length >= 30)
+      throw new Refused(429, "Too many book lookups. Try again in a minute");
+    this.#recent.push({ person: person.id, at: now });
+    this.#active.set(person.id, count + 1);
+    try {
+      return await this.#lookup(person, q);
+    } finally {
+      const left = this.#active.get(person.id)! - 1;
+      if (left) this.#active.set(person.id, left);
+      else this.#active.delete(person.id);
+    }
+  }
+
+  async #lookup(person: Person, q: string) {
     const started = Date.now();
     const found = await this.#app.lookup.find(q, ...WAITS).catch(() => {
       throw new Refused(502, "The book lookups can't be reached right now. Try again later");
