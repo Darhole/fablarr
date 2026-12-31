@@ -54,7 +54,7 @@ Yes. Open **Settings > Searching > Blocked downloads** and press **Unblock**. Th
 
 ## What still works while Fablarr is locked?
 
-Looking up books, scanning your library and importing finished downloads. New searches and downloads don't. [Unlocking](docs/setup.md#unlock-it) still leaves you to choose which indexers Fablarr may search.
+Looking up books, scanning and managing your library, importing finished downloads and Discord posts. The recycle bin still expires, and a Usenet **Move** still deletes the originals. New searches, downloads and client cleanup stop. [Unlocking](docs/setup.md#unlock-it) still leaves you to choose which indexers Fablarr may search.
 
 ## Why did Test pass but my book never appeared?
 

@@ -105,7 +105,7 @@ The example addresses use Docker service names. For a client on the same compute
 | qBittorrent | `http://qbittorrent:8080` | Username and password or a 5.2+ API key. Create both categories first. |
 | Transmission 4 | `http://transmission:9091/transmission/rpc` | RPC username and password. Category names become labels. |
 | Deluge 2 | `http://deluge:8112/json` | Web UI password. Connect the Web UI to its daemon first. Fablarr follows everything saved directly in each dedicated download folder. Labels are ignored. |
-| rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. In labels and download folder names, use only letters A–Z, digits, dots, underscores and hyphens. |
+| rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. In labels and every folder of the download path, use only letters A–Z, digits, dots, underscores and hyphens. |
 
 **Media folder as the client sees it** is the folder that holds `Downloads`, written the way the client knows it. It starts as `/mnt/media`, so change it if your client uses another path: `/data` if it saves to `/data/Downloads/Audiobooks`, or the full path on the computer, such as `/Users/you/media`, if it runs outside Docker. Turn off any rule in the client that moves these downloads when they finish.
 
@@ -142,14 +142,14 @@ Fablarr only removes downloads it sent itself and imported completely. It leaves
 
 Set a library folder and a download folder for each book type, as Fablarr sees them. They have to be inside `/mnt/media`, separate from each other, and real folders without symbolic links. Fablarr needs to write to the libraries and read the downloads. On Linux, hard links usually also need its account to own the downloaded files, or be able to write to them. Give the two types different categories or labels. Deluge doesn't use those, so it needs a download folder of its own for each type.
 
-Hard links only work if a library and its downloads are on the same disk **and in the same Docker mount**. Audiobooks and ebooks can be on different disks. For example, put these two lines in `compose.yml` in place of the media one, and run `docker compose up -d`:
+Hard links only work if a library and its downloads are on the same disk **and in the same Docker mount**. Audiobooks and ebooks can be on different disks. For the example below, first create `/srv/audio/Library`, `/srv/audio/Incoming`, `/srv/books/Library` and `/srv/books/Ready` on the server, owned by the account in `compose.yml`. Then put these two lines in `compose.yml` in place of the media one, and run `docker compose up -d`:
 
 ```yaml
       - /srv/audio:/mnt/media/audio
       - /srv/books:/mnt/media/books
 ```
 
-Before you save, create `/srv/audio/Library`, `/srv/audio/Incoming`, `/srv/books/Library` and `/srv/books/Ready` on the server. For a client that isn't in Docker, the settings are:
+For a client that isn't in Docker, the settings are:
 
 | Type | Library | Downloads | Download folder on the client |
 |---|---|---|---|
@@ -158,7 +158,7 @@ Before you save, create `/srv/audio/Library`, `/srv/audio/Incoming`, `/srv/books
 
 ### Names
 
-**New book folders** offers these, starting with the first:
+**New book folders** offers these. The first is the default:
 
 - `Author / Series / 02 - Title`, or `Author / Title` for a book without a series
 - `Author / Title`
@@ -290,7 +290,7 @@ Fablarr can stay on while it makes the backup. Copying `fablarr.db` yourself whi
 
 `latest` in `compose.yml` always gets the newest release. To choose when to move, put a version there instead, such as `ghcr.io/darhole/fablarr:1.0.0`.
 
-**To go back,** stop Fablarr and move the whole `data` folder aside. Make a new one, and copy your backup into it as `fablarr.db`. Put the older version in `compose.yml` and start Fablarr. This brings back its records. It doesn't undo changes to your files, such as books that were renamed, moved or deleted since.
+**To go back,** stop Fablarr and move the whole `data` folder aside. Make a new one with `mkdir -m 700 data`, and copy your backup into it as `fablarr.db`. Put the older version in `compose.yml` and start Fablarr. This brings back its records. It doesn't undo changes to your files, such as books that were renamed, moved or deleted since.
 
 ## If something's wrong
 
