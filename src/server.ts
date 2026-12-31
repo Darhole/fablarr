@@ -188,7 +188,11 @@ export function createWebServer(app: App): Server {
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /connections") return { fields: app.connections.page(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
-    if (route === "GET /sites") return app.sites();
+    if (route === "GET /sites") {
+      const list = await app.sites();
+      const { siteIds, identities } = store.settings();
+      return list.map(s => ({ ...s, selected: s.enabled && siteIds.includes(s.id) && identities?.[s.id] === s.identity }));
+    }
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };
     if (route === "GET /items/<id>") {
       const item = store.item(id);
@@ -205,9 +209,13 @@ export function createWebServer(app: App): Server {
     if (route === "POST /indexers" || route === "DELETE /indexers" || route === "POST /indexers/test") {
       const old = store.direct().find(d => d.id === data.id);
       if (data.id !== undefined && (!old || old.version !== data.version)) throw new Error("Indexer changed. Reload Settings");
-      if (route === "POST /indexers") return store.saveDirect(indexer(data, old));
+      if (route === "POST /indexers") {
+        const saved = indexer(data, old);
+        const { key: _key, ...row } = saved;
+        return { ...row, id: store.saveDirect(saved) };
+      }
       if (!old) throw new Error("Save the indexer first");
-      if (route === "DELETE /indexers") return store.saveDirect(old, true);
+      if (route === "DELETE /indexers") { store.saveDirect(old, true); return; }
       app.checkDirect(old, true);
       await app.indexers.run(old.id, () => app.indexers.query(old, app.cfg.locked, () => app.checkDirect(old, true)));
       return;

@@ -128,3 +128,14 @@ test("site numbers have to be real, and split letters stay whole", async () => {
   assert.equal(await save([body.subarray(0, middle), body.subarray(middle)]), 200);
   assert.deepEqual([app.store.settings().siteIds, app.store.settings().ignoreWords], [[1], ["café"]]);
 });
+
+test("opening Settings shows migrated ticks without reapproving a replacement", async () => {
+  const { app, settings } = await setup();
+  settings({ identities: undefined });
+  const url = await serveApp(app) + "/api/sites";
+  const list = async () => (await signedIn(url)).json() as Promise<any[]>;
+  const first = (await list())[0];
+  assert.equal(first.selected, true);
+  app.prowlarr.sites = async () => [{ ...first, identity: "different" }];
+  assert.equal((await list())[0].selected, false);
+});

@@ -332,13 +332,12 @@ export class Store {
     return this.#db.prepare("SELECT * FROM indexers ORDER BY id").all().map(row => ({ ...JSON.parse(String(row.data)), id: -Number(row.id) }));
   }
   saveDirect(d: Direct, remove = false) {
-    this.together(() => {
-      if (!d.id) this.#db.prepare("INSERT INTO indexers (data) VALUES (?)").run(JSON.stringify(d));
-      else {
-        if (remove) this.#db.prepare("DELETE FROM indexers WHERE id = ?").run(-d.id);
-        else this.#db.prepare("UPDATE indexers SET data = ? WHERE id = ?").run(JSON.stringify(d), -d.id);
-        this.#db.prepare("DELETE FROM releases WHERE json_extract(data, '$.siteId') = ?").run(d.id);
-      }
+    return this.together(() => {
+      if (!d.id) return -Number(this.#db.prepare("INSERT INTO indexers (data) VALUES (?)").run(JSON.stringify(d)).lastInsertRowid);
+      if (remove) this.#db.prepare("DELETE FROM indexers WHERE id = ?").run(-d.id);
+      else this.#db.prepare("UPDATE indexers SET data = ? WHERE id = ?").run(JSON.stringify(d), -d.id);
+      this.#db.prepare("DELETE FROM releases WHERE json_extract(data, '$.siteId') = ?").run(d.id);
+      return d.id;
     });
   }
 

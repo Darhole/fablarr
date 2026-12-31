@@ -26,6 +26,7 @@ test("a new or changed address stays off, keys never come back and Test only ask
   assert.deepEqual([first.enabled, first.priority, first.minimum, first.audiobook, first.ebook], [false, 25, 1, "3030", "7000,7020"]);
   assert.doesNotMatch(JSON.stringify(first), /private-key/);
   assert.equal(await save(first, "/test"), 200);
+  assert.equal((await list())[0]!.enabled, false);
   assert.equal(await save({ ...first, enabled: true }), 200);
   const on = (await list())[0]!;
   assert.equal((await list())[0]!.enabled, true);

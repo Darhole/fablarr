@@ -1,6 +1,6 @@
-import { api, button, closeDialog, h, line, notice, openDialog, refresh, state, toast } from "./ui.js";
+import { api, button, closeDialog, h, line, notice, openDialog, state, toast } from "./ui.js";
 
-function edit(d = {}) {
+function edit(d, saved) {
   const fields = {};
   function input(name, label, fallback = "", type = "text") {
     fields[name] = h("input", { type, value: d[name] ?? fallback, autocomplete: type === "password" ? "new-password" : "off",
@@ -19,9 +19,9 @@ function edit(d = {}) {
   const save = async () => {
     const data = { id: d.id, version: d.version, protocol: protocol.value, enabled: enabled.checked };
     for (const [name, field] of Object.entries(fields)) data[name] = field.type === "number" ? field.valueAsNumber : field.value;
-    await api("POST", "/indexers", data);
+    const row = await api("POST", "/indexers", data);
     closeDialog();
-    await refresh();
+    saved(row);
     toast(data.enabled ? "Indexer saved" : "Indexer saved and switched off");
   };
   openDialog(d.id ? "Edit indexer" : "Add indexer", h("div", { class: "editor" },
@@ -37,25 +37,39 @@ function edit(d = {}) {
 
 export function directIndexers() {
   const list = h("div", {});
-  api("GET", "/indexers").then(all => {
-    for (const d of all) {
-      const id = { id: d.id, version: d.version };
-      list.append(h("section", {}, h("strong", {}, d.name),
-        line(d.protocol === "usenet" ? "Newznab · Usenet" : "Torznab · torrents", d.enabled ? "On" : "Off", "Priority " + d.priority),
-        state.indexerProblems[d.id] && notice(state.indexerProblems[d.id], "warn"),
-        h("div", { class: "actions" }, button("Edit", () => edit(d)),
-          button("Test", async () => {
-            try { await api("POST", "/indexers/test", id); }
-            finally { await refresh(); }
-            toast("Received capabilities from " + d.name);
-          }, { disabled: !d.enabled || state.locked }),
-          button("Remove", async () => {
-            if (!confirm("Remove " + d.name + " and its saved results?")) return;
-            await api("DELETE", "/indexers", id);
-            await refresh();
-          }))));
+  const add = button("Add indexer", () => edit({}, saved => row(saved).focus()));
+  function row(d) {
+    const name = h("strong", {});
+    const details = h("div", {});
+    const problem = notice(state.indexerProblems[d.id] ?? "", "warn");
+    const identity = () => ({ id: d.id, version: d.version });
+    const change = button("Edit", () => edit(d, update));
+    function update(saved) {
+      d = saved;
+      name.textContent = d.name;
+      details.replaceChildren(line(d.protocol === "usenet" ? "Newznab · Usenet" : "Torznab · torrents",
+        d.enabled ? "On" : "Off", "Priority " + d.priority));
     }
-  }).catch(e => list.replaceChildren(notice(e.message, "warn")));
-  return h("div", {}, h("h3", {}, "Direct indexers"), line("Switch an indexer on to test its capabilities. The lock also applies to Test."),
-    list, button("Add indexer", () => edit()));
+    update(d);
+    const test = button("Test", async () => {
+      try {
+        await api("POST", "/indexers/test", identity());
+        problem.textContent = "";
+        toast("Received capabilities from " + d.name);
+      } catch (e) { problem.textContent = e.message; }
+    }, { disabled: state.locked });
+    const remove = button("Remove", async () => {
+      if (!confirm("Remove " + d.name + " and its saved results?")) return;
+      await api("DELETE", "/indexers", identity());
+      const next = section.nextElementSibling ?? section.previousElementSibling;
+      if (section.contains(document.activeElement)) (next?.querySelector("button") ?? add).focus();
+      section.remove();
+    });
+    const section = h("section", {}, name, details, problem, h("div", { class: "actions" }, change, test, remove));
+    list.append(section);
+    return change;
+  }
+  api("GET", "/indexers").then(all => all.forEach(row)).catch(e => list.replaceChildren(notice(e.message, "warn")));
+  return h("div", {}, h("h3", {}, "Direct indexers"), line("Test checks capabilities even when an indexer is off. The lock still applies."),
+    list, add);
 }

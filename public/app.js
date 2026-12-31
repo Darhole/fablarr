@@ -166,7 +166,7 @@ function settings() {
   const minimumAge = h("input", { type: "number", min: 0, value: s.minimumAge });
   let boxes;
   api("GET", "/sites").then(list => {
-    boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.enabled && s.siteIds.includes(x.id) && s.identities?.[x.id] === x.identity }) }));
+    boxes = list.map(x => ({ ...x, input: h("input", { type: "checkbox", disabled: !x.enabled, checked: x.selected }) }));
     sites.replaceChildren(...boxes.map(x => h("div", {},
       h("label", { class: "check" }, x.input, x.name, x.protocol === "usenet" ? " · Usenet" : " · torrent",
         " · Priority " + x.priority, x.enabled ? "" : " (off in Prowlarr)"),
