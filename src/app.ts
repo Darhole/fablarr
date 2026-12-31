@@ -902,7 +902,7 @@ export class App {
           else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
           this.store.log(`${item.title} is in the library`, item.id);
         });
-      }, upgrade ? item.path! : undefined);
+      }, upgrade ? item.path! : undefined, this.store);
       return null;
     } catch (e) {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;

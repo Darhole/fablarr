@@ -38,7 +38,8 @@ function existingSpelling(parent: string, name: string): string {
 
 export function targetDir(cfg: Folders, item: Named): string {
   const { library, naming } = folders(cfg, item.kind);
-  if (naming === "custom") return path.join(library, ...render(folders(cfg, item.kind).pattern, item));
+  if (naming === "custom") return render(folders(cfg, item.kind).pattern, item)
+    .reduce((dir, part) => path.join(dir, existingSpelling(dir, part)), library);
   let dir = library;
   const author = existingSpelling(dir, safeName(item.authors[0] ?? "Unknown Author"));
   dir = path.join(dir, author);
@@ -210,13 +211,13 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false): 
 }
 
 /** Finds a download's file on this app's side, from the path the client gives. */
-function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number): string {
+function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number, strict = false): string {
   const { downloads: root, remote } = folders(cfg, kind);
   const rel = path.relative(remote, path.join(savePath, name));
   if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
     throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
   const file = path.join(root, rel);
-  realFolder(cfg.mediaDir, path.dirname(file));
+  if (strict) realFolder(cfg.mediaDir, path.dirname(file));
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention("A file isn't a normal file inside Downloads");
@@ -242,14 +243,15 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Imports the files into a new folder. Undoes only its own files if anything fails. */
 export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
-  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => string | void = () => {}, beside?: string) {
+  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => string | void = () => {}, beside?: string, store?: Store) {
   const sizes = new Map(files.map(f => [f.name, f.size]));
   const plan = planFiles(item.kind, files, confirmed);
   const main = plan.filter(f => isBook(item.kind, f.to));
   const settings = folders(cfg, item.kind);
   item = { ...item, format: ext(main[0]!.to) };
   if (settings.rename) fileNames(main, item, settings.filePattern);
-  const sources = plan.map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!), to: l.to, size: sizes.get(l.from)! }));
+  const method = cfg.layout?.[protocol] ?? "link";
+  const sources = plan.map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!, method !== "link" || !!beside), to: l.to, size: sizes.get(l.from)! }));
   const { library } = folders(cfg, item.kind);
   const targetStat = realFolder(cfg.mediaDir, library);
   for (const kind of ["audiobook", "ebook"] as const) {
@@ -262,11 +264,26 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
-  if (parent !== library && holdsBook(parent, item.kind)) throw new Error("Choose a folder outside the other book");
+  checkDestination(library, target, item.kind, store);
   mkdirSync(path.dirname(target), { recursive: true });
-  realFolder(cfg.mediaDir, path.dirname(target));
-  await transfer(target, sources, cfg.layout?.[protocol] ?? "link", made => commit(target, made));
+  if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));
+  await transfer(target, sources, method, made => commit(target, made));
   return target;
+}
+
+export function folderId(dir: string) {
+  const s = statSync(dir, { bigint: true, throwIfNoEntry: false });
+  return s ? s.dev + "/" + s.ino : dir;
+}
+
+export function checkDestination(library: string, target: string, kind: Kind, store?: Store, except?: number) {
+  const others = (store?.items() ?? []).filter(i => i.id !== except && i.path).map(i => i.path!);
+  const ids = new Set(others.map(folderId));
+  if (others.some(p => p.startsWith(target + "/"))) throw new Error("Another book uses this folder");
+  for (let dir = target; dir.startsWith(library + "/"); dir = path.dirname(dir)) {
+    if (ids.has(folderId(dir)) || (dir !== target && holdsBook(dir, kind)))
+      throw new Error("Another book uses this folder");
+  }
 }
 
 /** A book found in the library, going by its folders. */
@@ -291,18 +308,19 @@ export function scanLibrary(cfg: Folders, kind: Kind, known = new Set<string>())
   const { library, naming } = folders(cfg, kind);
   try { realFolder(cfg.mediaDir, library); } catch { return []; }
   // A custom book can be one level deep or many. Its saved path owns its disc folders too.
+  const knownIds = new Set([...known].map(folderId));
   const parents = new Set<string>();
   for (const file of known) {
-    for (let dir = path.dirname(file); dir.startsWith(library + "/"); dir = path.dirname(dir)) parents.add(dir);
+    for (let dir = path.dirname(file); dir.startsWith(library + "/"); dir = path.dirname(dir)) parents.add(folderId(dir));
   }
-  for (const author of foldersIn(library).filter(a => !known.has(a.dir)))
+  for (const author of foldersIn(library).filter(a => !knownIds.has(folderId(a.dir))))
     for (const entry of foldersIn(author.dir)) {
-      if (known.has(entry.dir)) continue;
-      if (!parents.has(entry.dir) && holdsBook(entry.dir, kind)) {
+      if (knownIds.has(folderId(entry.dir))) continue;
+      if (!parents.has(folderId(entry.dir)) && holdsBook(entry.dir, kind)) {
         found.push({ author: author.name, series: null, seriesNo: null, title: naming === "author-title" && entry.name.startsWith(author.name + " - ") ? entry.name.slice(author.name.length + 3) : entry.name, path: entry.dir });
         continue;
       }
-      for (const book of foldersIn(entry.dir).filter(b => !known.has(b.dir) && !parents.has(b.dir) && holdsBook(b.dir, kind))) {
+      for (const book of foldersIn(entry.dir).filter(b => !knownIds.has(folderId(b.dir)) && !parents.has(folderId(b.dir)) && holdsBook(b.dir, kind))) {
         const [, no, title] = /^(\d+(?:\.\d+)?) - (.+)$/.exec(book.name) ?? [];
         found.push({ author: author.name, series: entry.name, seriesNo: no ? withoutZeros(no) : null, title: title ?? book.name, path: book.dir });
       }

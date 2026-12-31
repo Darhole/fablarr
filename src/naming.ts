@@ -43,15 +43,17 @@ export function render(pattern: string, b: Named, part = "") {
     const token = /\{(\w+)\}/g;
     const present = (s: string) => [...s.matchAll(token)].some(m => values[m[1]!]);
     if (segment.includes("{") && !present(segment)) return [];
-    let text = segment.replace(/\([^()]*\)|\[[^\[\]]*\]/g, group => group.includes("{") && !present(group) ? "" : group);
-    text = text.replace(token, (key, name) => values[name] ? key : "")
+    const trim = (s: string) => s.replace(token, (key, name) => values[name] ? key : "")
       .replace(/^[\s.,:_–—-]+|[\s.,:_–—-]+$/g, "").replace(/([,:_–—-])(?:\s*[,:_–—-])+/g, "$1");
+    const text = trim(segment.replace(/\([^()]*\)|\[[^\[\]]*\]/g, group =>
+      !group.includes("{") ? group : present(group) ? group[0] + trim(group.slice(1, -1)) + group.at(-1) : ""));
     return [safeName(text.replace(token, (_, name) => String(values[name])))];
   });
 }
 
 export function fileNames<T extends { to: string }>(files: T[], book: Named, pattern: string) {
-  const sorted = files.toSorted((a, b) => a.to.localeCompare(b.to, "en", { numeric: true }));
+  const disc = (file: string) => Number(/(?:disc|disk|cd|part|pt)[ ._-]*(\d+)/i.exec(path.dirname(file))?.[1] ?? 0);
+  const sorted = files.toSorted((a, b) => disc(a.to) - disc(b.to) || a.to.localeCompare(b.to, "en", { numeric: true }));
   const digits = Math.max(2, String(files.length).length);
   sorted.forEach((f, i) => {
     const part = files.length > 1 ? String(i + 1).padStart(digits, "0") : "";

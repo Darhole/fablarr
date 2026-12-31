@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { norm } from "./match.ts";
-import { isBook } from "./importer.ts";
+import { checkDestination, isBook } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
 import { identity } from "./transfer.ts";
 import type { Store } from "./store.ts";
@@ -71,8 +71,7 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
   if (item.status !== "have" || !dir || path.resolve(dir) !== dir || !dir.startsWith(library + "/"))
     throw new Error("Choose one book inside the library");
   binFolder(cfg, kind);
-  if (store.items().some(i => i.id !== item.id && i.path && (i.path === dir || i.path.startsWith(dir + "/") || dir.startsWith(i.path + "/"))))
-    throw new Error("Another book uses this folder");
+  checkDestination(library, dir, kind, store, item.id);
   const { files, stamp, size } = inspect(cfg, dir, kind);
   const main = files.filter(f => isBook(kind, f.name));
   const known = files.every(f => path.basename(f.name) === ".DS_Store" || store.knownFile(item.id, f.name, f.identity));

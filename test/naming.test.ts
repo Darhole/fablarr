@@ -96,3 +96,48 @@ test("a failed database write rolls back every name, and reopening undoes an int
   assert.equal(next.store.items().length, 1);
   next.store.close();
 });
+
+test("mixed disc names sort numerically and optional groups lose empty separators", async () => {
+  const { fileNames } = await import("../src/naming.ts");
+  const files = [{ to: "CD2/b.mp3" }, { to: "Disc 1/a.mp3" }];
+  fileNames(files, { ...harbor, kind: "audiobook" }, "{Title} ({Subtitle} - {Series}) [{Part} - {Publisher}]");
+  assert.equal(files[0]!.to, "CD2/The Glass Harbor (Tidewater) [02].mp3");
+});
+
+test("custom targets use the disk spelling and cannot nest another book on import or rename", async () => {
+  const { app, cfg } = await setup();
+  const { importBook, targetDir, scanLibrary } = await import("../src/importer.ts");
+  const layout = app.connections.media(cfg);
+  const author = layout.ebook.library + "/MIRA WEST";
+  const old = author + "/North";
+  mkdirSync(old, { recursive: true });
+  writeFileSync(old + "/book.epub", "a");
+  const item = app.store.addItem("ebook", book("Next", { series: "North" }), "have", old);
+  layout.ebook = { ...layout.ebook, naming: "custom", pattern: "{Author}/{Series}/More/{Title}" };
+  await app.saveLayout(layout);
+  assert.equal(targetDir(cfg, item), old + "/More/Next");
+  assert.throws(() => renameBook(cfg, app.store, item.id), /inside|Another/);
+  writeFileSync(layout.ebook.downloads + "/x.epub", "x");
+  await assert.rejects(importBook(item, cfg.qbitMediaDir + "/Downloads/Ebooks", [{ name: "x.epub", wanted: true, size: 1 }], cfg), /Another/);
+  symlinkSync(old, author + "/Alias");
+  assert.deepEqual(scanLibrary(cfg, "ebook", new Set([author + "/Alias"])), []);
+});
+
+test("default hard links allow aliases inside their root while moves refuse them", async () => {
+  const { cfg, app } = await setup();
+  const { importBook } = await import("../src/importer.ts");
+  const layout = app.connections.media(cfg);
+  const { library, downloads } = layout.ebook;
+  const remote = cfg.qbitMediaDir + "/Downloads/Ebooks";
+  mkdirSync(library + "/Actual");
+  symlinkSync(library + "/Actual", library + "/Mira West");
+  mkdirSync(downloads + "/Actual");
+  symlinkSync(downloads + "/Actual", downloads + "/Alias");
+  writeFileSync(downloads + "/Actual/a.epub", "a");
+  const files = [{ name: "Alias/a.epub", wanted: true, size: 1 }];
+  const b = { ...book("North"), kind: "ebook" as const };
+  await importBook(b, remote, files, cfg);
+  assert.equal(statSync(downloads + "/Actual/a.epub").nlink, 2);
+  cfg.layout = { ...layout, usenet: "move" };
+  await assert.rejects(importBook({ ...b, title: "South" }, remote, files, cfg, false, "usenet"));
+});

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import path from "node:path";
-import { bookFiles, isBook, targetDir } from "./importer.ts";
+import { bookFiles, checkDestination, isBook, targetDir } from "./importer.ts";
 import { folders, realFolder, type Folders } from "./media.ts";
 import { fileNames } from "./naming.ts";
 import { identity } from "./transfer.ts";
@@ -19,6 +19,8 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   if (item.status !== "have" || !old?.startsWith(library + "/")) throw new Error("Choose a book in the library");
   const root = realFolder(cfg.mediaDir, old);
   const target = targetDir(cfg, item);
+  checkDestination(library, old, item.kind, store, id);
+  checkDestination(library, target, item.kind, store, id);
   if (target !== old) free(target);
   let parent = path.dirname(target);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
