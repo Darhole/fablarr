@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { identity, incomplete, transfer, unchanged, type Imported } from "./transfer.ts";
 import { fileNames, render, safeName, type Named } from "./naming.ts";
@@ -241,7 +242,7 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Imports the files into a new folder. Undoes only its own files if anything fails. */
 export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
-  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => void = () => {}) {
+  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => void = () => {}, beside?: string) {
   const sizes = new Map(files.map(f => [f.name, f.size]));
   const plan = planFiles(item.kind, files, confirmed);
   const main = plan.filter(f => isBook(item.kind, f.to));
@@ -256,7 +257,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
     if (download && download.dev === targetStat.dev && download.ino === targetStat.ino)
       throw new NeedsAttention("Use separate library and downloads folders");
   }
-  const target = targetDir(cfg, item);
+  const target = beside ? path.join(path.dirname(beside), ".fablarr-" + randomUUID()) : targetDir(cfg, item);
   let parent = path.dirname(target);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))

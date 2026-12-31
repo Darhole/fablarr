@@ -1,5 +1,6 @@
 import { accessSync, constants, lstatSync } from "node:fs";
 import path from "node:path";
+import { FORMATS } from "./match.ts";
 import { CATEGORY, type Config } from "./config.ts";
 import { defaults, patterns } from "./naming.ts";
 import type { Kind } from "./types.ts";
@@ -7,7 +8,7 @@ import type { Kind } from "./types.ts";
 export const kinds: Kind[] = ["audiobook", "ebook"];
 export type Method = "link" | "fallback" | "copy" | "move";
 export type Layout = Record<Kind, Partial<typeof defaults> & {
-  bin?: string; days?: number;
+  upgrade?: boolean; cutoff?: string; bin?: string; days?: number;
   library: string; downloads: string; remote: string; category: string; naming: string;
 }> & { deleteBooks?: boolean; torrent?: Exclude<Method, "move">; usenet?: Method };
 export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
@@ -17,7 +18,7 @@ export function folders(cfg: Folders, kind: Kind) {
   const custom = cfg.layout?.[kind];
   const downloads = custom?.downloads ?? path.join(cfg.mediaDir, "Downloads", name);
   return {
-    bin: "", days: 30, ...defaults, ...custom,
+    upgrade: false, cutoff: FORMATS[kind][0]!, bin: "", days: 30, ...defaults, ...custom,
     library: custom?.library ?? path.join(cfg.mediaDir, name),
     category: custom?.category ?? name, naming: custom?.naming ?? "series",
     downloads, remote: custom?.remote || path.join(cfg.qbitMediaDir, path.relative(cfg.mediaDir, downloads)),
@@ -50,7 +51,10 @@ export function layout(cfg: Folders, data: Layout): Layout {
     if (!["series", "title", "author-title", "custom"].includes(naming)) throw new Error("Choose a folder naming style");
     const { bin = "", days = 30 } = data[kind];
     if (!Number.isInteger(days) || days < 0 || days > 36500) throw new Error("Check how many days to keep books");
-    result[kind] = { bin: bin === "" ? "" : full(bin), days, ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
+    const { upgrade = false, cutoff = FORMATS[kind][0]! } = data[kind];
+    if (typeof upgrade !== "boolean" || !FORMATS[kind].includes(cutoff)) throw new Error("Choose a format for upgrades");
+    if (upgrade && !bin) throw new Error("Set up the recycle bin before enabling upgrades");
+    result[kind] = { upgrade, cutoff, bin: bin === "" ? "" : full(bin), days, ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
   }
   const roots = kinds.flatMap(k => [result[k].library, result[k].downloads, ...(result[k].bin ? [result[k].bin!] : [])]);
   const root = path.resolve(cfg.mediaDir);

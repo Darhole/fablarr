@@ -30,6 +30,7 @@ export interface Sent {
   url: string;
   tag: string;
   rules: Rules;
+  upgrade?: { token: string; format: string; itemId: number };
   receipt?: { itemId: number; path: string; files: { from: string; source: string; destination: string }[] };
 }
 

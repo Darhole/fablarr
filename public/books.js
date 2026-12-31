@@ -220,6 +220,11 @@ function details(b) {
     b.description ? h("p", { class: "description" }, b.description) : "",
     b.path ? h("div", { class: "path" }, b.path) : "",
     h("div", { class: "actions book-actions" }, b.seriesId && button("Whole series", () => wholeSeries(b)),
+      b.upgrade && button("Look for an upgrade", async () => {
+        const { grabbed } = await api("POST", "/items/" + b.id + "/upgrade");
+        await refresh(false);
+        toast(grabbed ? "Downloading an upgrade" : "No clear upgrade found or one already in progress");
+      }, { disabled: state.locked }),
       b.status === "have" && b.deleteBooks && button("Delete files", () => deleteFiles(b)),
       editable(b) && versionButton(b),
       editable(b) && b.kind === "audiobook" && [button("Editions", () => editions(b)), button("Narrator", () => edit(b, true))],

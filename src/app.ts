@@ -1,3 +1,5 @@
+import { improvement, upgradable } from "./upgrades.ts";
+import { FORMATS } from "./match.ts";
 import { binFolder, expire, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
 import { cleanup, separate } from "./cleanup.ts";
 import { randomUUID } from "node:crypto";
@@ -110,7 +112,7 @@ export class App {
   emptyBin(now = Date.now()) {
     return this.#oneAtATime(async () => {
       this.#ready();
-      if (this.cfg.layout?.deleteBooks) expire(this.cfg, this.store, now);
+      if (this.cfg.layout?.deleteBooks || KINDS.some(k => this.cfg.layout?.[k].upgrade)) expire(this.cfg, this.store, now);
     });
   }
 
@@ -140,7 +142,7 @@ export class App {
         if (!file.startsWith(folders(next, item.kind).bin + "/") || !folders(next, item.kind).bin)
           throw new Error("Restore or expire the recycled books before changing that bin");
       for (const kind of KINDS) {
-        if (data[kind]?.bin && data[kind].bin !== this.cfg.layout?.[kind].bin) {
+        if (data[kind]?.bin && (data[kind].upgrade || data[kind].bin !== this.cfg.layout?.[kind].bin)) {
           binFolder(next, kind);
         }
       }
@@ -452,25 +454,25 @@ export class App {
   }
 
   /** `allowed` is only given when the app chose the release itself. */
-  async #grab(release: StoredRelease, allowed?: () => boolean): Promise<void> {
+  async #grab(release: StoredRelease, allowed?: () => boolean, upgrade?: Sent["upgrade"]): Promise<void> {
     if (this.cfg.locked) throw new Locked();
     const problem = this.unavailable(release);
     if (problem) throw new Error(problem);
     const item = this.store.item(release.itemId);
-    checkStillNeeded(item);
+    if (!upgrade) checkStillNeeded(item);
     if (this.connections.layoutProblem) throw new Error(this.connections.layoutProblem);
     const direct = this.store.direct().find(d => d.id === release.siteId);
     if (allowed && !allowed()) throw new Error("Searching was switched off");
     // Claimed first, so the book can't be changed while the torrent is on its way.
     const settings = this.store.rules();
     if (release.protocol !== "usenet") rules(settings, this.cfg.client);
-    this.store.updateItem(item.id, { status: "downloading", note: null });
+    if (!upgrade) this.store.updateItem(item.id, { status: "downloading", note: null });
     let sent: Sent | undefined;
     let hash: string;
     try {
       const check = () => {
         if (this.cfg.locked) throw new Locked();
-        this.#stillClaimed(item.id);
+        this.#stillClaimed(item.id, !!upgrade);
         const reason = this.unavailable(release);
         if (reason) throw new Error(reason);
         if (direct) this.checkDirect(direct);
@@ -498,11 +500,12 @@ export class App {
         hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
         const there = await this.#job(item.kind, hash);
         const used = this.store.download(hash);
+        if (upgrade && (used || there)) throw new UsedBefore("Already in the client or used before");
         if (used && used.itemId !== item.id && (used.itemId || used.status === "imported")) {
           const title = used.itemId ? this.store.item(used.itemId).title : "another book";
           throw new UsedBefore(`That download is already used for ${title}. If it holds both books, choose this one's files in Activity`);
         }
-        this.#stillClaimed(item.id);
+        this.#stillClaimed(item.id, !!upgrade);
         if (allowed && used?.status === "ignored") throw new UsedBefore("You ignored that download");
         if (there) await recheck();
         else {
@@ -513,7 +516,7 @@ export class App {
           if (!used) sent = { client: this.cfg.client!, url: this.cfg.qbit.url, tag, rules: settings };
         }
       }
-      this.#stillClaimed(item.id);
+      this.#stillClaimed(item.id, !!upgrade);
     } catch (e) {
       if (this.store.itemIfThere(item.id)?.status === "downloading") {
         if (release.protocol === "usenet" && allowed) this.store.updateItem(item.id, { status: "attention", note: message(e) });
@@ -521,14 +524,21 @@ export class App {
       }
       throw e;
     }
+    if (sent && upgrade) {
+      sent.upgrade = upgrade;
+      for (const d of this.store.downloads()) if (d.itemId === item.id && d.status === "imported") {
+        const older = this.store.sent(d.hash);
+        if (older?.receipt) this.store.saveSent(d.hash, { ...older, receipt: undefined });
+      }
+    }
     this.store.saveSent(hash, sent);
     this.store.saveDownload({ hash, kind: item.kind, itemId: item.id, name: release.title, status: "downloading", progress: 0, note: null });
     this.store.log(`Downloading ${item.title} from ${release.site}`, item.id);
   }
 
   /** Stops if the book was removed or turned up in the library while waiting. */
-  #stillClaimed(itemId: number): void {
-    if (this.store.item(itemId).status !== "downloading") throw new Error("This book changed while its download was being fetched");
+  #stillClaimed(itemId: number, upgrade: boolean): void {
+    if (this.store.item(itemId).status !== (upgrade ? "have" : "downloading")) throw new Error("This book changed while its download was being fetched");
   }
 
   /**
@@ -563,6 +573,34 @@ export class App {
     });
   }
 
+  upgrade(id: number, automaticAt?: number) {
+    return this.#oneAtATime(async () => {
+      this.#ready();
+      const item = this.store.item(id);
+      const allowed = () => automaticAt === undefined || this.store.settings().autoSearch;
+      if (!allowed() || !upgradable(this.cfg, item)) throw new Error("This book isn't eligible for an upgrade");
+      if (this.store.downloads().some(d => d.itemId === id && d.status === "downloading")) return false;
+      if (automaticAt !== undefined && (item.lastSearch ?? 0) >= automaticAt - 7 * DAY) return false;
+      const { token } = ownBook(this.cfg, this.store, item);
+      if (bookFacts(item.path!, item.kind).format !== item.format) throw new Error("Check the current library format");
+      const releases = await this.#search(item, allowed);
+      const choices = releases.flatMap(r => {
+        const match = improvement(item, r.title, r.published);
+        return match && !this.unavailable(r) ? [{ ...r, ...match }] : [];
+      });
+      const order = FORMATS[item.kind];
+      const picks = clearMatches(choices, this.store.settings().preference)
+        .sort((a, b) => order.indexOf(a.format!) - order.indexOf(b.format!));
+      for (const pick of picks.slice(0, 3)) {
+        try {
+          await this.#grab(pick, allowed, { token, format: pick.format!, itemId: id });
+          return true;
+        } catch (e) { if (!(e instanceof UsedBefore)) throw e; }
+      }
+      return false;
+    });
+  }
+
   /** At most one automatic search per call, and one a day for each book. */
   async autoSearch(now = Date.now()): Promise<void> {
     const { autoSearch, siteIds } = this.store.settings();
@@ -571,11 +609,18 @@ export class App {
       .items("wanted")
       .filter((i) => i.lastSearch !== -1 && (i.lastSearch ?? 0) < now - DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
-    if (!next) return;
+    const active = new Set(this.store.downloads().filter(d => d.status === "downloading").map(d => d.itemId));
+    const upgrade = !next && KINDS.some(k => this.cfg.layout?.[k].upgrade) && this.store.items("have")
+      .filter(i => !active.has(i.id) && upgradable(this.cfg, i) && (i.lastSearch ?? 0) < now - 7 * DAY)
+      .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
+    const chosen = next || upgrade;
+    if (!chosen) return;
     try {
-      await this.searchAndGrab(next.id, now);
+      if (next) await this.searchAndGrab(next.id, now);
+      else await this.upgrade(chosen.id, now);
     } catch (e) {
-      if (!this.store.itemIfThere(next.id)) return; // it was taken off the list meanwhile
+      if (!this.store.itemIfThere(chosen.id)) return; // it was taken off the list meanwhile
+      if (upgrade) this.store.updateItem(chosen.id, { lastSearch: now });
       this.#searchAfter = now + HOUR;
       this.store.log(`Automatic search paused for an hour: ${message(e)}`);
     }
@@ -700,7 +745,10 @@ export class App {
       const d = current();
       if (!d) return null;
       const item = this.store.item(d.itemId);
-      if (item.status === "have") {
+      const upgrade = this.store.sent(hash)?.upgrade;
+      if (upgrade && (picked || !upgradable(this.cfg, item) || upgrade.itemId !== item.id ||
+          improvement(item, d.name)?.format !== upgrade.format)) throw new Error("Upgrade settings or edition changed");
+      if (!upgrade && item.status === "have") {
         this.store.saveDownload({ ...d, itemId: null, status: "ignored", progress: 1, note: null });
         this.store.log(`${item.title} was already in the library, so its download was left alone`, item.id);
         return null;
@@ -718,7 +766,22 @@ export class App {
           throw new NeedsAttention("Other jobs may share these files. Choose Copy before importing");
       }
       await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {
-        if (!current() || this.store.item(item.id).status === "have") throw new Error("The book changed during import");
+        if (!current()) throw new Error("The download changed during import");
+        const latest = this.store.item(item.id);
+        if (upgrade) {
+          if (bookFacts(target, item.kind).format !== upgrade.format || improvement(latest, d.name)?.format !== upgrade.format ||
+              bookFacts(item.path!, item.kind).format !== item.format)
+            throw new Error("The actual format or edition doesn't match this upgrade");
+          recycle(this.cfg, this.store, latest, upgrade.token, () => {
+            this.store.updateItem(item.id, { ...bookFacts(item.path!, item.kind), lastSearch: Date.now(), note: null });
+            this.store.clearReleases(item.id);
+            this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
+            this.store.rememberFiles(item.id, made);
+            this.store.log("Upgraded " + item.title + " to " + upgrade.format.toUpperCase(), item.id);
+          }, target);
+          return;
+        }
+        if (latest.status === "have") throw new Error("The book changed during import");
         this.store.together(() => {
           this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
           this.store.updateItem(item.id, { status: "have", path: target, note: null, ...bookFacts(target, item.kind) });
@@ -729,7 +792,7 @@ export class App {
           else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
           this.store.log(`${item.title} is in the library`, item.id);
         });
-      });
+      }, upgrade ? item.path! : undefined);
       return null;
     } catch (e) {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;

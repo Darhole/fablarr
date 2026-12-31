@@ -69,7 +69,7 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
   if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(item.title)) ||
       files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
     throw new Error("Cannot verify that this folder holds just one book");
-  const token = createHash("sha256").update(JSON.stringify([item.id, dir, stamp, cfg.layout])).digest("hex");
+  const token = createHash("sha256").update(JSON.stringify([item.id, dir, stamp, folders(cfg, kind).bin])).digest("hex");
   return { dir, stamp, size, count: files.length, token };
 }
 

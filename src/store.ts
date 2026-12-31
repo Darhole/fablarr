@@ -327,6 +327,9 @@ export class Store {
       .run(d.hash, d.kind, d.itemId, d.name, d.status, d.progress, d.note);
   }
 
+  clearReleases(itemId: number) {
+    this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(itemId);
+  }
   setReleases(itemId: number, releases: (Release & Judgement)[]): StoredRelease[] {
     return this.together(() => {
       this.#db.prepare("DELETE FROM releases WHERE itemId = ?").run(itemId);

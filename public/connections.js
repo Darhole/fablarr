@@ -117,7 +117,7 @@ function passwordForm() {
 export function connections(prowlarrChanged) {
   const draw = {
     seeding: ({ rules }) => seeding(rules, () => load("seeding")),
-    media: ({ layout, bin }) => media(layout, bin, () => load("media")),
+    media: ({ layout, bin, formats }) => media(layout, bin, formats, () => load("media")),
     prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
     qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit")),
     usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => load("usenet")),
@@ -134,7 +134,7 @@ export function connections(prowlarrChanged) {
   return panels;
 }
 
-function media(layout, bin, reload) {
+function media(layout, bin, formats, reload) {
   const deletion = h("input", { type: "checkbox", checked: layout.deleteBooks });
   const inputs = {};
   const methods = {};
@@ -154,6 +154,8 @@ function media(layout, bin, reload) {
       fields[name] = h("input", { type: "text", value: values[name], spellcheck: false, autocapitalize: "none" });
       return h("label", {}, label, fields[name]);
     };
+    fields.upgrade = h("input", { type: "checkbox", checked: values.upgrade });
+    fields.cutoff = h("select", {}, formats[kind].map(value => h("option", { value, selected: value === values.cutoff }, value.toUpperCase())));
     fields.days = h("input", { type: "number", min: 0, step: 1, value: values.days });
     fields.naming = h("select", {}, [["series", "Author / Series / 02 - Title"], ["title", "Author / Title"],
       ["author-title", "Author / Author - Title"], ["custom", "Custom"]].map(([value, text]) => h("option", { value, selected: values.naming === value }, text)));
@@ -180,7 +182,10 @@ function media(layout, bin, reload) {
       h("label", {}, "New book folders", fields.naming), pattern,
       h("label", { class: "check" }, fields.rename, "Rename files"), file,
       line("Use {Author}, {Title}, {Subtitle}, {Series}, {SeriesNo}, {Year}, {Narrator}, {Publisher}, {Language}, {Format} and, in files, {Part}."),
-      sample, input("bin", "Recycle bin folder"), h("label", {}, "Days to keep books (0 keeps forever)", fields.days)));
+      sample, input("bin", "Recycle bin folder"), h("label", {}, "Days to keep books (0 keeps forever)", fields.days),
+      h("label", { class: "check" }, fields.upgrade, "Upgrade books when a better format turns up"),
+      h("label", {}, "Stop upgrading at", fields.cutoff),
+      line("Requires a recycle bin. The previous version goes there. With automatic search on, upgrades are checked weekly after Wanted.")));
     mappings.push(input("remote", title + " download folder on the client"));
   }
   return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
