@@ -153,7 +153,7 @@ function remove(item) {
 }
 
 const editable = item => ["wanted", "attention"].includes(item.status);
-const versionButton = item => button(item.choices || item.lastSearch ? "Choose version" : "Find versions", () => choose(item),
+const versionButton = item => button(item.choices || item.lastSearch > 0 ? "Choose version" : "Find versions", () => choose(item),
   { class: "main", disabled: state.locked && !item.choices && !item.lastSearch });
 
 export function wantedRow(item) {
@@ -186,6 +186,22 @@ export function bookDetails(item) {
     b => content.replaceChildren(...details(b)), () => bookDetails(item));
 }
 
+async function deleteFiles(b) {
+  const url = "/items/" + b.id + "/delete-files";
+  const { token, dir, count, size: bytes } = await api("POST", url);
+  async function move(wanted) {
+    await api("POST", url, { token, wanted });
+    closeDialog();
+    await refresh();
+    toast("Moved to the recycle bin");
+  }
+  openDialog("Delete files for " + b.title + "?", h("p", {}, dir), line(count + " files", bytes ? size(bytes) : "0 bytes"),
+    h("p", {}, "The whole folder moves to the recycle bin. A hard-linked download keeps seeding and using disk space."),
+    line("Returning to Wanted pauses automatic search until you search by hand."),
+    h("div", { class: "actions" }, button("Cancel", closeDialog), button("Recycle and return to Wanted", () => move(true)),
+      button("Recycle and leave the list", () => move(false))));
+}
+
 function details(b) {
   const info = [
     ["Series", b.series && [...libraryLinks("series", [b.series]), b.seriesNo ? " #" + b.seriesNo : ""]],
@@ -204,6 +220,7 @@ function details(b) {
     b.description ? h("p", { class: "description" }, b.description) : "",
     b.path ? h("div", { class: "path" }, b.path) : "",
     h("div", { class: "actions book-actions" }, b.seriesId && button("Whole series", () => wholeSeries(b)),
+      b.status === "have" && b.deleteBooks && button("Delete files", () => deleteFiles(b)),
       editable(b) && versionButton(b),
       editable(b) && b.kind === "audiobook" && [button("Editions", () => editions(b)), button("Narrator", () => edit(b, true))],
       editable(b) && button("Edit details", () => edit(b)),

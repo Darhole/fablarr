@@ -1,0 +1,174 @@
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
+import path from "node:path";
+import { norm } from "./match.ts";
+import { isBook } from "./importer.ts";
+import { folders, realFolder, type Folders } from "./media.ts";
+import { identity } from "./transfer.ts";
+import type { Store } from "./store.ts";
+import type { Item, Kind } from "./types.ts";
+
+export interface Entry {
+  id: string;
+  at: number;
+  item: Item;
+  file: string;
+  stamp: string;
+}
+export interface Move {
+  from: string;
+  to: string;
+  stamp: string;
+  kind: Kind;
+}
+
+export function binFolder(cfg: Folders, kind: Kind) {
+  const { library, bin } = folders(cfg, kind);
+  if (!bin) throw new Error("Set up the recycle bin in Media Management first");
+  const book = realFolder(cfg.mediaDir, library);
+  const trash = realFolder(cfg.mediaDir, bin);
+  if (book.dev !== trash.dev || book.ino === trash.ino) throw new Error("Use a separate recycle bin on the library disk");
+  return bin;
+}
+
+/** Never follow a link, descend into another book, or guess about unrecognized files. */
+function inspect(cfg: Folders, dir: string, kind: Kind) {
+  const root = realFolder(cfg.mediaDir, dir);
+  const dirs = [dir];
+  const files = [];
+  let size = 0;
+  for (const folder of dirs) {
+    for (const name of readdirSync(folder).sort()) {
+      const file = path.join(folder, name);
+      const s = lstatSync(file);
+      if (s.dev !== root.dev) throw new Error("A book must be on one disk");
+      if (folder === dir && s.isDirectory() && /^(disc|disk|cd|part|pt)[ ._-]*\d+$/i.test(name)) dirs.push(file);
+      else {
+        if (!s.isFile() || !(isBook(kind, name) || /\.(jpg|jpeg|png|cue|nfo|opf|pdf)$/i.test(name) || name === ".DS_Store"))
+          throw new Error("Extra folder, unrecognized file or symbolic link. Check this book by hand");
+        files.push({ name: path.relative(dir, file), identity: identity(file) });
+        size += s.size;
+      }
+    }
+  }
+  const stamp = createHash("sha256").update(JSON.stringify([root.dev, root.ino, files, dirs.map(d => path.relative(dir, d))])).digest("hex");
+  return { dirs, files, stamp, size };
+}
+
+export function ownBook(cfg: Folders, store: Store, item: Item) {
+  const { kind, path: dir } = item;
+  const { library } = folders(cfg, kind);
+  if (item.status !== "have" || !dir || path.resolve(dir) !== dir || !dir.startsWith(library + "/"))
+    throw new Error("Choose one book inside the library");
+  binFolder(cfg, kind);
+  if (store.items().some(i => i.id !== item.id && i.path && (i.path === dir || i.path.startsWith(dir + "/") || dir.startsWith(i.path + "/"))))
+    throw new Error("Another book uses this folder");
+  const { files, stamp, size } = inspect(cfg, dir, kind);
+  const main = files.filter(f => isBook(kind, f.name));
+  const known = files.every(f => store.knownFile(item.id, f.name, f.identity));
+  if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(item.title)) ||
+      files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
+    throw new Error("Cannot verify that this folder holds just one book");
+  const token = createHash("sha256").update(JSON.stringify([item.id, dir, stamp, cfg.layout])).digest("hex");
+  return { dir, stamp, size, count: files.length, token };
+}
+
+function inside(cfg: Folders, move: Move) {
+  const { library } = folders(cfg, move.kind);
+  const bin = binFolder(cfg, move.kind);
+  for (const file of [move.from, move.to]) {
+    if (path.resolve(file) !== file || (!file.startsWith(library + "/") && path.dirname(file) !== bin))
+      throw new Error("Restore the previous library and recycle bin paths");
+    realFolder(cfg.mediaDir, path.dirname(file));
+  }
+}
+
+function moveFolder(cfg: Folders, move: Move) {
+  inside(cfg, move);
+  if (lstatSync(move.to, { throwIfNoEntry: false })) throw new Error("That folder already exists");
+  if (inspect(cfg, move.from, move.kind).stamp !== move.stamp) throw new Error("The book changed. Check its files");
+  renameSync(move.from, move.to);
+}
+
+/** A committed database change clears the plan. Otherwise undo completed steps in reverse. */
+export function recoverMoves(cfg: Folders, store: Store) {
+  const moves = store.moves();
+  if (!moves.length) return;
+  for (const m of moves.reverse()) {
+    inside(cfg, m);
+    if (lstatSync(m.from, { throwIfNoEntry: false }) && inspect(cfg, m.from, m.kind).stamp === m.stamp) continue;
+    moveFolder(cfg, { ...m, from: m.to, to: m.from });
+  }
+  store.saveMoves();
+}
+
+function run(cfg: Folders, store: Store, moves: Move[], finish: () => void) {
+  store.saveMoves(moves);
+  try {
+    for (const m of moves) moveFolder(cfg, m);
+    store.together(() => {
+      finish();
+      store.saveMoves();
+    });
+  } catch (e) {
+    recoverMoves(cfg, store);
+    throw e;
+  }
+}
+
+export function recycle(cfg: Folders, store: Store, item: Item, token: string, finish: () => void, replacement?: string) {
+  const { dir, stamp, token: current } = ownBook(cfg, store, item);
+  if (current !== token) throw new Error("The book or settings changed. Check again");
+  const { kind } = item;
+  const id = new Date().toISOString().slice(0, 10) + "-" + randomUUID();
+  const file = path.join(binFolder(cfg, kind), id);
+  const moves = [{ from: dir, to: file, stamp, kind }];
+  if (replacement) moves.push({ from: replacement, to: dir, stamp: inspect(cfg, replacement, kind).stamp, kind });
+  run(cfg, store, moves, () => {
+    store.recycle({ id, at: Date.now(), item, file, stamp });
+    finish();
+  });
+}
+
+function recorded(cfg: Folders, entry: Entry) {
+  const { item, file, id, stamp } = entry;
+  if (!/^\d{4}-\d\d-\d\d-[a-f0-9-]{36}$/.test(id) || file !== path.join(binFolder(cfg, item.kind), id))
+    throw new Error("Restore the original recycle bin path");
+  const tree = inspect(cfg, file, item.kind);
+  if (tree.stamp !== stamp) throw new Error("This recycled book changed. Check it by hand");
+  return tree;
+}
+
+export function restore(cfg: Folders, store: Store, id: string) {
+  const entry = store.bin().find(e => e.id === id);
+  if (!entry) throw new Error("This book is no longer in the recycle bin");
+  recorded(cfg, entry);
+  const { item, file, stamp } = entry;
+  const { kind, path: to } = item;
+  const { library } = folders(cfg, kind);
+  if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Error("Restore the original library first");
+  const existing = store.findItem(kind, item);
+  if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
+  let parent = path.dirname(to);
+  while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
+  realFolder(cfg.mediaDir, parent);
+  mkdirSync(path.dirname(to), { recursive: true });
+  run(cfg, store, [{ from: file, to, stamp, kind }], () => {
+    const book = existing ?? store.restoreBook(item);
+    store.updateItem(book.id, { status: "have", path: to, size: item.size, format: item.format, note: null });
+    store.forgetEntry(id);
+    store.log("Restored " + item.title, book.id);
+  });
+}
+
+export function expire(cfg: Folders, store: Store, now = Date.now()) {
+  for (const entry of store.bin()) {
+    const { days } = folders(cfg, entry.item.kind);
+    if (!days || entry.at + days * 86400000 > now) continue;
+    const { files, dirs } = recorded(cfg, entry);
+    for (const f of files) unlinkSync(path.join(entry.file, f.name));
+    for (const d of dirs.reverse()) rmdirSync(d);
+    store.forgetEntry(entry.id);
+    store.log("Expired from recycle bin: " + entry.item.title);
+  }
+}

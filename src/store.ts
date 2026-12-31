@@ -1,3 +1,4 @@
+import type { Entry, Move } from "./recycle.ts";
 import { forever, type Rules, type Sent } from "./seeding.ts";
 import { DISCORD_DEFAULTS, type DiscordSettings } from "./discord.ts";
 import type { Direct } from "./indexers.ts";
@@ -83,6 +84,7 @@ export class Store {
         wantNarrator TEXT, status TEXT NOT NULL, path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER,
         format TEXT, size INTEGER,
         UNIQUE (kind, key));
+      CREATE TABLE IF NOT EXISTS bin (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sent (hash TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, itemId INTEGER, name TEXT, destination TEXT);
       CREATE INDEX IF NOT EXISTS importsByBook ON imports(itemId);
@@ -264,6 +266,33 @@ export class Store {
   rememberFiles(itemId: number, files: { source: string; name: string; destination: string }[]) {
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
     for (const f of files) save.run(f.source, itemId, f.name, f.destination);
+  }
+  bin(): Entry[] {
+    return this.#db.prepare("SELECT data FROM bin ORDER BY rowid DESC").all().map(r => JSON.parse(String(r.data)));
+  }
+  restoreBook(item: Item) {
+    const { id, kind, path, status, format, size, note, wantNarrator, addedAt, lastSearch, ...book } = item;
+    this.#db.prepare("INSERT INTO items (id, kind, key, book, status, path, wantNarrator, addedAt) VALUES (?, ?, ?, ?, 'have', ?, ?, ?)")
+      .run(id, kind, bookKey(book), JSON.stringify(book), path, wantNarrator, addedAt);
+    this.matchRevision++;
+    return item;
+  }
+  recycle(entry: Entry) {
+    this.#db.prepare("INSERT INTO bin VALUES (?, ?)").run(entry.id, JSON.stringify(entry));
+  }
+  forgetEntry(id: string) {
+    this.#db.prepare("DELETE FROM bin WHERE id = ?").run(id);
+  }
+  moves(): Move[] {
+    const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'moves'").get();
+    return row ? JSON.parse(String(row.value)) : [];
+  }
+  saveMoves(moves?: Move[]) {
+    if (moves) this.#db.prepare("INSERT INTO settings VALUES ('moves', ?)").run(JSON.stringify(moves));
+    else this.#db.exec("DELETE FROM settings WHERE key = 'moves'");
+  }
+  knownFile(itemId: number, name: string, destination: string) {
+    return !!this.#db.prepare("SELECT 1 FROM imports WHERE itemId = ? AND name = ? AND destination = ?").get(itemId, name, destination);
   }
   pendingRename(): import("./rename.ts").Rename | undefined {
     const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'rename'").get();

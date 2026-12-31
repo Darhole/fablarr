@@ -22,5 +22,6 @@ void every(20, () => app.checkDownloads());
 void every(60, () => app.autoSearch());
 void every(15, () => app.fillDetails());
 void every(15, () => app.countSeries());
+void every(60 * 60, () => app.emptyBin());
 void every(60 * 60, async () => app.store.forgetOldReleases());
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));

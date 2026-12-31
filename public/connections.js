@@ -117,7 +117,7 @@ function passwordForm() {
 export function connections(prowlarrChanged) {
   const draw = {
     seeding: ({ rules }) => seeding(rules, () => load("seeding")),
-    media: ({ layout }) => media(layout, () => load("media")),
+    media: ({ layout, bin }) => media(layout, bin, () => load("media")),
     prowlarr: ({ fields }) => connection("prowlarr", "Prowlarr", fields, async () => { await load("prowlarr"); await prowlarrChanged(); }),
     qbit: ({ fields }) => connection("qbit", "Torrent client", fields, () => load("qbit")),
     usenet: ({ fields }) => connection("usenet", "Usenet client", fields, () => load("usenet")),
@@ -134,7 +134,8 @@ export function connections(prowlarrChanged) {
   return panels;
 }
 
-function media(layout, reload) {
+function media(layout, bin, reload) {
+  const deletion = h("input", { type: "checkbox", checked: layout.deleteBooks });
   const inputs = {};
   const methods = {};
   const sections = ["torrent", "usenet"].map(protocol => {
@@ -153,6 +154,7 @@ function media(layout, reload) {
       fields[name] = h("input", { type: "text", value: values[name], spellcheck: false, autocapitalize: "none" });
       return h("label", {}, label, fields[name]);
     };
+    fields.days = h("input", { type: "number", min: 0, step: 1, value: values.days });
     fields.naming = h("select", {}, [["series", "Author / Series / 02 - Title"], ["title", "Author / Title"],
       ["author-title", "Author / Author - Title"], ["custom", "Custom"]].map(([value, text]) => h("option", { value, selected: values.naming === value }, text)));
     const pattern = input("pattern", "Folder pattern · include {Author} and end with a folder containing {Title}");
@@ -178,14 +180,23 @@ function media(layout, reload) {
       h("label", {}, "New book folders", fields.naming), pattern,
       h("label", { class: "check" }, fields.rename, "Rename files"), file,
       line("Use {Author}, {Title}, {Subtitle}, {Series}, {SeriesNo}, {Year}, {Narrator}, {Publisher}, {Language}, {Format} and, in files, {Part}."),
-      sample));
+      sample, input("bin", "Recycle bin folder"), h("label", {}, "Days to keep books (0 keeps forever)", fields.days)));
     mappings.push(input("remote", title + " download folder on the client"));
   }
   return h("section", { class: "editor" }, h("h2", {}, "Folders and names"),
     line("Use full paths inside Fablarr. Saving scans the folders and leaves existing files in place."),
-    sections, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
+    sections, h("h2", {}, "Recycle bin"),
+    h("label", { class: "check" }, deletion, "Let Fablarr delete book files"),
+    line("Create each bin on its library disk, outside libraries and Downloads. A hard-linked download keeps seeding and using disk space."),
+    bin.slice(0, 20).map(entry => h("div", {}, line(entry.title, entry.kind, new Date(entry.at).toLocaleDateString()),
+      button("Restore", async () => {
+        await api("POST", "/restore", { id: entry.id });
+        await refresh(false);
+        toast("Restored " + entry.title);
+      }))),
+    h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
     mappings, button("Save folders", async () => {
-      const data = { torrent: methods.torrent.value, usenet: methods.usenet.value };
+      const data = { deleteBooks: deletion.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))
         data[kind] = readFields(fields);
       try {
@@ -197,7 +208,7 @@ function media(layout, reload) {
 }
 
 function readFields(fields) {
-  return Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.type === "checkbox" ? input.checked : input.value]));
+  return Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.type === "checkbox" ? input.checked : input.type === "number" ? input.valueAsNumber : input.value]));
 }
 
 function chooseBooks() {

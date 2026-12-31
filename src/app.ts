@@ -1,3 +1,4 @@
+import { binFolder, expire, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
 import { cleanup, separate } from "./cleanup.ts";
 import { randomUUID } from "node:crypto";
 import { forever, rules, type Sent } from "./seeding.ts";
@@ -7,7 +8,7 @@ import { Discord } from "./discord.ts";
 import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
 import { existsSync } from "node:fs";
-import { folders, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
+import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
 import { publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
@@ -24,7 +25,7 @@ import type { Book, Download, Item, Kind, Release } from "./types.ts";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-const INTERRUPTED = "An interrupted rename needs the original library and files. Restore them and restart";
+const INTERRUPTED = "An interrupted move needs the original library, recycle bin and files. Restore them and restart";
 const GONE = "It's no longer in the download client";
 const missing = (d: Download) => d.status === "attention" && (d.note === GONE || d.note === "It's no longer in qBittorrent");
 
@@ -68,7 +69,7 @@ export class App {
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
     if (!this.connections.layoutProblem) {
-      try { recoverRename(cfg, this.store); }
+      try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); }
       catch { this.connections.layoutProblem = INTERRUPTED; }
     }
     this.password = new Password(cfg, this.store);
@@ -76,6 +77,41 @@ export class App {
     this.lookup = new Lookup(cfg);
     this.prowlarr = new Prowlarr(cfg.prowlarr, cfg.locked);
     this.downloader = client(cfg);
+  }
+
+  #ready() {
+    if (this.connections.layoutProblem || this.store.moves().length) throw new Error(this.connections.layoutProblem ?? INTERRUPTED);
+  }
+
+  deleteBook(id: number, token?: string, wanted?: boolean) {
+    return this.#oneAtATime(async () => {
+      this.#ready();
+      if (!this.cfg.layout?.deleteBooks) throw new Error("Deleting book files is off");
+      const item = this.store.item(id);
+      if (this.store.downloads().some(d => d.itemId === id && d.status === "downloading")) throw new Error("A download is in progress");
+      if (token === undefined) return ownBook(this.cfg, this.store, item);
+      if (typeof wanted !== "boolean") throw new Error("Choose whether to keep this book on Wanted");
+      recycle(this.cfg, this.store, item, token, () => {
+        if (wanted) this.store.updateItem(id, { status: "wanted", path: null, format: null, size: null, lastSearch: -1,
+          note: "Automatic search paused. Find versions to resume" });
+        else this.store.removeItem(id);
+        this.store.log("Moved " + item.title + " to the recycle bin", id);
+      });
+    });
+  }
+
+  restore(id: string) {
+    return this.#oneAtATime(async () => {
+      this.#ready();
+      restore(this.cfg, this.store, id);
+    });
+  }
+
+  emptyBin(now = Date.now()) {
+    return this.#oneAtATime(async () => {
+      this.#ready();
+      if (this.cfg.layout?.deleteBooks) expire(this.cfg, this.store, now);
+    });
   }
 
   rename(books: { id: number; token?: string }[]) {
@@ -98,6 +134,16 @@ export class App {
 
   saveLayout(data: Layout) {
     return this.#oneAtATime(async () => {
+      if (this.store.moves().length) throw new Error(INTERRUPTED);
+      const next = { ...this.cfg, layout: layout(this.cfg, data) };
+      for (const { item, file } of this.store.bin())
+        if (!file.startsWith(folders(next, item.kind).bin + "/") || !folders(next, item.kind).bin)
+          throw new Error("Restore or expire the recycled books before changing that bin");
+      for (const kind of KINDS) {
+        if (data[kind]?.bin && data[kind].bin !== this.cfg.layout?.[kind].bin) {
+          binFolder(next, kind);
+        }
+      }
       if (this.store.pendingRename()) throw new Error("Restore the library and restart to finish undoing a rename");
       this.connections.saveLayout(this.cfg, data);
       this.#unmatched.clear();
@@ -495,7 +541,7 @@ export class App {
       const allowed = () => automaticAt === undefined || this.store.settings().autoSearch;
       const item = this.store.item(itemId);
       if (automaticAt !== undefined) {
-        if (!allowed() || item.status !== "wanted" || (item.lastSearch ?? 0) >= automaticAt - DAY) return false;
+        if (!allowed() || item.status !== "wanted" || item.lastSearch === -1 || (item.lastSearch ?? 0) >= automaticAt - DAY) return false;
       } else checkStillNeeded(item);
 
       const releases = await this.#search(item, allowed);
@@ -523,7 +569,7 @@ export class App {
     if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || (!siteIds.length && !this.store.direct().some(d => d.enabled)) || now < this.#searchAfter) return;
     const next = this.store
       .items("wanted")
-      .filter((i) => (i.lastSearch ?? 0) < now - DAY)
+      .filter((i) => i.lastSearch !== -1 && (i.lastSearch ?? 0) < now - DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
     if (!next) return;
     try {
@@ -614,7 +660,7 @@ export class App {
       const { ignoreWords } = this.store.settings();
       const fits = this.store
         .items("wanted")
-        .filter((i) => i.kind === kind && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
+        .filter((i) => i.lastSearch !== -1 && i.kind === kind && judge(t.name, i, { ignoreWords, anyFormat: true }).verdict === "match");
       const item = !old && fits.length === 1 ? fits[0]! : null;
       const before = d;
       d = {

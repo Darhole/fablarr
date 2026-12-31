@@ -187,7 +187,8 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
-    if (route === "GET /connections") return { fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
+    if (route === "GET /connections") return { bin: store.bin().map(({ id, item, at }) => ({ id, title: item.title, kind: item.kind, at })),
+      fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password) };
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
     if (route === "GET /sites") {
       const list = await app.sites();
@@ -201,7 +202,7 @@ export function createWebServer(app: App): Server {
     }
     if (route === "GET /items/<id>") {
       const item = store.item(id);
-      return { ...item, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
+      return { ...item, deleteBooks: app.cfg.layout?.deleteBooks === true, choices: store.choices().get(item.id) ?? 0, history: store.history(item.id) };
     }
     if (route === "GET /items/<id>/releases") return withoutLinks(store.releases(id));
     if (route === "GET /items/<id>/editions") return app.lookup.editions(store.item(id));
@@ -228,6 +229,8 @@ export function createWebServer(app: App): Server {
     if (route === "POST /seeding") return app.saveRules(data);
     if (route === "POST /names") return examples(data, kind(data.kind));
     if (route === "POST /rename") return app.rename(data.books);
+    if (route === "POST /items/<id>/delete-files") return app.deleteBook(id, data.token, data.wanted);
+    if (route === "POST /restore") return app.restore(data.id);
     if (route === "POST /media") return app.saveLayout(data);
     if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);
     if (route === "POST /connections") return app.saveConnection(data.service, data);

@@ -7,8 +7,9 @@ import type { Kind } from "./types.ts";
 export const kinds: Kind[] = ["audiobook", "ebook"];
 export type Method = "link" | "fallback" | "copy" | "move";
 export type Layout = Record<Kind, Partial<typeof defaults> & {
+  bin?: string; days?: number;
   library: string; downloads: string; remote: string; category: string; naming: string;
-}> & { torrent?: Exclude<Method, "move">; usenet?: Method };
+}> & { deleteBooks?: boolean; torrent?: Exclude<Method, "move">; usenet?: Method };
 export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
 
 export function folders(cfg: Folders, kind: Kind) {
@@ -16,7 +17,7 @@ export function folders(cfg: Folders, kind: Kind) {
   const custom = cfg.layout?.[kind];
   const downloads = custom?.downloads ?? path.join(cfg.mediaDir, "Downloads", name);
   return {
-    ...defaults, ...custom,
+    bin: "", days: 30, ...defaults, ...custom,
     library: custom?.library ?? path.join(cfg.mediaDir, name),
     category: custom?.category ?? name, naming: custom?.naming ?? "series",
     downloads, remote: custom?.remote || path.join(cfg.qbitMediaDir, path.relative(cfg.mediaDir, downloads)),
@@ -39,19 +40,23 @@ export function layout(cfg: Folders, data: Layout): Layout {
   const { torrent = "link", usenet = "link" } = data;
   const methods = ["link", "fallback", "copy"];
   if (!methods.includes(torrent) || ![...methods, "move"].includes(usenet)) throw new Error("Choose an import method");
-  const result = { torrent, usenet } as Layout;
+  const { deleteBooks = false } = data;
+  if (typeof deleteBooks !== "boolean") throw new Error("Choose whether book files can be deleted");
+  const result = { torrent, usenet, deleteBooks } as Layout;
   for (const kind of kinds) {
     const { library, downloads, remote, category, naming } = data[kind];
     if (typeof category !== "string" || !category.trim() || category.length > 100 || /[\x00-\x1f]/.test(category))
       throw new Error("Enter a category for each book type");
     if (!["series", "title", "author-title", "custom"].includes(naming)) throw new Error("Choose a folder naming style");
-    result[kind] = { ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
+    const { bin = "", days = 30 } = data[kind];
+    if (!Number.isInteger(days) || days < 0 || days > 36500) throw new Error("Check how many days to keep books");
+    result[kind] = { bin: bin === "" ? "" : full(bin), days, ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
   }
-  const roots = kinds.flatMap(k => [result[k].library, result[k].downloads]);
+  const roots = kinds.flatMap(k => [result[k].library, result[k].downloads, ...(result[k].bin ? [result[k].bin!] : [])]);
   const root = path.resolve(cfg.mediaDir);
   for (const [i, dir] of roots.entries()) {
     if (!dir.startsWith(root + "/")) throw new Error("Choose folders inside " + root);
-    if (roots.slice(i + 1).some(other => overlaps(dir, other))) throw new Error("Use separate library and download folders");
+    if (roots.slice(i + 1).some(other => overlaps(dir, other))) throw new Error("Use separate library and download folders and recycle bins");
   }
   const [a, b] = [result.audiobook, result.ebook];
   if (a.category.toLowerCase() === b.category.toLowerCase()) throw new Error("Use different categories for each book type");
