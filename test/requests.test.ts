@@ -55,8 +55,8 @@ test("a book someone else wants is joined for free, and stays until nobody wants
   assert.equal((await call(sam, "DELETE", `/requests/${first.request.id}`)).code, 404); // not theirs
   assert.equal((await call(zoe, "DELETE", `/requests/${first.request.id}`)).me.limit.left, 10);
   assert.equal(app.store.items().length, 1);
-  await call(sam, "DELETE", `/requests/${joined.request.id}`);
-  assert.equal(app.store.items().length, 0);
+  assert.equal((await call(sam, "DELETE", `/requests/${joined.request.id}`)).code, 200);
+  assert.deepEqual([app.store.items(), (await call(sam, "GET", "/requests")).requests], [[], []]);
 });
 
 test("a request never touches a book the owner added", async () => {
@@ -127,13 +127,6 @@ test("withdrawing during an automatic search doesn't pause the others", async ()
   await app.autoSearch();
   assert.equal(app.store.items()[0]!.status, "downloading");
   assert.doesNotMatch(JSON.stringify(app.store.history()), /paused/);
-});
-
-test("withdrawing takes a book nobody else wants off the list", async () => {
-  const { app, ask, call } = await asking();
-  const { request } = await ask(zoe);
-  assert.equal((await call(zoe, "DELETE", `/requests/${request.id}`)).code, 200);
-  assert.deepEqual([app.store.items(), (await call(zoe, "GET", "/requests")).requests], [[], []]);
 });
 
 test("the limit holds for a week, has exceptions and leaves out the admin", async (t) => {
