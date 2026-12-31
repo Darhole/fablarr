@@ -144,6 +144,9 @@ export async function loadInto(content, waiting, get, show, retry) {
 export const place = (b) => !b.series || !b.seriesNo ? null
   : b.seriesTotal > 1 && Number.isInteger(Number(b.seriesNo)) && Number(b.seriesNo) <= b.seriesTotal ? `${b.seriesNo} of ${b.seriesTotal}` : `#${b.seriesNo}`;
 
+/** "Tidewater · Book 2 of 7", for search results. */
+export const seriesPlace = (b) => joined(b.series, place(b) && "Book " + place(b).replace("#", ""));
+
 /** `label` is shown in a pill on the cover's top right corner. */
 export function cover(b, label) {
   const wrap = h("span", { class: "cover", "aria-hidden": "true" });

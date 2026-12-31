@@ -1,4 +1,4 @@
-import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, numberedTitle, count, kindName, kindSwitch,
+import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, seriesPlace, numberedTitle, count, kindName, kindSwitch,
   mediaIcon, size, runtime, icon, loadInto, openDialog, closeDialog } from "./ui.js";
 import { choose, editions } from "./choose.js";
 
@@ -93,7 +93,7 @@ export function add() {
     if (!shown.length) return results.replaceChildren(line("No " + kindName(addKind).toLowerCase() + "s in these results. All has " + found.length + "."));
     results.replaceChildren(rows(shown, b => h("li", {}, cover(b),
       h("div", { class: "grow" }, h("strong", {}, b.title), line(b.authors.join(", "), b.year),
-        line(seriesText(b), addKind !== "ebook" && b.narrators.length > 0 && "Read by " + b.narrators.slice(0, 2).join(", ")),
+        line(seriesPlace(b), addKind !== "ebook" && b.narrators.length > 0 && "Read by " + b.narrators.slice(0, 2).join(", ")),
         b.description && h("details", {}, h("summary", {}, "Description"), h("p", {}, b.description))),
       h("div", { class: "actions" }, addKind !== "ebook" && addButton("audiobook", b), addKind !== "audiobook" && addButton("ebook", b),
         b.seriesId && button("Whole series", () => wholeSeries(b))))));

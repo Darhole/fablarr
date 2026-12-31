@@ -125,11 +125,28 @@ export class App {
     const known = this.store.series();
     const id = this.store.seriesIds().find((s) =>
       s && (known.get(s)?.checkedAt ?? 0) < now - 30 * DAY && (this.#seriesAfter.get(s) ?? 0) <= now);
-    if (!id) return;
+    if (id) await this.#countOne(id, now);
+  }
+
+  async #countOne(id: string, now: number): Promise<void> {
     this.#seriesAfter.set(id, now + HOUR);
     // The highest whole number, so novellas such as 2.5 don't count and gaps don't matter.
     const numbers = (await this.lookup.series(id)).map((b) => Number(b.seriesNo)).filter(Number.isInteger);
     this.store.saveSeries(id, Math.max(0, ...numbers), now);
+  }
+
+  /** Adds how many books each result's series has. Counts a few new ones, but waits no longer than `wait` for them. */
+  async withSeriesTotals<T extends Book>(books: T[], wait: number): Promise<(T & { seriesTotal: number | null })[]> {
+    const now = Date.now();
+    const known = this.store.series();
+    const ids = new Set(books.filter((b) => b.seriesNo && b.seriesId).map((b) => b.seriesId!));
+    const uncounted = [...ids].filter((id) => !known.has(id) && (this.#seriesAfter.get(id) ?? 0) <= now).slice(0, 8);
+    if (uncounted.length && wait > 0) {
+      const counted = Promise.allSettled(uncounted.map((id) => this.#countOne(id, now)));
+      await Promise.race([counted, new Promise((r) => setTimeout(r, wait).unref())]);
+    }
+    const totals = this.store.series();
+    return books.map((b) => ({ ...b, seriesTotal: totals.get(b.seriesId ?? "")?.total ?? null }));
   }
 
   async #findDetails(item: Item): Promise<Book> {

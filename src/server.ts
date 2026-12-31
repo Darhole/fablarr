@@ -142,7 +142,7 @@ export function createWebServer(app: App): Server {
     return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), seriesTotal: series.get(i.seriesId ?? "")?.total ?? null, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
   }
   /** The key says when two results are the same book, so the page and the list always agree. */
-  const withKeys = (books: Book[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
+  const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
   /** The download link stays on the server. */
   const withoutLinks = (releases: StoredRelease[]) => releases.map(({ url: _url, ...r }) => r);
 
@@ -177,7 +177,7 @@ export function createWebServer(app: App): Server {
       if (url.searchParams.get("have") === version) return null;
       return { version, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), asks: requests.waiting(), locked, problems };
     }
-    if (route === "GET /find") return withKeys(await app.lookup.find(str(url.searchParams.get("q"), 200))).map((b) => ({ ...b, kinds: kindsOf(b) }));
+    if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /sites") return app.prowlarr.sites();
     if (route === "GET /people") return { key: store.requestKey(), settings: store.askSettings(), people: store.people() };

@@ -237,6 +237,8 @@ export class Store {
   forgetOldReleases(now = Date.now()): void {
     this.#db.prepare("UPDATE items SET lastSearch = NULL, note = CASE status WHEN 'wanted' THEN NULL ELSE note END WHERE lastSearch < ?").run(now - 30 * 24 * 60 * 60 * 1000);
     this.#db.exec("DELETE FROM releases WHERE itemId IN (SELECT id FROM items WHERE lastSearch IS NULL)");
+    // Series counts for books in the library are looked up again each month, so older ones came from past searches.
+    this.#db.prepare("DELETE FROM series WHERE checkedAt < ?").run(now - 60 * 24 * 60 * 60 * 1000);
   }
   #release({ data, id, itemId }: any): StoredRelease {
     return { ...JSON.parse(data), id, itemId };

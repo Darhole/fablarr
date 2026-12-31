@@ -10,6 +10,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const SEARCHES_KEPT = 3000;
 /** For the book lookups, then their backup. Silo gives up on a page after 10 seconds. */
 const WAITS = [5000, 1500] as const;
+/** The lookups and the series counts together. */
+const LONGEST = 6500;
 const OFF_THE_LIST = "It was taken off the list";
 
 /** Says no, with the HTTP status to answer. */
@@ -48,12 +50,14 @@ export class Requests {
   async find(person: Person, query: string | null): Promise<unknown> {
     const q = query?.trim() ?? "";
     if (!q || q.length > 200) throw new Refused(400, "Type a title or an author");
+    const started = Date.now();
     const found = await this.#app.lookup.find(q, ...WAITS).catch(() => {
       throw new Refused(502, "The book lookups can't be reached right now. Try again later");
     });
+    const books = await this.#app.withSeriesTotals(found, Math.min(3000, started + LONGEST - Date.now()));
     const asks = this.#app.store.asks(person.id);
     return {
-      books: found.map((b) => {
+      books: books.map(({ seriesTotal, ...b }) => {
         const book = { ...b, cover: b.cover?.startsWith("https://") ? b.cover : null };
         const id = createHash("sha256").update(JSON.stringify(book)).digest("hex").slice(0, 16);
         this.#found.delete(id); // so it counts as the newest
@@ -62,7 +66,7 @@ export class Requests {
         const { title, subtitle, authors, narrators, series, seriesNo, year, cover } = book;
         const where = { audiobook: this.#where(asks, "audiobook", book), ebook: this.#where(asks, "ebook", book) };
         const kinds = (["audiobook", "ebook"] as const).filter((k) => where[k] || kindsOf(book).includes(k));
-        return { id, title, subtitle, authors, narrators, series, seriesNo, year, cover, kinds, ...where };
+        return { id, title, subtitle, authors, narrators, series, seriesNo, seriesTotal, year, cover, kinds, ...where };
       }),
     };
   }

@@ -260,3 +260,20 @@ test("says which kinds each result suits", async () => {
   await ask(zoe, 3); // a book on the list as an audiobook must exist as one
   assert.deepEqual((await find(zoe)).map((b: any) => b.kinds), [["audiobook", "ebook"], ["ebook"], ["audiobook"], ["audiobook", "ebook"]]);
 });
+
+test("results say how many books their series has, without waiting long", async () => {
+  const tide = { series: "Tidewater", seriesId: "B000000001", seriesNo: "2" }, slow = { series: "Slow", seriesId: "B000000002", seriesNo: "1" };
+  const { app, find } = await asking([book("Low Tide", tide), book("Slow Book", slow), book("Alone")]);
+  const asked: string[] = [];
+  app.lookup.series = async (id) => {
+    asked.push(id);
+    if (id === slow.seriesId) return new Promise(() => {});
+    return ["1", "2", "2.5", "7"].map((seriesNo, i) => book(`Tide ${i}`, { seriesNo }));
+  };
+  const quick = await app.withSeriesTotals([book("Low Tide", tide), book("Slow Book", slow)], 50);
+  assert.deepEqual(quick.map((b) => b.seriesTotal), [7, null]);
+  assert.deepEqual((await find(zoe)).map((b: any) => b.seriesTotal), [7, null, null]);
+  assert.equal(asked.length, 2); // remembered, and a slow one isn't asked again straight away
+  app.store.forgetOldReleases(Date.now() + 61 * 24 * 60 * 60 * 1000);
+  assert.equal(app.store.series().size, 0);
+});
