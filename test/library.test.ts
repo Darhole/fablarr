@@ -1,3 +1,4 @@
+import { signedIn } from "./setup.ts";
 // The list of books: adding, scanning, changing details and keeping records.
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -154,7 +155,7 @@ test("counts a series by its highest whole number, and only looks it up now and 
   await app.countSeries(now + 1);
   assert.deepEqual([asked, app.store.series().get("B000000001")!.total], [1, 4]);
   const url = await serveApp(app);
-  const { items } = (await (await fetch(`${url}/api/state`)).json()) as any;
+  const { items } = (await (await signedIn(`${url}/api/state`)).json()) as any;
   assert.deepEqual(items.map((i: any) => i.seriesTotal), [4, null]);
   app.lookup.series = async () => { asked++; throw new Error("down"); };
   const later = now + 31 * 24 * 60 * 60 * 1000;

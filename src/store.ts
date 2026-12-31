@@ -311,6 +311,14 @@ export class Store {
     this.#db.prepare("INSERT OR REPLACE INTO series VALUES (?, ?, ?)").run(id, total, now);
   }
 
+  passwordHash(): string {
+    return String(this.#db.prepare("SELECT value FROM settings WHERE key = 'passwordHash'").get()?.value ?? "");
+  }
+  savePasswordHash(hash: string, first: boolean): void {
+    const insert = first ? "INSERT" : "INSERT OR REPLACE";
+    this.#db.prepare(`${insert} INTO settings VALUES ('passwordHash', ?)`).run(hash);
+  }
+
   settings(): Settings {
     const row: any = this.#db.prepare("SELECT value FROM settings WHERE key = 'settings'").get();
     return { ...DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };

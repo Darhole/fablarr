@@ -1,3 +1,4 @@
+import { signedIn } from "./setup.ts";
 // Books that people ask for through another app.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -27,7 +28,7 @@ async function asking(books: Book[] = [harbor]) {
   };
   const find = async (person: string) => (await call(person, "GET", "/find?q=x")).books;
   const ask = async (person: string, n = 0, kind = "audiobook") => call(person, "POST", "/requests", { bookId: (await find(person))[n].id, kind });
-  const page = async (path: string, data: unknown) => (await fetch(`${url}/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).status;
+  const page = async (path: string, data: unknown) => (await signedIn(`${url}/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).status;
   return { ...s, url, call, find, ask, page };
 }
 const many = Array.from({ length: 12 }, (_, i) => book(`Tide ${"abcdefghijkl"[i]}`));
@@ -159,7 +160,7 @@ test("requests can wait for a yes", async () => {
   assert.deepEqual([a.request.status, a.me.limit.left, app.store.items().length], ["waiting", 9, 0]);
   assert.equal((await find(sam))[0].audiobook, null); // others aren't told
   assert.equal((await ask(boss, 2)).request.status, "looking");
-  const { asks } = (await (await fetch(`${url}/api/state`)).json()) as any;
+  const { asks } = (await (await signedIn(`${url}/api/state`)).json()) as any;
   assert.deepEqual(asks.map((x: any) => [x.title, x.name]), [["Tide b", "Zoë"], ["Tide a", "Zoë"]]);
   assert.equal(await page(`/asks/${a.request.id}/approve`, {}), 200);
   assert.equal(await page(`/asks/${b.request.id}/decline`, { reason: "Not this one" }), 200);
@@ -225,7 +226,7 @@ test("everyone waiting follows a book once its title is corrected, or it's found
 test("the owner makes, changes and turns off the key on the page", async () => {
   const { app, url } = await setup().then(async (s) => ({ ...s, url: await serveApp(s.app) }));
   const own = async (method: string, path: string) => {
-    const res = await fetch(`${url}/api${path}`, { method, headers: { "content-type": "application/json" }, ...(method === "GET" ? {} : { body: "{}" }) });
+    const res = await signedIn(`${url}/api${path}`, { method, headers: { "content-type": "application/json" }, ...(method === "GET" ? {} : { body: "{}" }) });
     return (await res.json()) as any;
   };
   const check = async (key: string) => (await fetch(`${url}/api/requests/v1/check`, { headers: { "x-api-key": key } })).status;

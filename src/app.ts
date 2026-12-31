@@ -1,3 +1,4 @@
+import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -32,6 +33,7 @@ function checkStillNeeded(item: Item): void {
 }
 
 export class App {
+  readonly password: Password;
   readonly cfg: Config;
   readonly store: Store;
   readonly lookup: Lookup;
@@ -48,6 +50,7 @@ export class App {
   constructor(cfg: Config) {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
+    this.password = new Password(cfg, this.store);
     this.lookup = new Lookup(cfg);
     this.prowlarr = new Prowlarr(cfg.prowlarr, cfg.locked);
     this.qbit = new QBit(cfg.qbit, cfg.locked);

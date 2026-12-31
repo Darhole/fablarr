@@ -45,3 +45,10 @@ export function addByHand(qbit: { torrents: FakeTorrent[] }, letter: string, nam
   qbit.torrents.push(t);
   return t;
 }
+
+export const owner = "Basic " + btoa("owner:test-owner");
+export function signedIn(url: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", owner);
+  return fetch(url, { ...init, headers });
+}

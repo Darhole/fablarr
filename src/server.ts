@@ -85,13 +85,16 @@ export function createWebServer(app: App): Server {
   /** Each wrong guess is answered a second late, five at a time, so guessing is slow. */
   function guard(name: string) {
     let wrongGuesses = 0;
-    return async (given: string | undefined, right: string): Promise<[number, string] | null> => {
+    return async (given: string | undefined, matches: (value: string) => Promise<boolean>): Promise<[number, string] | null> => {
       if (!given) return [401, `${name} needed`];
       if (wrongGuesses >= 5) return [429, "Too many wrong guesses. Try again in a moment"];
-      if (timingSafeEqual(digest(given), digest(right))) return null;
       wrongGuesses++;
-      await new Promise((r) => setTimeout(r, 1000));
-      wrongGuesses--;
+      try {
+        if (await matches(given)) return null;
+        await new Promise((r) => setTimeout(r, 1000));
+      } finally {
+        wrongGuesses--;
+      }
       return [401, `${name} needed`];
     };
   }
@@ -99,26 +102,28 @@ export function createWebServer(app: App): Server {
   const keyGuard = guard("Request key");
 
   async function passwordProblem(req: IncomingMessage) {
-    if (!app.cfg.password) return null;
     const sent = /^Basic (.+)$/.exec(req.headers.authorization ?? "")?.[1];
     const given = sent && Buffer.from(sent, "base64").toString();
-    return passwordGuard(given && given.slice(given.indexOf(":") + 1), app.cfg.password);
+    return passwordGuard(given && given.slice(given.indexOf(":") + 1), value => app.password.matches(value));
   }
   async function keyProblem(req: IncomingMessage): Promise<[number, string] | null> {
     const key = store.requestKey();
     if (!key) return [401, "Requests from other apps are off"];
-    return keyGuard(req.headers["x-api-key"]?.toString(), key);
+    return keyGuard(req.headers["x-api-key"]?.toString(), async value => timingSafeEqual(digest(value), digest(key)));
   }
 
   async function refuse(req: IncomingMessage, url: URL): Promise<[number, string] | null> {
     const host = (req.headers.host ?? "").toLowerCase();
     if (!knownHost(host.replace(/:\d+$/, ""))) return [403, "This address isn't allowed"];
-    if (url.pathname.startsWith(REQUEST_API)) return keyProblem(req);
-    const wrong = await passwordProblem(req);
-    if (wrong) return wrong;
+    if (!app.password.code && url.pathname.startsWith(REQUEST_API)) return keyProblem(req);
     if (req.headers.origin && new URL(req.headers.origin).host !== host) return [403, "Request from another site"];
     if (req.method !== "GET" && !req.headers["content-type"]?.startsWith("application/json")) return [415, "Expected JSON"];
-    return null;
+    if (app.password.code) {
+      if (req.method === "POST" && url.pathname === "/api/setup") return null;
+      if (req.method === "GET" && ["/", "/style.css", "/mark.svg", "/ui.js", "/setup.js"].includes(url.pathname)) return null;
+      return [403, "Finish setup first"];
+    }
+    return passwordProblem(req);
   }
 
   async function body(req: IncomingMessage): Promise<any> {
@@ -190,6 +195,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /downloads/<id>/files") return app.contents(key);
 
     const data = await body(req);
+    if (route === "POST /password") return app.password.save(data.current, data.password, false);
     if (route === "POST /items") return app.add(kind(data.kind), book(data.book));
     if (route === "POST /scan") return app.scan();
     if (route === "POST /request-key") {
@@ -232,7 +238,7 @@ export function createWebServer(app: App): Server {
   function send(req: IncomingMessage, res: ServerResponse, status: number, type: string, content: string | Buffer) {
     const zip = content.length > 1000 && /\bgzip\b/.test(req.headers["accept-encoding"]?.toString() ?? "");
     res.writeHead(status, {
-      ...HEADERS, "Content-Type": type, ...(zip && { "Content-Encoding": "gzip" }), ...(status === 401 && { "WWW-Authenticate": 'Basic realm="Fablarr"' }),
+      ...HEADERS, "Content-Type": type, ...(zip && { "Content-Encoding": "gzip" }), ...(status === 401 && { "WWW-Authenticate": 'Basic realm="Fablarr", charset="UTF-8"' }),
     });
     res.end(zip ? gzipSync(content) : content);
   }
@@ -243,10 +249,18 @@ export function createWebServer(app: App): Server {
       const url = new URL(req.url ?? "/", "http://app");
       const refused = await refuse(req, url);
       if (refused) return json(refused[0], { error: refused[1] });
+      if (req.method === "POST" && url.pathname === "/api/setup") {
+        const data = await body(req);
+        await app.password.save(data.code, data.password, true);
+        app.scan();
+        return json(200, null);
+      }
       if (url.pathname.startsWith(REQUEST_API)) return json(200, await requestApi(req, url));
       if (url.pathname.startsWith("/api/")) return json(200, await api(req, url));
       const page = req.method === "GET" ? pageFile(url.pathname) : null;
       if (!page) return json(404, { error: "Not found" });
+      if (app.password.code && url.pathname === "/")
+        return send(req, res, 200, page.type, readFileSync(new URL("../public/setup.html", import.meta.url)));
       send(req, res, 200, page.type, readFileSync(page.file));
     } catch (e) {
       json(e instanceof Refused ? e.status : 400, { error: publicMessage(e) });
