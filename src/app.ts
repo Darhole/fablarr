@@ -43,6 +43,7 @@ export class App {
   #searchAfter = 0;
   /** When to look up a book's details again after it failed. */
   #detailsAfter = new Map<number, number>();
+  #seriesAfter = new Map<string, number>();
 
   constructor(cfg: Config) {
     this.cfg = cfg;
@@ -110,6 +111,18 @@ export class App {
     if (!current || JSON.stringify(bookOf(current)) !== JSON.stringify(bookOf(item))) return;
     this.store.updateBook(item.id, book);
     if (bare) this.#detailsAfter.delete(item.id); // so its blanks can be filled next
+  }
+
+  /** Counts the books in one series, and again each month as new ones come out. */
+  async countSeries(now = Date.now()): Promise<void> {
+    const known = this.store.series();
+    const id = this.store.items().map((i) => i.seriesId).find((s) =>
+      s && (known.get(s)?.checkedAt ?? 0) < now - 30 * DAY && (this.#seriesAfter.get(s) ?? 0) <= now);
+    if (!id) return;
+    this.#seriesAfter.set(id, now + HOUR);
+    // The highest whole number, so novellas such as 2.5 don't count and gaps don't matter.
+    const numbers = (await this.lookup.series(id)).map((b) => Number(b.seriesNo)).filter(Number.isInteger);
+    this.store.saveSeries(id, Math.max(0, ...numbers), now);
   }
 
   async #findDetails(item: Item): Promise<Book> {

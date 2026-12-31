@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { judge } from "../src/match.ts";
 import { testConfig } from "./fakes.ts";
-import { book, harbor, setup } from "./setup.ts";
+import { book, harbor, serveApp, setup } from "./setup.ts";
 
 test("scanning lists what's already in the library", async () => {
   const { app, cfg } = await setup();
@@ -141,4 +141,24 @@ test("a grab that was cut off goes back to wanted", () => {
   first.store.updateItem(item.id, { status: "downloading" });
   first.store.close();
   assert.equal(new App(cfg).store.item(item.id).status, "wanted");
+});
+
+test("counts a series by its highest whole number, and only looks it up now and then", async () => {
+  const { app } = await setup();
+  let asked = 0;
+  app.lookup.series = async () => { asked++; return ["1", "2.5", "4", null].map((seriesNo, i) => book(`Tide ${i}`, { seriesNo })); };
+  app.add("audiobook", book("Low Tide", { series: "Tides", seriesNo: "1", seriesId: "B000000001" }));
+  app.add("ebook", book("No Series"));
+  const now = Date.now();
+  await app.countSeries(now);
+  await app.countSeries(now + 1);
+  assert.deepEqual([asked, app.store.series().get("B000000001")!.total], [1, 4]);
+  const url = await serveApp(app);
+  const { items } = (await (await fetch(`${url}/api/state`)).json()) as any;
+  assert.deepEqual(items.map((i: any) => i.seriesTotal), [4, null]);
+  app.lookup.series = async () => { asked++; throw new Error("down"); };
+  const later = now + 31 * 24 * 60 * 60 * 1000;
+  await assert.rejects(app.countSeries(later));
+  await app.countSeries(later + 1); // waits before asking again, and keeps the old count
+  assert.deepEqual([asked, app.store.series().get("B000000001")!.total], [2, 4]);
 });

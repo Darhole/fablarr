@@ -70,7 +70,7 @@ export class Prowlarr {
         site: String(r.indexer),
         siteId: Number(r.indexerId),
         size: Number(r.size) || 0,
-        seeders: Number(r.seeders) || 0,
+        seeders: typeof r.seeders === "number" ? r.seeders : null,
         url: String(r.downloadUrl || r.magnetUrl),
       }));
     const usable = found.filter((r) => this.#throughProwlarr(r.url));

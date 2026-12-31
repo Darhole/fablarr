@@ -46,6 +46,7 @@ function makeBook(shelf: Series, i: number, n: number, kind: Kind): Book {
 export function fillDemo(app: App): void {
   const media = app.cfg.mediaDir;
   let n = 0;
+  for (const [, , series, , titles] of SHELVES) if (series) app.store.saveSeries(`demo:${series}`, titles.length);
   for (const shelf of SHELVES)
     for (let i = 0; i < shelf[4].length; i++)
       for (const kind of ["audiobook", "ebook"] as const) {
@@ -62,7 +63,7 @@ export function fillDemo(app: App): void {
         app.store.log(`${book.title} is in the library`, item.id);
       }
 
-  const want = (kind: Kind, book: Book, titles: [string, number, number][], note: string | null, narrator: string | null = null) => {
+  const want = (kind: Kind, book: Book, titles: [string, number | null, number][], note: string | null, narrator: string | null = null) => {
     const item = app.store.addItem(kind, book, "wanted", null);
     app.store.updateItem(item.id, { note, wantNarrator: narrator, lastSearch: titles.length ? Date.now() - 36e5 : null });
     const wanted = app.store.item(item.id);
@@ -73,7 +74,7 @@ export function fillDemo(app: App): void {
   };
   const tide = "Low Tide - Mira J. Holloway";
   want("audiobook", makeBook(SHELVES[0]!, 2, 101, "audiobook"), [
-    [`${tide} [MP3]`, 812, 41e7], [`${tide} [M4B] Anniversary Recording`, 96, 62e7], [`Tidewater Books 1-5 - ${tide} [M4B]`, 1310, 31e8], [`${tide} [Abridged M4B]`, 2204, 15e7],
+    [`${tide} [MP3]`, 812, 41e7], [`${tide} [M4B] Anniversary Recording`, null, 62e7], [`Tidewater Books 1-5 - ${tide} [M4B]`, 1310, 31e8], [`${tide} [Abridged M4B]`, 2204, 15e7],
   ], "3 possible matches need your choice");
   want("audiobook", makeBook(SHELVES[2]!, 2, 102, "audiobook"), [["Perihelion - Petra Lindqvist [M4B]", 45, 5e8], ["Perihelion - Petra Lindqvist (Sam Whitlock) [MP3]", 230, 4e8]],
     "2 possible matches need your choice", "Sam Whitlock");

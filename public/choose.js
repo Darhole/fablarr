@@ -64,8 +64,8 @@ export function choose(item) {
       content.replaceChildren(empty("No versions found."));
       return;
     }
-    const sorted = [...releases].sort((a, b) => b.seeders - a.seeders);
-    const seeded = sorted.filter((release) => release.seeders > 0);
+    const sorted = [...releases].sort((a, b) => (b.seeders ?? 0.5) - (a.seeders ?? 0.5)); // unknown is better than none
+    const seeded = sorted.filter((release) => release.seeders !== 0);
     // The matcher may flag a release solely because it uses a fallback format.
     const recommended = seeded.find((release) => release.verdict === "match") ??
       seeded.find((release) => release.reasons.join() === `Only ${release.format?.toUpperCase()}`);
@@ -75,7 +75,7 @@ export function choose(item) {
           release === recommended && h("span", { class: "choice-recommended" }, "Recommended")),
         h("strong", {}, release.title),
         line(release.format?.toUpperCase() || "Unknown format", release.site,
-          release.size > 0 && size(release.size), count(release.seeders, "seeder")),
+          release.size > 0 && size(release.size), release.seeders === null ? "Seeders unknown" : count(release.seeders, "seeder")),
         h("p", { class: release.verdict === "match" ? "soft" : "warn" },
           release.reasons.length ? release.reasons.join(" · ") : "The title and author match this book.")),
       button("Download", () => grab(release), {
