@@ -1,7 +1,7 @@
 import { signedIn } from "./setup.ts";
 // The list of books: adding, scanning, changing details and keeping records.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -185,4 +185,22 @@ test("changing library roots stops counting books left in the old folder", async
   app.scan();
   assert.equal(app.store.item(id).path, dir);
   assert.equal(app.store.item(id).status, "have");
+});
+
+test("a folder that can't be read, or a book put beside its series, is handled as before", async () => {
+  const { app, cfg } = await setup();
+  const author = path.join(cfg.mediaDir, "Audiobooks/Frank Vale");
+  mkdirSync(path.join(author, "Sand/02 - Messiah"), { recursive: true });
+  writeFileSync(path.join(author, "Sand/02 - Messiah/m.m4b"), "x");
+  app.scan();
+  writeFileSync(path.join(author, "Sand/Sand.m4b"), "x");
+  app.scan();
+  assert.deepEqual(app.store.items("have").map((i) => i.title).sort(), ["Messiah", "Sand"]);
+  chmodSync(author, 0);
+  try {
+    app.scan();
+    assert.equal(app.store.items().length, 2);
+  } finally {
+    chmodSync(author, 0o755);
+  }
 });

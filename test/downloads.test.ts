@@ -1,6 +1,6 @@
 // Following downloads and importing them.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { finish, type FakeTorrent } from "./fakes.ts";
@@ -279,4 +279,23 @@ test("a series can share its name with a book, or have loose files, as before", 
   assert.deepEqual([first, second, third].map((i) => [i.status, i.note]), Array(3).fill(["have", null]));
   app.scan();
   assert.equal(app.store.items().filter((i) => i.status === "have" && [first.id, second.id, third.id].includes(i.id)).length, 3);
+});
+
+test("with a custom pattern, a book whose folder was deleted by hand can be downloaded again", async () => {
+  const { app, cfg, qbit } = await setup();
+  const layout = app.connections.media(cfg);
+  await app.saveLayout({ ...layout, audiobook: { ...layout.audiobook, naming: "custom", pattern: "{Author}/{Title}" } });
+  const item = app.add("audiobook", harbor);
+  const get = async (letter: string) => {
+    finish(addByHand(qbit, letter, "The Glass Harbor by Mira J. Holloway M4B"), cfg.mediaDir, cfg.qbitMediaDir, [`${letter}.m4b`]);
+    await app.checkDownloads();
+    return app.store.item(item.id);
+  };
+  const first = await get("a");
+  assert.equal(first.status, "have");
+  rmSync(first.path!, { recursive: true });
+  app.scan();
+  app.store.updateItem(item.id, { status: "wanted" });
+  const again = await get("b");
+  assert.deepEqual([again.status, again.note], ["have", null]);
 });

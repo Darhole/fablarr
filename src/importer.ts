@@ -265,7 +265,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   if (!`${realpathSync(parent)}${path.sep}`.startsWith(`${realpathSync(library)}${path.sep}`))
     throw new NeedsAttention("The book folder would be outside the library");
   if ((method !== "link" || beside) && parent !== library) realFolder(library, parent);
-  if (settings.naming === "custom") checkDestination(library, target, item.kind, store);
+  if (settings.naming === "custom") checkDestination(library, target, item.kind, store, item.id);
   mkdirSync(path.dirname(target), { recursive: true });
   if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));
   await transfer(target, sources, method, made => commit(target, made));
@@ -273,8 +273,12 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
 }
 
 export function folderId(dir: string) {
-  const s = statSync(dir, { bigint: true, throwIfNoEntry: false });
-  return s ? s.dev + "/" + s.ino : dir;
+  try {
+    const { dev, ino } = statSync(dir, { bigint: true });
+    return dev + "/" + ino;
+  } catch {
+    return dir; // gone, or not ours to read
+  }
 }
 
 /**
@@ -316,7 +320,7 @@ export function scanLibrary(cfg: Folders, kind: Kind, known = new Set<string>())
   // A custom book can be one level deep or many. Its saved path owns its disc folders too.
   const knownIds = new Set([...known].map(folderId));
   const parents = new Set<string>();
-  for (const file of known) {
+  if (naming === "custom") for (const file of known) {
     for (let dir = path.dirname(file); dir.startsWith(library + "/"); dir = path.dirname(dir)) parents.add(folderId(dir));
   }
   for (const author of foldersIn(library).filter(a => !knownIds.has(folderId(a.dir))))

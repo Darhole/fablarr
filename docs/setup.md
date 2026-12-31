@@ -102,7 +102,7 @@ Finish active downloads before switching clients. Changing the client or address
 
 ### Seeding and cleanup
 
-In **Settings > Download Clients**, set seeding for new torrents. **Forever** is the default. **The client’s own rules** leaves limits to the client. With **Ratio or days**, enter a ratio such as 1.5, whole days spent seeding, or both. Zero skips that limit. The first goal reached counts. Choose a stop action in your client. Automatic removal there can happen before import.
+In **Settings > Download Clients**, set seeding for new torrents. **Forever** is the default. **The client’s own rules** leaves limits to the client. With **Ratio or days**, enter a ratio such as 1.5, whole days spent seeding, or both. Zero skips that limit. The first goal reached counts. Set your client to stop torrents at their limit, not remove them, as it could remove one before Fablarr imports it.
 
 | Client | Seeding | Remove from client |
 |---|---|---|

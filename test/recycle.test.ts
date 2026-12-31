@@ -197,3 +197,15 @@ test("a second saved path to the same directory prevents deletion", async () => 
   app.store.addItem("ebook", { ...item, title: "Other", sourceId: "other" }, "have", dir + "-alias");
   await assert.rejects(app.deleteBook(item.id), /Another book/);
 });
+
+test("a warning about the bin goes once the bin is back", async () => {
+  const { app, item, layout, bin } = await library();
+  await app.saveLayout(layout);
+  await app.deleteBook(item.id, (await app.deleteBook(item.id))!.token, false);
+  renameSync(bin, bin + "-away");
+  await assert.rejects(app.emptyBin());
+  assert.ok(app.store.bin()[0]!.problem);
+  renameSync(bin + "-away", bin);
+  await app.emptyBin();
+  assert.deepEqual([app.store.bin()[0]!.problem, app.problems.bin], [undefined, null]);
+});

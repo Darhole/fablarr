@@ -205,6 +205,11 @@ export function expire(cfg: Folders, store: Store, now = Date.now()) {
         store.forgetEntry(entry.id);
         continue;
       }
+      if (entry.problem && !entry.expiring) {
+        recorded(cfg, entry);
+        delete entry.problem;
+        store.recycle(entry);
+      }
       const { days, upgrade } = folders(cfg, entry.item.kind);
       if ((!cfg.layout?.deleteBooks && !upgrade) || !days || entry.at + days * 86400000 > now) continue;
       const tree = entry.expiring ? inspect(cfg, entry.file, entry.item.kind) : recorded(cfg, entry);

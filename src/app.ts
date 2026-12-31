@@ -777,7 +777,7 @@ export class App {
         const active = new Set(before.filter(d => d.status === "downloading").map(d => d.hash));
         for (const hash of this.#timers.keys()) if (!active.has(hash)) this.#timers.delete(hash);
         if (!this.store.settings().stalledHours) this.#timers.clear();
-        const errors = groups.flatMap(g => g.torrents).filter(t => t.failed && active.has(t.hashV1) && this.store.sent(t.hashV1));
+        const errors = groups.flatMap(g => g.torrents).filter(t => this.store.settings().retryTorrent && t.failed && active.has(t.hashV1) && this.store.sent(t.hashV1));
         const unsafe = errors.length > 1 || !!this.folders;
         for (const { kind, torrents } of groups) {
           for (const t of torrents) await this.#follow(kind, t, unsafe);

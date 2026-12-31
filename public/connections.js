@@ -278,15 +278,15 @@ function seeding(saved, client, reload) {
   const limits = h("div", {}, h("label", {}, "Ratio", ratio), time,
     line("Zero skips a limit. The first limit reached counts."));
   const checks = {};
-  function removal(key, label) {
+  function removal(key, filesKey, label) {
     const client = checks[key] = h("input", { type: "checkbox", checked: saved[key] });
-    const files = checks[key + "Files"] = h("input", { type: "checkbox", checked: saved[key + "Files"] });
+    const files = checks[filesKey] = h("input", { type: "checkbox", checked: saved[filesKey] });
     client.onchange = () => { files.disabled = !client.checked; };
     client.onchange();
     return h("div", {}, h("label", { class: "check" }, client, "Remove finished " + label + " from the client"),
       h("label", { class: "check" }, files, "Also delete the imported files from Downloads"));
   }
-  const torrents = removal("torrents", "torrents");
+  const torrents = removal("torrents", "torrentFiles", "torrents");
   const selection = h("label", {}, "Seeding for new torrents", mode);
   const cleanup = () => ["qBittorrent", "Transmission"].includes(client);
   mode.onchange = () => {
@@ -298,10 +298,10 @@ function seeding(saved, client, reload) {
   };
   const section = h("section", { class: "editor" }, h("h2", {}, "Seeding and cleanup"),
     selection, limits,
-    line("Set all rTorrent limits in the client. Only qBittorrent and Transmission support torrent cleanup. Use a stop action in the client."),
+    line("Set all rTorrent limits in the client. Only qBittorrent and Transmission support torrent cleanup. Set the client to stop torrents at their limit, not remove them."),
     line("Older Transmission installs keep their client limits until you save here."),
     line("Only jobs sent by Fablarr with a verified full import qualify. Shared files, uncertain goals and manual selections stay. Deleting files is permanent."),
-    torrents, removal("usenet", "Usenet jobs"),
+    torrents, removal("usenet", "usenetFiles", "Usenet jobs"),
     button("Save seeding and cleanup", async () => {
       const data = { mode: selection.hidden ? "client" : mode.value, ratio: Number(ratio.value), days: time.hidden ? 0 : Number(days.value) };
       for (const [key, input] of Object.entries(checks)) data[key] = input.checked;
