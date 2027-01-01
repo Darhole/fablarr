@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Automatic search now works through queued wanted books one at a time without waiting a minute between books.
+- Automatic search now works through due wanted books in one run, rechecking the queue after each book. If an enabled indexer has a recorded problem, it limits the run to one wanted book.
 
 ## 1.1.0
 

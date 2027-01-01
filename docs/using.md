@@ -20,7 +20,7 @@ Deleted books are listed in **Settings > Media Management > Deleting and upgrade
 
 [Turn it on](setup.md#recycle-bins-and-format-upgrades) for audiobooks, ebooks or both, and choose where to stop. With the usual order, stopping at MP3 leaves books in MP3 or M4B alone. “Better” follows your format order under [Quality](#quality), and only formats ticked there are fetched. Only the format counts, not the bitrate.
 
-With automatic search on, Fablarr looks for upgrades about once a week per book, after wanted books. **Look for an upgrade**, on a book, looks right away and can start a download.
+With automatic search on, each book is eligible for an upgrade check about once a week. Fablarr checks at most one upgrade per run, and only when that run has no due wanted books. **Look for an upgrade**, on a book, looks right away and can start a download.
 
 Fablarr only upgrades when it's sure it's the same edition. The new release has to name a better format, English, the same year and, for audiobooks, the same narrators. So does the download your book came from. Books it found in a scan have no record of that, so they stay as they are.
 
@@ -93,7 +93,7 @@ Each part has its own **Save** button. What you've typed on one stays while you 
 - **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
 - **[Quality](#quality):** which formats, sizes and words you prefer.
 - **Searching:**
-  - **Automatic search:** checks for wanted books once a minute when idle. It checks the queue after each search, puts new books ahead of retries and downloads clear matches. Each book is due again after a day. If a site reports a problem while others still answer, Fablarr slows to one book per minute until the site recovers. It's off at first.
+  - **Automatic search:** starts a run about once a minute when idle and works through due wanted books one at a time. It rechecks the queue after each search, puts books that have never been searched ahead of retries and downloads clear matches. Each book is due again after a day. If an enabled indexer has a recorded problem, Fablarr limits the run to one wanted book. It's off at first.
   - **Release preferences** starts on Prefer torrents. With No preference, a torrent with 10 or more seeders beats Usenet, and Usenet beats a torrent with fewer. Retention is the oldest a post may be, in days. Minimum age is the youngest, in minutes. Zero turns a limit off. With a limit on, posts without a date are ruled out.
   - **[Block failed downloads and try the next one](#failed-downloads)**, and the list of blocked releases.
   - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
