@@ -641,31 +641,29 @@ export class App {
     });
   }
 
-  /** Finish the current wanted list before the next idle wait. Upgrades stay at one per tick. */
+  /** Recheck the queue between books. Upgrades stay at one per tick. */
   async autoSearch(now = Date.now()): Promise<void> {
-    const ready = () => {
+    const tried = new Set<number>();
+    for (;;) {
       const { autoSearch, siteIds } = this.store.settings();
-      return !this.connections.layoutProblem && !this.cfg.locked && autoSearch && now >= this.#searchAfter &&
-        (siteIds.length > 0 || this.store.direct().some(d => d.enabled));
-    };
-    if (!ready()) return;
-    const wanted = this.store.items("wanted")
-      .filter(i => i.lastSearch !== -1 && (i.lastSearch ?? 0) < now - DAY)
-      .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0));
-
-    for (const item of wanted) {
-      // Rejoin the shared queue for each book so other work can run in between.
+      if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || now < this.#searchAfter) return;
+      const sites = [...siteIds, ...this.store.direct().filter(d => d.enabled).map(d => d.id)];
+      if (!sites.length) return;
+      // Keep the old pace during partial outages so a paused site misses fewer books.
+      if (tried.size && sites.some(id => this.indexers.problems[id])) return;
+      const id = this.store.nextWanted(now - DAY, tried);
+      if (id === undefined) break;
+      tried.add(id);
       try {
-        await this.searchAndGrab(item.id, now);
+        await this.searchAndGrab(id, now);
       } catch (e) {
-        if (this.store.itemIfThere(item.id) && ready()) {
-          this.#pauseSearch(e);
-          return;
-        }
+        if (!this.store.itemIfThere(id)) continue;
+        if (this.store.settings().autoSearch) this.#pauseSearch(e);
+        return;
       }
-      if (!ready()) return;
+      now = Math.max(now, Date.now());
     }
-    if (wanted.length || !KINDS.some(k => this.cfg.layout?.[k].upgrade)) return;
+    if (tried.size || !KINDS.some(k => this.cfg.layout?.[k].upgrade)) return;
     const active = new Set(this.store.downloads().filter(d => d.status === "downloading").map(d => d.itemId));
     const upgrade = this.store.items("have")
       .filter(i => !active.has(i.id) && upgradable(this.cfg, i, this.store) && (i.lastSearch ?? 0) < now - 7 * DAY)

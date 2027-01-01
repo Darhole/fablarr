@@ -102,6 +102,39 @@ test("removing a queued book does not stop the rest of the pass", async () => {
   assert.ok(!app.store.history().some(h => h.text.includes("paused")));
 });
 
+test("a new request jumps ahead of retries and turning search off stops the pass", async () => {
+  const { app, settings } = await setup(() => []);
+  settings({ autoSearch: true });
+  const first = app.add("ebook", book("First Light"));
+  const retry = app.add("ebook", book("Low Tide"));
+  app.store.updateItem(retry.id, { lastSearch: 1 });
+  const calls: number[] = [];
+  const search = app.searchAndGrab.bind(app);
+  app.searchAndGrab = async (id, at) => {
+    calls.push(id);
+    const result = await search(id, at);
+    if (calls.length === 2) settings({ autoSearch: false });
+    return result;
+  };
+  const pass = app.autoSearch();
+  const fresh = app.add("ebook", book("High Tide"));
+  await pass;
+  assert.deepEqual(calls, [first.id, fresh.id]);
+  assert.equal(app.store.item(retry.id).lastSearch, 1);
+});
+
+test("a manual search runs between automatic books and is not repeated", async () => {
+  const { app, settings, prowlarr } = await setup(() => []);
+  settings({ autoSearch: true });
+  app.add("ebook", book("First Light"));
+  app.add("ebook", book("Low Tide"));
+  const manual = app.add("ebook", book("High Tide"));
+  await Promise.all([app.autoSearch(), app.search(manual.id)]);
+  assert.deepEqual(prowlarr.searches.map(q => q.get("query")), [
+    "First Light Mira West", "First Light", "High Tide Mira West", "High Tide", "Low Tide Mira West", "Low Tide",
+  ]);
+});
+
 test("an automatic failure stops the batch and keeps the hourly pause", async () => {
   const { app, settings } = await setup();
   settings({ autoSearch: true });
