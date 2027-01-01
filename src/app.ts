@@ -784,7 +784,8 @@ export class App {
       if (tried.size < 3 && await tryMatches(await this.#search(item, allowed))) return;
       for (const e of failed.values()) throw e;
     } catch (e) {
-      this.store.log("Retry stopped: " + message(failed.values().next().value ?? e), id);
+      // What stopped it, then any files that couldn't be fetched before that.
+      this.store.log("Retry stopped: " + [...new Set([e, ...failed.values()].map(message))].join(" · "), id);
     }
   }
 

@@ -241,6 +241,18 @@ test("replacing a failed download also moves on to another indexer", async () =>
   assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status], [2, "downloading"]);
 });
 
+test("a stopped retry says why, including files it couldn't fetch first", async () => {
+  const broken: number[] = [];
+  const { app, item, qbit, settings } = await twoIndexers(broken);
+  settings({ siteIds: [1, 2], identities: BOTH, autoSearch: true, retryTorrent: true });
+  await app.autoSearch();
+  broken.push(1);
+  app.downloader.add = async () => { throw new Error("qBittorrent is offline"); };
+  qbit.torrents[0]!.state = "error";
+  await app.checkDownloads();
+  assert.ok(app.store.history(item.id).some((h) => h.text === "Retry stopped: qBittorrent is offline · Prowlarr couldn't get the file (error 500)"));
+});
+
 test("switching search off during a failed download stops there", async () => {
   const { app, fetched, qbit, settings } = await twoIndexers([1]);
   const fetchTorrent = app.prowlarr.fetchTorrent;
