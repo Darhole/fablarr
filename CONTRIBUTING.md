@@ -20,6 +20,10 @@ Use [test/fakes.ts](test/fakes.ts) for client responses. Keep tests offline and 
 - For page changes, use the `h()` helper, check keyboard navigation, narrow screens and both colour schemes, and keep unchanged polls small.
 - Describe what changed and which checks you ran. Update the relevant guide and the unreleased changes for user-facing work.
 
+## CodeRabbit reviews
+
+Automatic CodeRabbit reviews are paused on this repository until it reaches 10 stars. The maintainer plans to re-enable them through a pull request. You can still request a manual review by commenting `@coderabbitai review` on your pull request.
+
 ## Making a release
 
 1. Put the new version in `package.json`, and its changes in [CHANGELOG.md](CHANGELOG.md) under a heading such as `## 1.2.3`. Say first if an update needs anything from people.
