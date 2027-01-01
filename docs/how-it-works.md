@@ -9,6 +9,10 @@
 5. Every 20 seconds Fablarr checks the configured categories, labels or save folders. It also [matches downloads you added yourself](using.md#torrents-you-add-yourself).
 6. For a finished download, Fablarr translates the client’s path to the local download folder for that book type and imports the selected files into a new library folder.
 
+## Automatic search queue
+
+Between books, Fablarr rechecks search settings and asks SQLite for the next due wanted book. It picks the oldest search first, treating books with no search history as oldest and breaking ties by item ID. Books paused until a manual search and books already attempted in the current run are skipped. A recorded problem on an enabled indexer limits the run to one wanted book. If a wanted search throws an error while the book is still listed and automatic search is still on, automatic search pauses for an hour.
+
 ## How a release is judged
 
 `src/match.ts` reads the release title and takes away everything it can explain: the title, author, series and number, narrator, format, year and quality.

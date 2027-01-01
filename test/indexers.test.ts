@@ -161,3 +161,17 @@ test("a second try looks at Prowlarr's list again", async () => {
   await assert.rejects(app.search(app.add("audiobook", book("Low Tide")).id));
   assert.equal(asked, 1);
 });
+
+test("a rate-limited site slows the queue while healthy sites keep working", async () => {
+  const { app, settings } = await setup(() => []);
+  let hits = 0;
+  enable(app, await serve((_, r) => { hits++; r.writeHead(429, { "Retry-After": "600" }).end(); }));
+  settings({ autoSearch: true });
+  const items = ["First Light", "Low Tide", "High Tide"].map(title => app.add("ebook", book(title)));
+  const checked = () => items.filter(i => app.store.item(i.id).lastSearch).length;
+  await app.autoSearch();
+  assert.equal(checked(), 1);
+  await app.autoSearch();
+  assert.equal(checked(), 2);
+  assert.equal(hits, 1);
+});

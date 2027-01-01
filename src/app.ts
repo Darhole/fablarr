@@ -641,30 +641,46 @@ export class App {
     });
   }
 
-  /** Check one due book per call. Daily wanted searches take priority over weekly upgrades. */
+  /** Recheck the queue between books. Upgrades stay at one per tick. */
   async autoSearch(now = Date.now()): Promise<void> {
-    const { autoSearch, siteIds } = this.store.settings();
-    if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || (!siteIds.length && !this.store.direct().some(d => d.enabled)) || now < this.#searchAfter) return;
-    const next = this.store
-      .items("wanted")
-      .filter((i) => i.lastSearch !== -1 && (i.lastSearch ?? 0) < now - DAY)
-      .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
-    if (!next && !KINDS.some(k => this.cfg.layout?.[k].upgrade)) return;
+    const tried = new Set<number>();
+    for (;;) {
+      const { autoSearch, siteIds } = this.store.settings();
+      if (this.connections.layoutProblem || this.cfg.locked || !autoSearch || now < this.#searchAfter) return;
+      const sites = [...siteIds, ...this.store.direct().filter(d => d.enabled).map(d => d.id)];
+      if (!sites.length) return;
+      // Keep the old pace during partial outages so a paused site misses fewer books.
+      if (tried.size && sites.some(id => this.indexers.problems[id])) return;
+      const id = this.store.nextWanted(now - DAY, tried);
+      if (id === undefined) break;
+      tried.add(id);
+      try {
+        await this.searchAndGrab(id, now);
+      } catch (e) {
+        if (!this.store.itemIfThere(id)) continue;
+        if (this.store.settings().autoSearch) this.#pauseSearch(e);
+        return;
+      }
+      now = Math.max(now, Date.now());
+    }
+    if (tried.size || !KINDS.some(k => this.cfg.layout?.[k].upgrade)) return;
     const active = new Set(this.store.downloads().filter(d => d.status === "downloading").map(d => d.itemId));
-    const upgrade = !next && this.store.items("have")
+    const upgrade = this.store.items("have")
       .filter(i => !active.has(i.id) && upgradable(this.cfg, i, this.store) && (i.lastSearch ?? 0) < now - 7 * DAY)
       .sort((a, b) => (a.lastSearch ?? 0) - (b.lastSearch ?? 0))[0];
-    const chosen = next || upgrade;
-    if (!chosen) return;
+    if (!upgrade) return;
     try {
-      if (next) await this.searchAndGrab(next.id, now);
-      else await this.upgrade(chosen.id, now);
+      await this.upgrade(upgrade.id, now);
     } catch (e) {
-      if (!this.store.itemIfThere(chosen.id)) return; // it was taken off the list meanwhile
-      if (upgrade) this.store.updateItem(chosen.id, { lastSearch: now });
-      this.#searchAfter = now + HOUR;
-      this.store.log(`Automatic search paused for an hour: ${message(e)}`);
+      if (!this.store.itemIfThere(upgrade.id)) return;
+      this.store.updateItem(upgrade.id, { lastSearch: now });
+      this.#pauseSearch(e);
     }
+  }
+
+  #pauseSearch(e: unknown): void {
+    this.#searchAfter = Date.now() + HOUR;
+    this.store.log(`Automatic search paused for an hour: ${message(e)}`);
   }
 
   // Downloads

@@ -69,6 +69,86 @@ test("automatic search is off by default and runs once a day for each book", asy
   assert.equal(prowlarr.searches.length, 4);
 });
 
+test("one automatic pass searches due books in order and skips books already checked", async () => {
+  const { app, settings, prowlarr } = await setup(() => []);
+  settings({ autoSearch: true });
+  const older = app.add("ebook", book("Low Tide"));
+  const fresh = app.add("ebook", book("High Tide"));
+  app.store.updateItem(older.id, { lastSearch: 1 });
+  await app.autoSearch();
+  assert.ok(app.store.item(fresh.id).lastSearch);
+  assert.ok(app.store.item(older.id).lastSearch! > 1);
+  assert.deepEqual(prowlarr.searches.map(q => q.get("query")), [
+    "High Tide Mira West", "High Tide", "Low Tide Mira West", "Low Tide",
+  ]);
+  await app.autoSearch();
+  assert.equal(prowlarr.searches.length, 4);
+});
+
+test("removing a queued book does not stop the rest of the pass", async () => {
+  const { app, settings, prowlarr } = await setup(() => []);
+  settings({ autoSearch: true });
+  const first = app.add("ebook", book("First Light"));
+  const removed = app.add("ebook", book("Low Tide"));
+  const last = app.add("ebook", book("High Tide"));
+  app.store.updateItem(removed.id, { lastSearch: 1 });
+  app.store.updateItem(last.id, { lastSearch: 2 });
+  const pass = app.autoSearch();
+  app.store.removeItem(removed.id);
+  await pass;
+  assert.ok(app.store.item(first.id).lastSearch);
+  assert.ok(app.store.item(last.id).lastSearch! > 2);
+  assert.equal(prowlarr.searches.length, 4);
+  assert.ok(!app.store.history().some(h => h.text.includes("paused")));
+});
+
+test("a new request jumps ahead of retries and turning search off stops the pass", async () => {
+  const { app, settings } = await setup(() => []);
+  settings({ autoSearch: true });
+  const first = app.add("ebook", book("First Light"));
+  const retry = app.add("ebook", book("Low Tide"));
+  app.store.updateItem(retry.id, { lastSearch: 1 });
+  const calls: number[] = [];
+  const search = app.searchAndGrab.bind(app);
+  app.searchAndGrab = async (id, at) => {
+    calls.push(id);
+    const result = await search(id, at);
+    if (calls.length === 2) settings({ autoSearch: false });
+    return result;
+  };
+  const pass = app.autoSearch();
+  const fresh = app.add("ebook", book("High Tide"));
+  await pass;
+  assert.deepEqual(calls, [first.id, fresh.id]);
+  assert.equal(app.store.item(retry.id).lastSearch, 1);
+});
+
+test("a manual search runs between automatic books and is not repeated", async () => {
+  const { app, settings, prowlarr } = await setup(() => []);
+  settings({ autoSearch: true });
+  app.add("ebook", book("First Light"));
+  app.add("ebook", book("Low Tide"));
+  const manual = app.add("ebook", book("High Tide"));
+  await Promise.all([app.autoSearch(), app.search(manual.id)]);
+  assert.deepEqual(prowlarr.searches.map(q => q.get("query")), [
+    "First Light Mira West", "First Light", "High Tide Mira West", "High Tide", "Low Tide Mira West", "Low Tide",
+  ]);
+});
+
+test("an automatic failure stops the batch and keeps the hourly pause", async () => {
+  const { app, settings } = await setup();
+  settings({ autoSearch: true });
+  app.add("ebook", book("Low Tide"));
+  app.add("ebook", book("High Tide"));
+  let calls = 0;
+  app.searchAndGrab = async () => { calls++; throw new Error("offline"); };
+  await app.autoSearch();
+  await app.autoSearch();
+  assert.equal(calls, 1);
+  await app.autoSearch(Date.now() + 61 * 60_000);
+  assert.equal(calls, 2);
+});
+
 test("an unclear result waits for a person", async () => {
   const { app, qbit } = await setup(() => [RESULTS[2]!]);
   const item = app.add("audiobook", harbor);

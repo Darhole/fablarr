@@ -176,6 +176,15 @@ export class Store {
     const { book, key: _key, ...rest } = row;
     return { ...NOTHING_KNOWN, ...JSON.parse(book), ...rest };
   }
+  nextWanted(before: number, tried: Set<number>): number | undefined {
+    const due = this.#db.prepare(`SELECT id FROM items WHERE status = 'wanted'
+      AND coalesce(lastSearch, 0) >= 0 AND coalesce(lastSearch, 0) < ? ORDER BY coalesce(lastSearch, 0), id`);
+    for (const row of due.iterate(before)) {
+      const id = Number(row.id);
+      if (!tried.has(id)) return id;
+    }
+  }
+
   items(status: ItemStatus | null = null): Item[] {
     return this.#db.prepare("SELECT * FROM items WHERE ?1 IS NULL OR status = ?1 ORDER BY id").all(status).map((r) => this.#item(r));
   }
