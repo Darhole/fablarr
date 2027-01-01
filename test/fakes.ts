@@ -51,7 +51,6 @@ export async function fakeProwlarr(results: (query: string, category: string) =>
       })));
     }
     if (url.pathname === "/1/download") return void res.end(makeTorrent(url.searchParams.get("file")!));
-    if (url.pathname === "/1/redirect") return void res.writeHead(302, { location: "http://site.invalid/file" }).end();
     res.writeHead(404).end();
   });
   base = await listen(server);

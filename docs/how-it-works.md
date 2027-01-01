@@ -67,7 +67,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **[Failed downloads](using.md#failed-downloads).** A blocked torrent is known by its info hash, which Fablarr checks again before sending anything to the client. A blocked Usenet post is known by its indexer, title and size.
 
-**Indexers.** Prowlarr results must come back through Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If finished files are shared by several jobs or may be older than the job, you choose the files in Review.
+**Indexers.** Prowlarr results must link to Prowlarr. If Prowlarr redirects a download, Fablarr follows it to the indexer without Prowlarr's API key, and the indexer can't send it back to Prowlarr. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If finished files are shared by several jobs or may be older than the job, you choose the files in Review.
 
 **What it keeps.** Covers aren't stored; your browser loads them from the book catalogues. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Direct XML replies are limited to 4 MB. Prowlarr results, client lists, NZBs and torrent files are refused past 20 MB, and Node, which runs Fablarr, may keep 512 MB in its main memory area. In all, Fablarr can use somewhat more.
 
@@ -84,6 +84,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 | Service | For | What it's sent |
 |---|---|---|
 | Prowlarr or selected direct indexers | Searching and fetching releases | Title and author |
+| Indexers Prowlarr redirects to | Fetching a torrent or NZB | The download link, which can include your key for that indexer |
 | Selected download client | Adding and following downloads | Torrent, magnet or NZB contents |
 | Audible | Book details, series and recordings | Your search, a title and author, or a book or series ID |
 | Hardcover | Missing series and more books, if you gave it a key | Your search or a series ID |

@@ -315,14 +315,13 @@ test("only the server's own setting opens the lock", () => {
   delete process.env.TRACKER_ACCESS;
 });
 
-test("won't follow a link that leaves Prowlarr", async () => {
+test("won't start from a link outside Prowlarr", async () => {
   const { prowlarr } = await setup();
   const p = new Prowlarr({ url: prowlarr.url, apiKey: "test-key" }, false);
   await assert.rejects(p.fetchTorrent("http://site.invalid/x"), /doesn't go through/);
-  await assert.rejects(p.fetchTorrent(`${prowlarr.url}/1/redirect`), /Redirect/);
 });
 
-test("redirects are never followed, so keys stay put", async () => {
+test("searches and clients never follow redirects, so keys stay put", async () => {
   let reached = 0;
   const elsewhere = await serve((_q, r) => { reached++; r.end("[]"); });
   const url = await serve((_q, r) => { r.writeHead(302, { location: elsewhere }); r.end(); });
@@ -553,6 +552,42 @@ test("a Prowlarr redirect within its own address checks permission again", async
   }), /Permission changed/);
   assert.deepEqual(calls, ["/first"]);
   assert.deepEqual(await p.fetchTorrent(url + "/first"), { file: Buffer.from("file") });
+});
+
+test("Prowlarr's redirect to an indexer is followed without its key", async () => {
+  const seen: [string, unknown][] = [];
+  let prowlarr = "";
+  const site = await serve((req, res) => {
+    seen.push([req.url!, req.headers["x-api-key"]]);
+    if (req.url === "/get?passkey=PRIVATE") res.writeHead(302, { location: "/file" }).end();
+    else if (req.url === "/file") res.end("file");
+    else if (req.url === "/back") res.writeHead(302, { location: prowlarr + "/secret" }).end();
+    else if (req.url === "/local") res.writeHead(302, { location: "file:///etc/passwd" }).end();
+    else if (req.url === "/magnet") res.writeHead(302, { location: "magnet:?xt=urn:btih:abc" }).end();
+    else if (req.url === "/loop") res.writeHead(302, { location: "/loop" }).end();
+    else if (req.url === "/busy") res.writeHead(429, { "retry-after": "60" }).end();
+    else res.writeHead(404).end();
+  });
+  const calls: string[] = [];
+  prowlarr = await serve((req, res) => {
+    calls.push(req.url!);
+    res.writeHead(301, { location: site + req.url }).end();
+  });
+  const p = new Prowlarr({ url: prowlarr, apiKey: "test-key" }, false);
+  const get = (path: string, check?: () => void) => p.fetchTorrent(prowlarr + path, check);
+  assert.deepEqual(await get("/get?passkey=PRIVATE"), { file: Buffer.from("file") });
+  assert.deepEqual(seen, [["/get?passkey=PRIVATE", undefined], ["/file", undefined]]);
+  assert.deepEqual(await get("/magnet"), { magnet: "magnet:?xt=urn:btih:abc" });
+  await assert.rejects(get("/back"), /somewhere Fablarr can't use/);
+  assert.ok(!calls.includes("/secret"));
+  await assert.rejects(get("/local"), /somewhere Fablarr can't use/);
+  await assert.rejects(get("/loop"), /Too many redirects/);
+  await assert.rejects(get("/busy"), /Too many requests/);
+  await assert.rejects(get("/gone?passkey=PRIVATE"), (e: Error) => /from the indexer \(error 404\)/.test(e.message) && !e.message.includes("PRIVATE"));
+  seen.length = 0;
+  let checks = 0;
+  await assert.rejects(get("/file", () => { if (checks++) throw new Error("Permission changed"); }), /Permission changed/);
+  assert.deepEqual(seen, []);
 });
 
 test("legacy IDs bind once, and first searches share one Prowlarr list", async () => {

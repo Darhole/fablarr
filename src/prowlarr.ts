@@ -1,5 +1,5 @@
 import { RateLimit } from "./indexers.ts";
-// Talks to Prowlarr only. Nothing here knows or contacts any particular site.
+// Talks to Prowlarr, and follows its redirects to fetch a file. Nothing here knows any particular site.
 import { createHash } from "node:crypto";
 import { Locked, type Config } from "./config.ts";
 import { readBody, readJson } from "./http.ts";
@@ -112,29 +112,35 @@ export class Prowlarr {
     return /^https?:\/\//i.test(url) && URL.canParse(url) && new URL(url).origin === new URL(this.#url).origin;
   }
 
-  /** Gets a torrent or NZB through Prowlarr. */
-  async fetchTorrent(url: string, check?: () => void, redirects = 0): Promise<{ file: Buffer } | { magnet: string }> {
+  /** Gets a torrent or NZB, from Prowlarr or from wherever it redirects to. It always does that for Usenet. */
+  async fetchTorrent(url: string, check?: () => void | Promise<void>): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
-    await check?.();
-    if (url.startsWith("magnet:")) return { magnet: url };
-    let res: Response;
-    try {
-      res = await fetch(url, { redirect: "manual", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
-    } catch {
-      throw new Error("Couldn't get the file from Prowlarr");
-    }
-    if (!res.ok && (res.status === 429 || res.headers.has("retry-after"))) throw new RateLimit(res);
-    const to = res.headers.get("location");
-    if (to && res.status >= 300 && res.status < 400) {
+    let left = false;
+    for (let hop = 0; hop <= 5; hop++) {
+      await check?.();
+      if (url.startsWith("magnet:")) return { magnet: url };
+      // The indexer's link can hold a private key, so it never goes in a message.
+      const from = left ? "the indexer" : "Prowlarr";
+      let res: Response;
+      try {
+        res = await fetch(url, { redirect: "manual", headers: left ? {} : { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
+      } catch {
+        throw new Error(`Couldn't get the file from ${from}`);
+      }
+      if (res.ok) return { file: await readBody(res) };
       await res.body?.cancel();
-      const next = new URL(to, url).href;
-      if (redirects >= 4 || !this.#throughProwlarr(next))
-        throw new Error("Prowlarr is set to redirect for this indexer. Turn off Redirect for it in Prowlarr");
-      return this.fetchTorrent(next, check, redirects + 1);
+      if (res.status === 429 || res.headers.has("retry-after")) throw new RateLimit(res);
+      const to = res.headers.get("location");
+      if (!to || res.status < 300 || res.status >= 400) throw new Error(`Couldn't get the file from ${from} (error ${res.status})`);
+      const next = URL.canParse(to, url) ? new URL(to, url).href : "";
+      const inside = this.#throughProwlarr(next);
+      // An indexer must not be able to send Fablarr back into Prowlarr.
+      if (!/^(https?:\/\/|magnet:\?)/i.test(next) || (left && inside && !next.startsWith("magnet:"))) throw new Error("The download link leads somewhere Fablarr can't use");
+      left ||= !inside;
+      url = next;
     }
-    if (!res.ok) throw new Error(`Prowlarr couldn't get the file (error ${res.status})`);
-    return { file: await readBody(res) };
+    throw new Error("Too many redirects");
   }
 }
 
