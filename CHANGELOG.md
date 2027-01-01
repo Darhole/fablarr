@@ -1,5 +1,9 @@
 # Fablarr changes
 
+## Unreleased
+
+- Automatic search now works through queued wanted books one at a time without waiting a minute between books.
+
 ## 1.1.0
 
 - **Quality settings:** choose which formats download by themselves and in what order, set size limits and an ideal size, and list words to prefer or avoid. They start out as M4B and EPUB only, with no size limits or words.

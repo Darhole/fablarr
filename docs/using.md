@@ -93,7 +93,7 @@ Each part has its own **Save** button. What you've typed on one stays while you 
 - **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
 - **[Quality](#quality):** which formats, sizes and words you prefer.
 - **Searching:**
-  - **Automatic search:** looks for each wanted book once a day and downloads clear matches by itself. It's off at first.
+  - **Automatic search:** checks for wanted books once a minute when idle. It searches the books due at the start of each pass one after another, downloads clear matches and waits a day before searching the same book again. It's off at first.
   - **Release preferences** starts on Prefer torrents. With No preference, a torrent with 10 or more seeders beats Usenet, and Usenet beats a torrent with fewer. Retention is the oldest a post may be, in days. Minimum age is the youngest, in minutes. Zero turns a limit off. With a limit on, posts without a date are ruled out.
   - **[Block failed downloads and try the next one](#failed-downloads)**, and the list of blocked releases.
   - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
