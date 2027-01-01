@@ -14,7 +14,7 @@ This is a hobby project, so there's no promised response time. Only the latest v
 - **Leave it locked until you need it.** It can't search or download until `TRACKER_ACCESS` is `on`. Imports, bin expiry and Discord posts carry on while it's locked. That includes deleting the originals after a Usenet **Move**.
 - **Check an address before you enter a login.** Fablarr sends the login there, and it can reach private services from Docker. Use HTTPS where you can.
 - **Keep your download clients private too.** For rTorrent, use a proxy with a password and never expose the raw SCGI socket. Anyone who can reach it may be able to run commands.
-- **Only add indexers you trust.** A direct indexer receives your key, and the titles and authors you search for.
+- **Only add indexers you trust.** A direct indexer receives your key, and the titles and authors you search for. An indexer in Prowlarr can redirect a download to another public address. Fablarr refuses redirects to private ones, except the addresses your indexers have in Prowlarr.
 
 ### Passwords and keys
 

@@ -1,5 +1,9 @@
 # Fablarr changes
 
+## 1.2.1
+
+- **Usenet through Prowlarr:** downloads work again with current versions of Prowlarr, which redirect every Usenet download to the indexer. Fablarr used to refuse. Torrent indexers with **Redirect** on work too. The indexer sees Fablarr's connection for these downloads, so check your setup if only Prowlarr uses a VPN.
+
 ## 1.2.0
 
 - **If you're updating**, indexer priority now comes before seeders. If your indexers have different priorities, Fablarr may pick different releases. Lower numbers win. Give them the same priority if you want seeders to decide.

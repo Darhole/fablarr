@@ -56,7 +56,7 @@ A saved login is never shown again. Leave it blank to keep it. If you change a s
 
 ## Indexers
 
-**From Prowlarr:** in **Settings > Indexers**, tick the ones Fablarr may search and press **Save indexers**. Their connections and priorities are set in Prowlarr.
+**From Prowlarr:** in **Settings > Indexers**, tick the ones Fablarr may search and press **Save indexers**. Their connections and priorities are set in Prowlarr. Prowlarr always redirects Usenet downloads, and torrents if you turn on **Redirect** for the indexer. Fablarr then fetches the file from the indexer itself, so it needs to reach the indexer, which sees Fablarr's connection and not Prowlarr's. That matters if only Prowlarr uses a VPN.
 
 **Added directly:** press **Add indexer**. Choose Torznab for torrents or Newznab for Usenet, and enter the address, the API path (usually `/api`) and the key. Check the category numbers with your indexer. Fablarr starts with `3030` for audiobooks and `7000,7020` for ebooks.
 
@@ -316,4 +316,6 @@ Start with **Test** under the affected connection. A successful test checks the 
 | "Hard links need a shared disk and mount with hard link support" | Mount the folder that holds both the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. On Linux, also check who owns the downloaded files. |
 | Import fails with `EACCES` | Check the account in `compose.yml`, and that it can read the downloads and write to the library. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
-| "Prowlarr is set to redirect for this indexer" | Turn off Redirect for that indexer in Prowlarr |
+| "Prowlarr is set to redirect for this indexer" | Update Fablarr. Version 1.2.0 and earlier can't follow redirects, which Prowlarr always uses for Usenet. |
+| "The download link leads to a private address that isn't an indexer in Prowlarr" | If the indexer runs at home, such as NZBHydra, make its download links use the same address and port you gave Prowlarr. |
+| "Couldn't get the file from the indexer" | Prowlarr [redirected the download](#indexers). Check that Fablarr's container can reach the indexer, and that your account there has downloads left. |

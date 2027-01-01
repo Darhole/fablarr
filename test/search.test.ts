@@ -315,14 +315,13 @@ test("only the server's own setting opens the lock", () => {
   delete process.env.TRACKER_ACCESS;
 });
 
-test("won't follow a link that leaves Prowlarr", async () => {
+test("won't start from a link outside Prowlarr", async () => {
   const { prowlarr } = await setup();
   const p = new Prowlarr({ url: prowlarr.url, apiKey: "test-key" }, false);
   await assert.rejects(p.fetchTorrent("http://site.invalid/x"), /doesn't go through/);
-  await assert.rejects(p.fetchTorrent(`${prowlarr.url}/1/redirect`), /Redirect/);
 });
 
-test("redirects are never followed, so keys stay put", async () => {
+test("searches and clients never follow redirects, so keys stay put", async () => {
   let reached = 0;
   const elsewhere = await serve((_q, r) => { reached++; r.end("[]"); });
   const url = await serve((_q, r) => { r.writeHead(302, { location: elsewhere }); r.end(); });
@@ -553,6 +552,66 @@ test("a Prowlarr redirect within its own address checks permission again", async
   }), /Permission changed/);
   assert.deepEqual(calls, ["/first"]);
   assert.deepEqual(await p.fetchTorrent(url + "/first"), { file: Buffer.from("file") });
+});
+
+test("Prowlarr's redirect to an indexer is followed without its key", async () => {
+  const seen: [string, unknown][] = [];
+  let prowlarr = "", reached = 0;
+  const other = await serve((_q, r) => { reached++; r.end(); });
+  const site = await serve((req, res) => {
+    seen.push([req.url!, req.headers["x-api-key"]]);
+    if (req.url === "/get?passkey=PRIVATE") res.writeHead(302, { location: "/file" }).end();
+    else if (req.url === "/file") res.end("file");
+    else if (req.url === "/back") res.writeHead(302, { location: prowlarr + "/secret" }).end();
+    else if (req.url === "/local") res.writeHead(302, { location: "file:///etc/passwd" }).end();
+    else if (req.url === "/magnet") res.writeHead(302, { location: "magnet:?xt=urn:btih:abc" }).end();
+    else if (req.url === "/home") res.writeHead(302, { location: other + "/PRIVATE" }).end();
+    else if (req.url === "/big") res.end(Buffer.alloc(20_000_001));
+    else if (req.url === "/bad") res.writeHead(302, { location: "http://[PRIVATE" }).end();
+    else if (req.url === "/cut?PRIVATE") res.destroy();
+    else if (/^\/hop[1-9]/.test(req.url!)) res.writeHead(302, { location: req.url === "/hop1" ? "/file" : "/hop" + (Number(req.url!.slice(4)) - 1) }).end();
+    else if (req.url === "/loop") res.writeHead(302, { location: "/loop" }).end();
+    else if (req.url === "/busy") res.writeHead(429, { "retry-after": "60" }).end();
+    else res.writeHead(404).end();
+  });
+  const calls: string[] = [];
+  prowlarr = await serve((req, res) => {
+    if (req.url === "/api/v1/indexer") return void res.end(JSON.stringify([{ id: 1, protocol: "usenet", fields: [{ name: "baseUrl", value: site + "/" }] }]));
+    calls.push(req.url!);
+    if (req.url!.startsWith("/to?")) return void res.writeHead(301, { location: decodeURIComponent(req.url!.slice(4)) }).end();
+    res.writeHead(301, { location: site + req.url }).end();
+  });
+  const p = new Prowlarr({ url: prowlarr, apiKey: "test-key" }, false);
+  const get = (path: string, check?: () => void | Promise<void>) => p.fetchTorrent(prowlarr + path, check);
+  const to = (url: string) => get("/to?" + encodeURIComponent(url));
+  await assert.rejects(get("/file"), /private address/); // not known to be an indexer yet
+  await p.sites();
+  assert.deepEqual(await get("/get?passkey=PRIVATE"), { file: Buffer.from("file") });
+  assert.deepEqual(seen, [["/get?passkey=PRIVATE", undefined], ["/file", undefined]]);
+  assert.deepEqual(await get("/magnet"), { magnet: "magnet:?xt=urn:btih:abc" });
+  await assert.rejects(get("/back"), /somewhere Fablarr can't use/);
+  assert.ok(!calls.includes("/secret"));
+  await assert.rejects(get("/local"), /somewhere Fablarr can't use/);
+  await assert.rejects(get("/loop"), /Too many redirects/);
+  await assert.rejects(get("/busy"), /Too many requests/);
+  await assert.rejects(get("/gone?passkey=PRIVATE"), (e: Error) => /from the indexer \(error 404\)/.test(e.message) && !e.message.includes("PRIVATE"));
+  const clean = (says: RegExp) => (e: Error) => says.test(e.message) && !/PRIVATE|127\.0/.test(e.message);
+  await assert.rejects(get("/home"), clean(/private address/));
+  for (const url of [other, other.replace("127.0.0.1", "localhost"), "http://[::1]:1/", "http://[::ffff:127.0.0.1]:1/", "http://192.168.1.1/", "http://2130706433/", "http://169.254.169.254/"])
+    await assert.rejects(to(url), clean(/private address/), url);
+  assert.equal(reached, 0);
+  await assert.rejects(get("/big"), /too big/);
+  await assert.rejects(get("/bad"), clean(/somewhere Fablarr can't use/));
+  await assert.rejects(get("/cut?PRIVATE"), clean(/Couldn't get the file from the indexer/));
+  // Prowlarr's own redirect counts as one of the four.
+  assert.deepEqual(await get("/hop3"), { file: Buffer.from("file") });
+  await assert.rejects(get("/hop4"), /Too many redirects/);
+  for (const allowed of [1, 2]) {
+    seen.length = 0;
+    let checks = 0;
+    await assert.rejects(get("/get?passkey=PRIVATE", async () => { await null; if (checks++ >= allowed) throw new Error("Permission changed"); }), /Permission changed/);
+    assert.equal(seen.length, allowed - 1);
+  }
 });
 
 test("legacy IDs bind once, and first searches share one Prowlarr list", async () => {
