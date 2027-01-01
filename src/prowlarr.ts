@@ -2,7 +2,7 @@ import { RateLimit } from "./indexers.ts";
 // Talks to Prowlarr, and follows its redirects to fetch a file. Nothing here knows any particular site.
 import { createHash } from "node:crypto";
 import { Locked, type Config } from "./config.ts";
-import { readBody, readJson } from "./http.ts";
+import { isPrivate, readBody, readJson } from "./http.ts";
 import { namesOf, splitEdition } from "./match.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
@@ -28,6 +28,8 @@ export class Prowlarr {
   #url: string;
   #key: string;
   #locked: boolean;
+  /** Where its indexers are, as set in Prowlarr. Some run at home, such as NZBHydra. */
+  #origins = new Set<string>();
   constructor(cfg: Config["prowlarr"], locked: boolean) {
     this.#locked = locked;
     this.#url = cfg.url.replace(/\/+$/, "");
@@ -60,6 +62,7 @@ export class Prowlarr {
   /** Prowlarr answers from its own records without contacting the indexers. */
   async sites(): Promise<Site[]> {
     const list: any[] = await this.#get("/api/v1/indexer", 15_000);
+    this.#origins = new Set(list.flatMap((i) => i.fields ?? []).filter((f: any) => f.name === "baseUrl" && URL.canParse(f.value)).map((f: any) => new URL(f.value).origin));
     return list
       .filter((i) => i.protocol === "torrent" || i.protocol === "usenet")
       .map((i) => {
@@ -117,7 +120,7 @@ export class Prowlarr {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
     let left = false;
-    for (let hop = 0; hop <= 5; hop++) {
+    for (let hop = 0; hop <= 4; hop++) {
       await check?.();
       if (url.startsWith("magnet:")) return { magnet: url };
       // The indexer's link can hold a private key, so it never goes in a message.
@@ -138,6 +141,11 @@ export class Prowlarr {
       // An indexer must not be able to send Fablarr back into Prowlarr.
       if (!/^(https?:\/\/|magnet:\?)/i.test(next) || (left && inside && !next.startsWith("magnet:"))) throw new Error("The download link leads somewhere Fablarr can't use");
       left ||= !inside;
+      // Nor to anything else at home, unless it's an indexer's own address in Prowlarr.
+      if (!next.startsWith("magnet:") && !inside && !this.#origins.has(new URL(next).origin)) {
+        const home = await isPrivate(next).catch(() => { throw new Error("Couldn't find the indexer's address"); });
+        if (home) throw new Error("The download link leads to a private address that isn't an indexer in Prowlarr");
+      }
       url = next;
     }
     throw new Error("Too many redirects");

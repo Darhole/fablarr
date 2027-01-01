@@ -317,4 +317,5 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Import fails with `EACCES` | Check the account in `compose.yml`, and that it can read the downloads and write to the library. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
 | "Prowlarr is set to redirect for this indexer" | Update Fablarr. Version 1.2.0 and earlier can't follow redirects, which Prowlarr always uses for Usenet. |
+| "The download link leads to a private address that isn't an indexer in Prowlarr" | If the indexer runs at home, such as NZBHydra, make its download links use the same address and port you gave Prowlarr. |
 | "Couldn't get the file from the indexer" | Prowlarr [redirected the download](#indexers). Check that Fablarr's container can reach the indexer, and that your account there has downloads left. |

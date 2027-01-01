@@ -51,6 +51,30 @@ for (const client of ["SABnzbd", "NZBGet"]) {
     assert.equal(fake.jobs.length, 1);
   });
 
+  test(client + " gets the NZB when Prowlarr redirects to the indexer", async () => {
+    const { fake, app, item } = await news(client);
+    const keys: unknown[] = [];
+    const site = await serve((req, res) => {
+      keys.push(req.headers["x-api-key"]);
+      if (req.url === "/get?apikey=site-key") res.end(nzb); else res.writeHead(404).end();
+    });
+    const url = await serve((req, res) => {
+      if (req.url === "/api/v1/indexer") res.end(JSON.stringify([{ id: 3, name: "News", protocol: "usenet", enable: true, fields: [{ name: "baseUrl", value: site }] }]));
+      else if (req.url!.startsWith("/file")) res.writeHead(301, { location: site + "/get?apikey=site-key" }).end();
+      else newsProwlarr(req, res);
+    });
+    await app.saveConnection("prowlarr", { PROWLARR_URL: url, PROWLARR_API_KEY: "private-key" });
+    const [found] = await app.prowlarr.sites();
+    app.store.saveSettings({ ...app.store.settings(), siteIds: [3], identities: { 3: found!.identity } });
+    assert.equal(await app.searchAndGrab(item.id), true);
+    assert.deepEqual(keys, [undefined]);
+    assert.ok(fake.jobs[0]!.body.includes(nzb));
+    assert.doesNotMatch(fake.jobs[0]!.body, /private-key|site-key|http:/);
+    const page = await serveApp(app);
+    for (const path of ["/api/state", `/api/items/${item.id}/releases`])
+      assert.doesNotMatch(await (await signedIn(page + path)).text(), /private-key|site-key/);
+  });
+
   test(client + " accepts direct Newznab, strips metadata and rejects reused IDs", async () => {
     const { app, item, fake } = await news(client);
     app.store.saveSettings({ ...app.store.settings(), siteIds: [] });
