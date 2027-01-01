@@ -25,7 +25,7 @@ Usenet titles often look like `Mira.West.Low.Tide.2019.EPUB-NAME`, where the las
 
 All indexers get the same search terms. Fablarr removes an edition label such as “(Full-Cast Edition)” and tries both names of books it knows under two titles. An upload from a year before the chosen recording came out cannot match, even if the title says “Full Cast”.
 
-Results with the same protocol, title ignoring case and byte count appear once. Lower indexer priority wins that choice.
+Results from one indexer with the same protocol, title ignoring case and byte count appear once. Blocked results are kept separate. If two indexers have the same release, both copies are listed and each can count as a possible match.
 
 Ranking goes down this list until something separates two releases:
 
@@ -34,11 +34,13 @@ Ranking goes down this list until something separates two releases:
 3. How many of your preferred words it has.
 4. Your torrent or Usenet preference.
 5. How close it is to your ideal size, in steps, so being within about a fifth counts as exact.
-6. Most seeders. With no torrent or Usenet preference, Usenet ranks between 10 and 9 seeders.
-7. Lowest indexer priority.
+6. [Indexer priority](setup.md#indexers). Lower numbers win.
+7. Most seeders. With no torrent or Usenet preference, Usenet ranks between 10 and 9 seeders at the same priority.
 8. For Usenet only: most grabs, then newest, then largest. A grab is one download through the indexer. Grabs and age go in steps (1 to 9, 10 to 99 and so on), so small differences don't decide.
 
-Automatic choices need a configured client, a known seeder count meeting the minimum for torrents, or a post within any Usenet age limits.
+Automatic choices need a configured client. Torrents need a known seeder count that meets the indexer's minimum. Usenet posts must be within any age limits. Fablarr skips posts marked as password-protected and rejects NZBs that contain a password.
+
+Automatic search, **Get best match** and format upgrades try up to three clear matches. If an indexer can't supply a torrent or NZB, or sends something else such as a login page, Fablarr skips that indexer's other results for this search and tries the next match. If none works, it reports the first fetch error. During an automatic run it also pauses searching for an hour. A download client error stops the attempt straight away.
 
 Each indexer has a separate timeout. Direct calls to one origin start at least two seconds apart. After repeated failures or a rate limit, the delay grows up to an hour, longer if Retry-After requires it. These pauses last until their time runs out or Fablarr restarts. There is no RSS polling.
 

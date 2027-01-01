@@ -149,6 +149,112 @@ test("an automatic failure stops the batch and keeps the hourly pause", async ()
   assert.equal(calls, 2);
 });
 
+const BOTH = { 1: siteIdentity({ name: "Example Books" }), 2: siteIdentity({ name: "Another Library" }) };
+function preferFirst(app: App) {
+  const sites = app.prowlarr.sites.bind(app.prowlarr);
+  app.prowlarr.sites = async () => (await sites()).map((s) => ({ ...s, priority: s.id === 1 ? 25 : 30 }));
+}
+/** Two indexers with the same book. The first is preferred, and `broken` ones don't hand over their files. */
+async function twoIndexers(broken: number[]) {
+  const ctx = await setup(() => [
+    { title: "Low Tide Mira West M4B", seeders: 5, file: "main.m4b" },
+    { title: "Mira West - Low Tide M4B", seeders: 4, file: "main-too.m4b" },
+    { title: "Low Tide by Mira West M4B", seeders: 900, file: "backup.m4b", indexerId: 2 },
+  ]);
+  ctx.settings({ siteIds: [1, 2], identities: BOTH, autoSearch: true });
+  preferFirst(ctx.app);
+  const fetched: string[] = [];
+  const fetchTorrent = ctx.app.prowlarr.fetchTorrent.bind(ctx.app.prowlarr);
+  ctx.app.prowlarr.fetchTorrent = async (url, check) => {
+    const name = new URL(url).searchParams.get("file")!;
+    fetched.push(name);
+    if (broken.includes(name.startsWith("main") ? 1 : 2)) throw new Error("Prowlarr couldn't get the file (error 500)");
+    return fetchTorrent(url, check);
+  };
+  return { ...ctx, fetched, item: ctx.app.add("audiobook", book("Low Tide")) };
+}
+const paused = (app: App) => app.store.history().some((h) => h.text.includes("paused for an hour"));
+
+test("the preferred indexer is used even when a backup has more seeders", async () => {
+  const { app, item, fetched, qbit } = await twoIndexers([]);
+  await app.autoSearch();
+  assert.deepEqual([fetched, qbit.torrents.map((t) => t.name)], [["main.m4b"], ["main.m4b"]]);
+  assert.equal(app.store.item(item.id).status, "downloading");
+});
+
+test("when an indexer can't hand over the file, the next indexer's match is used without a pause", async () => {
+  const { app, item, fetched, qbit } = await twoIndexers([1]);
+  await app.autoSearch();
+  assert.deepEqual([fetched, qbit.torrents.map((t) => t.name)], [["main.m4b", "backup.m4b"], ["backup.m4b"]]);
+  assert.deepEqual([app.store.item(item.id).status, paused(app)], ["downloading", false]);
+});
+
+test("automatic search pauses once every indexer has failed, and the book stays wanted", async () => {
+  const { app, item, fetched, qbit } = await twoIndexers([1, 2]);
+  await app.autoSearch();
+  assert.deepEqual([fetched, qbit.torrents.length], [["main.m4b", "backup.m4b"], 0]);
+  assert.deepEqual([app.store.item(item.id).status, paused(app)], ["wanted", true]);
+});
+
+test("a download client failure doesn't try another release", async () => {
+  const { app, item, fetched } = await twoIndexers([]);
+  app.downloader.add = async () => { throw new Error("qBittorrent is offline"); };
+  await app.autoSearch();
+  assert.deepEqual([fetched, app.store.item(item.id).status, paused(app)], [["main.m4b"], "wanted", true]);
+});
+
+test("identical copies on two indexers don't hide each other", async () => {
+  const same = { title: "Low Tide Mira West M4B", size: 4e8 };
+  for (const dead of [true, false]) {
+    const { app, prowlarr, qbit, settings } = await setup(() => [
+      { ...same, seeders: dead ? 0 : 5, file: "main.m4b", ...(dead ? {} : { downloadUrl: app.cfg.prowlarr.url + "/gone" }) },
+      { ...same, seeders: 60, file: "backup.m4b", indexerId: 2 },
+    ]);
+    settings({ siteIds: [1, 2], identities: BOTH, autoSearch: true });
+    preferFirst(app);
+    const item = app.add("audiobook", book("Low Tide"));
+    await app.autoSearch();
+    assert.equal(app.store.releases(item.id).length, 2);
+    assert.equal(prowlarr.requests.includes("/gone"), !dead);
+    assert.deepEqual([qbit.torrents.map((t) => t.name), paused(app)], [["backup.m4b"], false]);
+  }
+});
+
+test("a login page instead of a torrent counts as a failed file", async () => {
+  const { app, qbit } = await twoIndexers([]);
+  const fetchTorrent = app.prowlarr.fetchTorrent;
+  app.prowlarr.fetchTorrent = async (url, check) => url.includes("main") ? { file: Buffer.from("<html>Log in</html>") } : fetchTorrent(url, check);
+  await app.autoSearch();
+  assert.match(app.indexers.problems[1]!, /Not a torrent file/);
+  assert.deepEqual([qbit.torrents.map((t) => t.name), paused(app)], [["backup.m4b"], false]);
+});
+
+test("replacing a failed download also moves on to another indexer", async () => {
+  const broken: number[] = [];
+  const { app, item, fetched, qbit, settings } = await twoIndexers(broken);
+  settings({ siteIds: [1, 2], identities: BOTH, autoSearch: true, retryTorrent: true });
+  await app.autoSearch();
+  broken.push(1);
+  qbit.torrents[0]!.state = "error";
+  await app.checkDownloads();
+  assert.deepEqual(fetched, ["main.m4b", "main-too.m4b", "backup.m4b"]);
+  assert.deepEqual([qbit.torrents.length, app.store.item(item.id).status], [2, "downloading"]);
+});
+
+test("switching search off during a failed download stops there", async () => {
+  const { app, fetched, qbit, settings } = await twoIndexers([1]);
+  const fetchTorrent = app.prowlarr.fetchTorrent;
+  app.prowlarr.fetchTorrent = async (url, check) => { settings({ autoSearch: false }); return fetchTorrent(url, check); };
+  await app.autoSearch();
+  assert.deepEqual([fetched, qbit.torrents.length], [["main.m4b"], 0]);
+});
+
+test("a release someone picks themselves never falls back to another", async () => {
+  const { app, item, fetched } = await twoIndexers([1]);
+  const [first] = await app.search(item.id);
+  await assert.rejects(app.grab(first!.id), /couldn't get the file \(error 500\)/);
+  assert.deepEqual([fetched, app.store.item(item.id).status], [["main.m4b"], "wanted"]);
+});
 test("an unclear result waits for a person", async () => {
   const { app, qbit } = await setup(() => [RESULTS[2]!]);
   const item = app.add("audiobook", harbor);

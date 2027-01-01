@@ -1,5 +1,11 @@
 # Fablarr changes
 
+## Unreleased
+
+- **If you're updating**, indexer priority now comes before seeders. If your indexers have different priorities, Fablarr may pick different releases. Lower numbers win. Give them the same priority if you want seeders to decide.
+- If an indexer can't supply a torrent or NZB, automatic search, **Get best match** and format upgrades try the next clear match from another indexer. Picking a release yourself still tries only that one.
+- The same release on two indexers is now listed once for each, so the second can be used if the first has no seeders or fails.
+
 ## 1.1.1
 
 - Automatic search now works through due wanted books in one run, rechecking the queue after each book. If an enabled indexer has a recorded problem, it limits the run to one wanted book.

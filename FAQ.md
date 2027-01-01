@@ -8,6 +8,10 @@ Run `docker compose logs fablarr` in the install folder. Use the latest code. A 
 
 No. In [Settings > Indexers](docs/setup.md#indexers), add a Torznab or Newznab indexer directly. You can use Prowlarr alongside it. A new address starts off, and Test works once Fablarr is unlocked.
 
+## Why did Fablarr pick a torrent with fewer seeders?
+
+Check your [indexer priorities](docs/setup.md#indexers). If the matches are otherwise equal, a torrent with 5 seeders at priority 25 beats one with 50 at priority 30. Give both indexers the same priority to let seeders decide. See [the full order](docs/how-it-works.md#how-a-release-is-judged).
+
 ## Why is there no Download button?
 
 The matching client may be missing, or a Usenet post may fall outside your age limits. The reason appears beside the result.

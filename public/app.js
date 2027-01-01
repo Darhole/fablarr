@@ -201,7 +201,7 @@ function prowlarrIndexers() {
   load();
   /** Ticks that aren't saved yet stay, unless they were for another address. */
   const prowlarrSaved = () => { if (!boxes || state.sitesVersion !== sitesVersion) load(); };
-  return { prowlarrSaved, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr only searches the ones you select."), list, save) };
+  return { prowlarrSaved, section: h("section", {}, h("h2", {}, "Indexers from Prowlarr"), line("Fablarr searches every one you select. Between equal matches, the lowest priority number wins, even with fewer seeders."), list, save) };
 }
 
 const commas = (input) => input.value.split(",").map(w => w.trim()).filter(Boolean);
@@ -240,7 +240,7 @@ function searching() {
       line("Clear matches download automatically. Choose formats, sizes and words under Quality.")),
     h("section", { class: "editor" }, h("h2", {}, "Release preferences"),
       h("label", {}, "After format and preferred words", preference),
-      line("With no preference, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
+      line("With no preference and equal indexer priority, Usenet follows torrents with 10 or more seeders. Zero turns off an age limit."),
       h("label", {}, "Usenet retention in days", retention), h("label", {}, "Minimum age in minutes", minimumAge)),
     h("section", {}, h("h2", {}, h("label", { htmlFor: "ignore" }, "Words to ignore in titles")), line("Separate words with commas."), words),
     h("section", { class: "editor" }, h("h2", {}, "Block failed downloads and try the next one"),

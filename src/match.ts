@@ -1,5 +1,5 @@
 // Decides whether a release is the book we want, then picks the best one.
-// Rank by verdict, format, preferred words, protocol, ideal size and seeders, then indexer priority.
+// Rank by verdict, format, preferred words, protocol and ideal size, then indexer priority and seeders.
 // Usenet has no seeders, so there the indexer's download count, age and size break the ties.
 // Anything the title doesn't clearly settle is "unsure" and left to a person.
 import type { Choosing, Item, Judgement, Kind, Quality, Release } from "./types.ts";
@@ -306,8 +306,8 @@ export function rank<T extends Release & Judgement>(releases: T[], item: Sized, 
       preference === "none" ? 0 : Number(news !== (preference === "usenet")),
       // Within a fifth or so of the ideal size is as good as exact.
       !ideal ? 0 : size === null ? Infinity : Math.round(Math.abs(Math.log2(size / ideal)) * 2),
-      news ? -9.5 : -(r.seeders ?? 0.5), // unknown is better than none
       r.priority ?? 25,
+      news ? -9.5 : -(r.seeders ?? 0.5), // unknown is better than none
       ...(news ? [-steps(r.grabs ?? 0), r.published ? steps((now - r.published) / 86_400_000) : Infinity, -r.size] : [0, 0, 0]),
     ];
   };

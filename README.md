@@ -14,7 +14,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 - **Requests:** with [Fablarr for Silo](https://github.com/Darhole/fablarr-silo), other people can ask for books from inside Silo, with a limit for each person. Requests can be posted to a Discord channel.
 - **Your own downloads:** Fablarr also notices [torrents you add yourself](docs/using.md#torrents-you-add-yourself) and matches them to your wanted list.
 
-These are there if you want them, and off until you turn them on: [automatic search](docs/using.md#settings), [seeding limits and cleanup](docs/setup.md#seeding-and-cleanup), [deleting books, with a recycle bin](docs/using.md#delete-and-restore-books), [upgrades to a better format](docs/using.md#format-upgrades) and [trying another release after a failure](docs/using.md#failed-downloads).
+These are there if you want them, and off until you turn them on: [automatic search](docs/using.md#settings), [seeding limits and cleanup](docs/setup.md#seeding-and-cleanup), [deleting books, with a recycle bin](docs/using.md#delete-and-restore-books), [upgrades to a better format](docs/using.md#format-upgrades) and [trying another release after a download fails in the client](docs/using.md#failed-downloads).
 
 It works on phones and computers, in light and dark.
 
