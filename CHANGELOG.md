@@ -1,6 +1,6 @@
 # Fablarr changes
 
-## Unreleased
+## 1.1.1
 
 - Automatic search now works through due wanted books in one run, rechecking the queue after each book. If an enabled indexer has a recorded problem, it limits the run to one wanted book.
 
