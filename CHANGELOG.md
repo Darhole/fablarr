@@ -1,6 +1,6 @@
 # Fablarr changes
 
-## Unreleased
+## 1.2.0
 
 - **If you're updating**, indexer priority now comes before seeders. If your indexers have different priorities, Fablarr may pick different releases. Lower numbers win. Give them the same priority if you want seeders to decide.
 - If an indexer can't supply a torrent or NZB, automatic search, **Get best match** and format upgrades try the next clear match from another indexer. Picking a release yourself still tries only that one.
