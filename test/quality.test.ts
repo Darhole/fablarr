@@ -36,6 +36,13 @@ test("without any preferences, torrents keep their order", () => {
   assert.deepEqual([order(torrents).all, order(torrents).clear], ["62713450", "6271"]);
 });
 
+test("indexer priority comes before seeders, but after format", () => {
+  const main = { priority: 25, seeders: 3 }, backup = { priority: 30, seeders: 900 };
+  assert.equal(order([backup, main, { ...main, seeders: 40 }]).clear, "210");
+  assert.equal(order([backup, { ...main, title: "Low Tide Mira West MP3" }], quality({ formats: ["m4b", "mp3"] })).clear, "01");
+  assert.equal(order([backup, { ...main, seeders: 0 }]).clear, "0");
+});
+
 test("chosen formats download by themselves, in the chosen order", () => {
   const list = [{ seeders: 90 }, { title: "Low Tide Mira West MP3", seeders: 5 }, { title: "Low Tide Mira West FLAC", seeders: 500 }];
   assert.equal(order(list).clear, "0");

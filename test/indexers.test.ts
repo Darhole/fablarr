@@ -43,7 +43,7 @@ test("a new or changed address stays off, keys never come back and Test only ask
   assert.equal(fake.calls.length, 1);
 });
 
-test("direct and Prowlarr results merge by priority, with dates and the same edition searches", async () => {
+test("direct and Prowlarr copies of a release are both kept, with dates and the same edition searches", async () => {
   const title = "Northern Lights Mira West M4B";
   const { app, qbit } = await setup(() => [{ title, seeders: 500, file: "other" }]);
   const fake = fakeIndexer(title);
@@ -53,8 +53,8 @@ test("direct and Prowlarr results merge by priority, with dates and the same edi
   assert.deepEqual(fake.calls.map(c => c.searchParams.get("q")), ["The Golden Compass Mira West", "Northern Lights Mira West"]);
   assert.equal(fake.calls[0]!.searchParams.get("cat"), "3030");
   assert.ok(fake.times[1]! - fake.times[0]! >= 1950);
-  assert.equal(results.length, 1);
-  const r = results[0]!;
+  assert.deepEqual(results.map(r => r.siteId), [1, direct.id]); // the second is ruled out by its date
+  const r = results[1]!;
   assert.deepEqual([r.siteId, r.seeders, r.published, r.verdict], [direct.id, 6, Date.UTC(2024, 10, 5), "no"]);
   await app.grab(r.id);
   assert.equal(qbit.torrents.length, 1);

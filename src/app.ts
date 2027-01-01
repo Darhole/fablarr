@@ -19,7 +19,7 @@ import { bookKey, Lookup } from "./lookup.ts";
 import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
 import { Prowlarr, searchTerms, type Site } from "./prowlarr.ts";
-import { finishedFiles, usenet } from "./usenet.ts";
+import { checkNzb, finishedFiles, usenet } from "./usenet.ts";
 import { client, type Client } from "./clients.ts";
 import type { Torrent } from "./download.ts";
 import { Store, type StoredRelease } from "./store.ts";
@@ -34,6 +34,8 @@ const missing = (d: Download) => d.status === "attention" && (d.note === GONE ||
 
 /** The download belongs to another book, or was ignored. */
 class UsedBefore extends Error {}
+/** The indexer didn't hand over the torrent or NZB, so nothing was sent to the download client. */
+class NoFile extends Error {}
 
 /** Just what describes the book, without where the app is up to with it. */
 function bookOf(item: Item): Book {
@@ -380,10 +382,10 @@ export class App {
     for (const r of found) {
       if (r.siteId < 0 ? !enabled.some(d => d.id === r.siteId) :
           !current.siteIds.includes(r.siteId) || identities.get(r.siteId) !== current.identities?.[r.siteId]) continue;
-      const key = JSON.stringify([r.protocol ?? "torrent", r.title.toLowerCase(), r.size, blocked(r, blocks)]);
+      // Each indexer's copy is kept, as another's may have no seeders or fail to download.
+      const key = JSON.stringify([r.siteId, r.protocol ?? "torrent", r.title.toLowerCase(), r.size, blocked(r, blocks)]);
       const old = unique.get(key);
-      if (!old || (r.priority ?? 25) < (old.priority ?? 25) ||
-          (r.priority === old.priority && (r.seeders ?? 0) > (old.seeders ?? 0))) unique.set(key, r);
+      if (!old || (r.seeders ?? 0) > (old.seeders ?? 0)) unique.set(key, r);
     }
     return this.#saveJudged(item, [...unique.values()]);
   }
@@ -499,7 +501,8 @@ export class App {
     if (release.protocol !== "usenet") rules(settings, this.cfg.client);
     if (!upgrade) this.store.updateItem(item.id, { status: "downloading", note: null });
     let sent: Sent | undefined;
-    let hash: string;
+    let hash = "";
+    const newsKey = direct?.key ?? this.cfg.prowlarr.apiKey;
     try {
       const check = () => {
         if (this.cfg.locked) throw new Locked();
@@ -518,19 +521,30 @@ export class App {
           throw new Error("That indexer is switched off in Settings");
         check();
       };
-      const data = await this.indexers.run(release.siteId, () => {
+      const data = await this.indexers.run(release.siteId, async () => {
         check();
-        return direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, recheck);
+        const data = await (direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, recheck));
+        // An indexer can answer with a login page instead of the file.
+        if (release.protocol !== "usenet") hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
+        else if ("file" in data) checkNzb(data.file, newsKey);
+        else throw new Error("Expected an NZB file");
+        return data;
+      }).catch((e) => {
+        if (e instanceof UsedBefore) throw e;
+        try {
+          check();
+        } catch {
+          throw e; // the book or settings changed meanwhile, so no other release should be tried
+        }
+        throw new NoFile(message(e));
       });
       const { category, remote } = folders(this.cfg, item.kind);
       if (release.protocol === "usenet") {
         if (!("file" in data)) throw new Error("Expected an NZB file");
-        const key = direct?.key ?? this.cfg.prowlarr.apiKey;
-        hash = await usenet(this.cfg).add(data.file, category, release.title, recheck, key);
+        hash = await usenet(this.cfg).add(data.file, category, release.title, recheck, newsKey);
         this.store.tried(item.id);
         sent = { client: this.cfg.usenet!.client, url: this.cfg.usenet!.url, tag: "", rules: settings };
       } else {
-        hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
         if (this.store.blocks().some(b => b.key === hash)) throw new UsedBefore(blockedNote);
         const there = await this.#job(item.kind, hash);
         const used = this.store.download(hash);
@@ -554,7 +568,7 @@ export class App {
       this.#stillClaimed(item.id, !!upgrade);
     } catch (e) {
       if (this.store.itemIfThere(item.id)?.status === "downloading") {
-        if (release.protocol === "usenet" && allowed) this.store.updateItem(item.id, { status: "attention", note: message(e) });
+        if (release.protocol === "usenet" && allowed && !(e instanceof NoFile)) this.store.updateItem(item.id, { status: "attention", note: message(e) });
         else this.store.updateItem(item.id, { status: item.status, note: item.note });
       }
       throw e;
@@ -580,6 +594,30 @@ export class App {
   }
 
   /**
+   * Downloads the first of these that works, best first, trying three at most. Once an indexer fails to hand over a
+   * file, only other indexers are tried, as asking it again can get it paused for longer. If none works, it throws the
+   * first failure.
+   */
+  async #grabFirst(picks: StoredRelease[], allowed: () => boolean, upgrade?: (pick: StoredRelease) => Sent["upgrade"]): Promise<boolean> {
+    const failed = new Map<number, NoFile>();
+    let tries = 0;
+    for (const pick of picks) {
+      if (failed.has(pick.siteId)) continue;
+      if (!allowed()) return false;
+      if (++tries > 3) break;
+      try {
+        await this.#grab(pick, allowed, upgrade?.(pick));
+        return true;
+      } catch (e) {
+        if (e instanceof NoFile) failed.set(pick.siteId, e);
+        else if (!(e instanceof UsedBefore)) throw e;
+      }
+    }
+    for (const e of failed.values()) throw e;
+    return false;
+  }
+
+  /**
    * Searches for one wanted book and downloads the best clear match. It never picks a download that was ignored or
    * used before, and tries the next one instead. `automaticAt` is the time of an automatic search, which has to still
    * be wanted when its turn comes.
@@ -595,15 +633,8 @@ export class App {
       const releases = await this.#search(item, allowed);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored" && d.note !== blockedNote).map((d) => d.name));
       const matches = clearMatches(releases, item, this.store.settings()).filter(r => !this.unavailable(r));
-      for (const pick of matches.filter((r) => !ignored.has(r.title)).slice(0, 3)) {
-        if (!allowed()) return false;
-        try {
-          await this.#grab(pick, allowed);
-          return true;
-        } catch (e) {
-          if (!(e instanceof UsedBefore)) throw e;
-        }
-      }
+      if (await this.#grabFirst(matches.filter((r) => !ignored.has(r.title)), allowed)) return true;
+      if (!allowed()) return false;
       const maybe = releases.filter((r) => r.verdict !== "no").length;
       const choice = `${maybe} possible ${maybe === 1 ? "match needs" : "matches need"} your choice`;
       this.store.updateItem(itemId, { note: !maybe ? "Nothing found yet" : matches.length ? `The clear matches were ignored or used before. ${choice}` : choice });
@@ -631,13 +662,7 @@ export class App {
       const order = formatOrder(item.kind, this.store.settings());
       const picks = clearMatches(choices, item, this.store.settings())
         .sort((a, b) => order.indexOf(a.format!) - order.indexOf(b.format!));
-      for (const pick of picks.slice(0, 3)) {
-        try {
-          await this.#grab(pick, allowed, { token, format: pick.format!, itemId: id });
-          return true;
-        } catch (e) { if (!(e instanceof UsedBefore)) throw e; }
-      }
-      return false;
+      return this.#grabFirst(picks, allowed, (pick) => ({ token, format: pick.format!, itemId: id }));
     });
   }
 
@@ -730,6 +755,7 @@ export class App {
     if (other) return;
     const ignored = new Set(this.store.downloads().filter(x => x.status === "ignored" && x.note !== blockedNote).map(x => x.name));
     const tried = new Set<string>();
+    const failed = new Map<number, NoFile>(); // as in #grabFirst, across the saved results and a new search
     const tryMatches = async (results: StoredRelease[]) => {
       const settings = this.store.settings();
       const blocks = this.store.blocks();
@@ -740,20 +766,26 @@ export class App {
       });
       for (const pick of clearMatches(matches, item, settings)) {
         if (!allowed() || tried.size >= 3) break;
+        if (failed.has(pick.siteId)) continue;
         tried.add(pick.url);
         try {
           const upgrade = upgrading ? { itemId: id, token: ownBook(this.cfg, this.store, item).token, format: pick.format! } : undefined;
           await this.#grab(pick, allowed, upgrade);
           return true;
-        } catch (e) { if (!(e instanceof UsedBefore)) throw e; }
+        } catch (e) {
+          if (e instanceof NoFile) failed.set(pick.siteId, e);
+          else if (!(e instanceof UsedBefore)) throw e;
+        }
       }
       return false;
     };
     try {
-      if (await tryMatches(this.store.releases(id)) || !allowed() || tried.size >= 3) return;
-      await tryMatches(await this.#search(item, allowed));
+      if (await tryMatches(this.store.releases(id)) || !allowed()) return;
+      if (tried.size < 3 && await tryMatches(await this.#search(item, allowed))) return;
+      for (const e of failed.values()) throw e;
     } catch (e) {
-      this.store.log("Retry stopped: " + message(e), id);
+      // What stopped it, then any files that couldn't be fetched before that.
+      this.store.log("Retry stopped: " + [...new Set([e, ...failed.values()].map(message))].join(" · "), id);
     }
   }
 

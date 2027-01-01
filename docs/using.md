@@ -47,6 +47,8 @@ Added books go on the wanted list. If automatic search is on, Fablarr can downlo
 - **Editions** lists the different recordings of an audiobook. Pick one, and only releases that name its first narrator will match.
 - **Details** has everything else: the required narrator, correcting the title, author or series, and removing the book from the list. Removing it never touches any files.
 
+If an indexer can't supply a usable torrent or NZB, **Get best match**, automatic search and format upgrades try the next clear match from another indexer. This includes an invalid NZB or one that contains a password. If none can supply the file, the book stays in Wanted or, for an upgrade, in your library. When you press **Download** on a particular release, Fablarr tries only that one.
+
 Searches leave out edition labels such as “(Full-Cast Edition)”, and use both titles of a book that Fablarr knows by two. A release uploaded before your edition's year is ruled out, even if it says “Full Cast”. One that doesn't name your edition is left for you to decide.
 
 A result without a matching client tells you which client to set up. Usenet posts outside your age limits also show why they cannot download.
@@ -64,14 +66,15 @@ A result without a matching client tells you which client to set up. Usenet post
 
 ## Failed downloads
 
-By default, a failed download waits for you in Review. Under **Settings > Searching** you can have Fablarr block that release and try the next one. Choose any of these:
+These settings apply once a job reaches the download client. By default, a failed download waits for you in Review. Under **Settings > Searching** you can have Fablarr block that release and try the next one. Choose any of these:
 
 - **Torrents the client reports as errored.** rTorrent doesn't report this reliably, so for rTorrent use the one below.
 - **Also block torrents with no progress,** after the hours you set. Only time spent downloading counts, and it starts over when Fablarr restarts.
 - **Failed or encrypted Usenet jobs.**
 
-What happens next depends on [automatic search](#settings). When it's on, Fablarr picks the next clear match, from the results it has or a new search. When it's off, it blocks the release and waits for you. **Block and try another**, on a download Fablarr sent, does it right away. It needs the matching option above to be on.
+With [automatic search](#settings) on, Fablarr blocks the failed release and tries another one for a wanted book. With it off, or if an upgrade fails, Fablarr blocks the release and waits for you. **Block and try another**, on a download Fablarr sent, does it right away. It needs the matching option above to be on.
 
+- Fablarr tries up to three clear matches in all, starting with saved results and searching again if needed. If an indexer can't supply the file, Fablarr skips its other matches for this retry.
 - A book gets three downloads in 24 hours. After that it waits in Review.
 - If several torrents show errors at once, or the download folder is gone, no torrents are blocked. Check the disk first.
 - The failed download and its files stay in the client. The one exception is SABnzbd: if you also remove finished Usenet jobs, its failed entry goes from the history, but not the files.
@@ -94,7 +97,7 @@ Each part has its own **Save** button. What you've typed on one stays while you 
 - **[Quality](#quality):** which formats, sizes and words you prefer.
 - **Searching:**
   - **Automatic search:** starts a run about once a minute when idle and works through due wanted books one at a time. It rechecks the queue after each search, puts books that have never been searched ahead of retries and downloads clear matches. Each book is due again after a day. If an enabled indexer has a recorded problem, Fablarr limits the run to one wanted book. It's off at first.
-  - **Release preferences** starts on Prefer torrents. With No preference, a torrent with 10 or more seeders beats Usenet, and Usenet beats a torrent with fewer. Retention is the oldest a post may be, in days. Minimum age is the youngest, in minutes. Zero turns a limit off. With a limit on, posts without a date are ruled out.
+  - **Release preferences** starts on Prefer torrents. With No preference, [indexer priority](setup.md#indexers) comes before seeders. At the same priority, a torrent with 10 or more seeders beats Usenet, and Usenet beats a torrent with fewer. Retention is the oldest a post may be, in days. Minimum age is the youngest, in minutes. Zero turns a limit off. With a limit on, posts without a date are ruled out.
   - **[Block failed downloads and try the next one](#failed-downloads)**, and the list of blocked releases.
   - **Words to ignore in titles:** for labels an indexer adds to every title. If good releases keep landing in Review because of an "Extra words" label, add the word here.
 - **Requests:** the key that lets Fablarr for Silo pass on requests, whether new people may ask, whether requests wait for you, and how many books each person gets. Everyone who has opened Library Card is listed. You can stop someone from asking or give them their own limit.
@@ -114,7 +117,7 @@ Out of the box, only M4B audiobooks and EPUB ebooks download by themselves. Anyt
 
 Audiobook sizes are in MB per hour, so the same setting suits short and long books. Zero turns a size off.
 
-Usenet has no seeders, so Fablarr goes by how often a post was grabbed, then how new it is. [The full order](how-it-works.md#how-a-release-is-judged) covers both.
+For Usenet posts at the same indexer priority, Fablarr goes by how often a post was grabbed, then how new it is and then its size. [The full order](how-it-works.md#how-a-release-is-judged) covers both.
 
 ## Requests from other people
 

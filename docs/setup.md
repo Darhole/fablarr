@@ -60,7 +60,9 @@ A saved login is never shown again. Leave it blank to keep it. If you change a s
 
 **Added directly:** press **Add indexer**. Choose Torznab for torrents or Newznab for Usenet, and enter the address, the API path (usually `/api`) and the key. Check the category numbers with your indexer. Fablarr starts with `3030` for audiobooks and `7000,7020` for ebooks.
 
-A new indexer starts switched off, and so does one whose address, API path or type you change. Once Fablarr is [unlocked](#unlock-it), press **Test**, then **Edit** it and tick **Switched on**. Priority runs from 1 to 50, and lower wins. Editing or removing an indexer clears its saved results.
+A new indexer starts switched off, and so does one whose address, API path or type you change. Once Fablarr is [unlocked](#unlock-it), press **Test**, then **Edit** it and tick **Switched on**. Priority runs from 1 to 50. Editing or removing an indexer clears its saved results.
+
+**To use a backup indexer**, switch both on and give the backup a higher number, say 25 for the main one and 30 for the backup. Fablarr still searches every indexer you tick. For otherwise equal matches, the lower number wins even with fewer seeders. A backup can still win on [format, preferred words, protocol or ideal size](how-it-works.md#how-a-release-is-judged).
 
 ## Download client
 
