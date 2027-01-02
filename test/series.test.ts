@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { App } from "../src/app.ts";
 import { identity } from "../src/transfer.ts";
+import { norm } from "../public/ownership.js";
 import { book, harbor, serveApp, setup, signedIn } from "./setup.ts";
 
 const heroes = (title: string, seriesNo: string | null, o = {}) =>
@@ -57,6 +59,43 @@ test("a later lookup fills in a book edited before its first one, but not what w
   }
 });
 
+test("a first lookup keeps the series and folder of a book that was edited or merged", async () => {
+  const { app, cfg, dir, id } = await scanned();
+  app.lookup.find = async () => ["South", "North"].map(t => book(t, { series: "Ocean", seriesNo: "9", seriesId: "O1", narrators: ["Tom Reyes"] }));
+  app.store.addItem("audiobook", heroes("The Lost Hero", "1", { genres: ["Myth"], cover: "https://example.invalid/c", description: "x" }), "have", "/h");
+  await app.setDetails(id, { title: "South", authors: ["Mira West"], series: "Sea", seriesNo: "4" });
+  await app.mergeSeries("Sea", "Heroes Of Olympus");
+  await app.fillDetails();
+  const item = app.store.item(id);
+  assert.deepEqual([item.narrators, item.series, item.seriesNo, item.seriesId, item.matchedFolder?.path], [["Tom Reyes"], "Heroes Of Olympus", "4", "H1", dir]);
+  const moved = cfg.mediaDir + "/Audiobooks/Mira West/Sea/01 - North";
+  mkdirSync(cfg.mediaDir + "/Audiobooks/Mira West/Sea");
+  renameSync(dir, moved);
+  app.scan();
+  assert.deepEqual(app.store.items().filter(i => i.status === "have").map(i => [i.id, i.title, i.path]), [[id, "South", moved]]);
+});
+
+test("saving blanks unchanged during the first lookup keeps them blank", async () => {
+  const { app, id } = await scanned();
+  const found = Promise.withResolvers<ReturnType<typeof book>[]>();
+  app.lookup.find = () => found.promise;
+  const late = app.fillDetails();
+  await app.setDetails(id, { title: "North", authors: ["Mira West"], series: null, seriesNo: null });
+  found.resolve([heroes("North", "9")]);
+  await late;
+  assert.equal(app.store.item(id).series, null);
+});
+
+test("merging takes the exact name, spaces included", async () => {
+  const { app } = await setup();
+  const sea = app.store.addItem("audiobook", book("North", { series: "Sea", seriesNo: "1" }), "have", "/n");
+  const spaced = app.store.addItem("audiobook", book("South", { series: "Sea ", seriesNo: "2" }), "have", "/s");
+  const url = await serveApp(app) + "/api/series/merge";
+  const post = (into: string) => signedIn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: "Sea ", into }) });
+  assert.equal((await post("Ocean")).status, 200);
+  assert.deepEqual([app.store.item(sea.id).series, app.store.item(spaced.id).series], ["Sea", "Ocean"]);
+});
+
 test("an edit can't make two books the same, or change one that's arriving", async () => {
   const { app, id } = await scanned();
   app.store.addItem("audiobook", book("South"), "wanted", null);
@@ -93,7 +132,9 @@ test("merging moves both kinds and every status, and leaves downloads alone", as
   for (const [item, hash] of [[going, "a"], [missing, "b"]] as const)
     store.saveDownload({ hash: hash.repeat(40), name: item.title, kind: "audiobook", status: "downloading", itemId: item.id, note: null, progress: 0.5 });
   store.updateItem(going.id, { status: "downloading" });
-  store.updateItem(missing.id, { status: "attention", note: "Missing from the download client" });
+  const gone = { status: "attention", note: "It's no longer in the download client" } as const;
+  store.saveDownload({ ...store.downloads().find(d => d.itemId === missing.id)!, ...gone });
+  store.updateItem(missing.id, gone);
   const other = store.addItem("audiobook", book("The Son of Neptune", { series: "The Heroes of Olympus", seriesNo: "2", seriesId: "H2" }), "have", "/s");
   const before = store.items(), downloads = store.downloads();
 
@@ -112,4 +153,24 @@ test("merging moves both kinds and every status, and leaves downloads alone", as
   await app.mergeSeries("The Heroes of Olympus", "Olympus");
   assert.deepEqual([...new Set(store.items().map(i => i.series + " " + i.seriesId))], ["Olympus H2"]);
   assert.equal(store.item(ebook.id).seriesNo, "1");
+});
+
+test("the merge form suggests the same series under another name, sends the exact old one and opens the new one", async () => {
+  const source = readFileSync(new URL("../public/library.js", import.meta.url), "utf8");
+  const code = /function mergeSeries\([\s\S]*?\n}\n/.exec(source)![0];
+  const input = { value: "", focus() {} }, location = { hash: "#library?series=Heroes+Of+Olympus+" };
+  let submit: (e: object) => Promise<void>, sent: unknown, offered: string;
+  const items = ["Heroes Of Olympus ", "Tidewater", "The Heroes of Olympus"].map(series => ({ series, status: "have" }));
+  runInNewContext(code + 'mergeSeries("Heroes Of Olympus ")', {
+    state: { items }, norm, location, URLSearchParams, sortName: (n: string) => n.replace(/^(an?|the)\s+/i, ""),
+    h: (_tag: string, props: any) => { if (props.onsubmit) submit = props.onsubmit; return {}; },
+    seriesInput: (props: any) => { offered = input.value = props.value; return [input, {}]; },
+    api: async (_m: string, path: string, data: object) => { sent = { path, ...data }; return { moved: 1 }; },
+    route: (_p: unknown, { series }: any) => "#library?series=" + series,
+    button() {}, count() {}, toast() {}, openDialog() {}, closeDialog() {}, refresh() {},
+  });
+  assert.equal(offered!, "The Heroes of Olympus");
+  await submit!({ preventDefault() {} });
+  assert.deepEqual(sent, { path: "/series/merge", from: "Heroes Of Olympus ", into: "The Heroes of Olympus" });
+  assert.equal(location.hash, "#library?series=The Heroes of Olympus");
 });

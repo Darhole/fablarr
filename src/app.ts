@@ -344,6 +344,7 @@ export class App {
     // It may have been changed or removed meanwhile.
     const current = this.store.itemIfThere(item.id);
     if (!current || JSON.stringify(bookOf(current)) !== JSON.stringify(bookOf(item))) return;
+    if (bare && !this.store.missingDetails().some((m) => m.id === item.id && m.bare)) return; // its blanks were kept by hand
     this.store.updateBook(item.id, book);
     if (bare) this.#detailsAfter.delete(item.id); // so its blanks can be filled next
     if (JSON.stringify(book) !== JSON.stringify(bookOf(item))) await this.#oneAtATime(() => this.#saveDetails(item.id));
@@ -382,8 +383,10 @@ export class App {
     const match = (await this.lookup.byId(item.sourceId).catch(() => null)) ??
       (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
     if (!match) return bookOf(item);
-    // Folder names stay in charge of the title, author and series.
-    return { ...match, title: item.title, authors: item.authors, series: item.series ?? match.series, seriesNo: item.seriesNo ?? match.seriesNo };
+    // Folder names, and anything corrected by hand, stay in charge of the title, author and series.
+    const { title, authors, series, seriesNo, seriesId, matchedFolder } = item;
+    return { ...match, title, authors, series: series ?? match.series, seriesNo: seriesNo ?? match.seriesNo,
+      seriesId: seriesId ?? match.seriesId, ...(matchedFolder && { matchedFolder }) };
   }
 
   // Searching

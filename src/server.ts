@@ -270,7 +270,10 @@ export function createWebServer(app: App): Server {
     if (route === "POST /password") return app.password.save(data.current, data.password, false);
     if (route === "POST /items") return app.add(kind(data.kind), book(data.book));
     if (route === "POST /scan") return app.scan();
-    if (route === "POST /series/merge") return app.mergeSeries(str(data.from), str(data.into));
+    if (route === "POST /series/merge") {
+      str(data.from); // checked but not trimmed, as it has to be the exact name
+      return app.mergeSeries(data.from, str(data.into));
+    }
     if (route === "POST /request-key") {
       store.saveRequestKey(randomBytes(32).toString("hex"));
       return { key: store.requestKey() };

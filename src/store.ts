@@ -319,7 +319,7 @@ export class Store {
     return this.together(() => {
       const moved = this.items().filter((i) => i.series === from);
       if (!moved.length) throw new Error("That series has no books any more");
-      const ids = new Map(moved.map((i) => [i.kind, this.seriesIdOf(into, i.kind)]));
+      const ids = new Map([...new Set(moved.map((i) => i.kind))].map((kind) => [kind, this.seriesIdOf(into, kind)]));
       for (const { id, kind, seriesId } of moved) {
         this.updateBook(id, { ...this.#savedBook(id), series: into, seriesId: ids.get(kind) ?? seriesId });
         this.log(`Moved from the series ${from} to ${into}`, id);
