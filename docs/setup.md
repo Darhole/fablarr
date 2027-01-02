@@ -111,7 +111,7 @@ The example addresses use Docker service names. For a client on the same compute
 | Deluge 2 | `http://deluge:8112/json` | Web UI password. Connect the Web UI to its daemon first. Fablarr follows everything saved directly in each dedicated download folder. Labels are ignored. |
 | rTorrent | `https://books.home/RPC2` | HTTP Basic username and password on a private XML-RPC proxy. Use the `custom1` label. In labels and every folder of the download path, use only letters A–Z, digits, dots, underscores and hyphens. |
 
-**Media folder as the client sees it** is the folder that holds `Downloads`, written the way the client knows it. It starts as `/mnt/media`, so change it if your client uses another path: `/data` if it saves to `/data/Downloads/Audiobooks`, or the full path on the computer, such as `/Users/you/media`, if it runs outside Docker. Turn off any rule in the client that moves these downloads when they finish.
+**Media folder as the client sees it** is the folder that holds `Downloads`, written the way the client knows it. It starts as `/mnt/media`, so change it if your client uses another path: `/data` if it saves to `/data/Downloads/Audiobooks`, or the full path on the computer, such as `/Users/you/media`, if it runs outside Docker. [A client on Windows](#a-client-on-windows) uses a path such as `D:\Media`. Turn off any rule in the client that moves these downloads when they finish.
 
 **To switch clients,** let active downloads finish first, as they stay in the old client. If the new one can't do your [seeding rule](#seeding-and-cleanup), Fablarr asks you to change that first. If `compose.yml` sets qBittorrent's address or login, remove those lines and run `docker compose up -d`.
 
@@ -138,7 +138,7 @@ Set the client to stop torrents at their limit, not remove them. It could remove
 | SABnzbd | None to set | Finished. Failed ones too, if you [block failed downloads](using.md#failed-downloads) |
 | NZBGet | None to set | Finished without problems. Failed ones stay, as NZBGet would delete their files |
 
-Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, ones that share files with another, and anything it can't check. Keep the tags and job names it adds. This cleanup stops while Fablarr is locked.
+Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, ones that share files with another, ones that hold a [zip or rar](using.md#zip-and-rar-files), and anything it can't check. Keep the tags and job names it adds. This cleanup stops while Fablarr is locked.
 
 ## Media Management
 
@@ -187,6 +187,8 @@ Choose what happens to a finished torrent and a finished Usenet job:
 
 Turn on **Save book details for Silo and other apps** and Fablarr puts a `metadata.opf` file in a book's folder. It does this after an import, a format upgrade or **Match book**, and when it fills in missing details. It's off at first. For books already in your library, save first, then press **Save details for all books**. You can leave the page while it works. 5,000 books took about a minute on a Mac mini, and a slow disk takes longer.
 
+**Check your library first.** If Fablarr has a book wrong, the other app gets the wrong details too. [Match it by hand](using.md#match-a-book-by-hand) before you turn this on. Matching it later updates the file.
+
 The file holds the title, subtitle, authors, narrators, series and number, description, publisher, year, language, genres and catalogue IDs. Anything Fablarr doesn't know is left out. An ebook's file has no narrators or Audible ID, because those belong to the audiobook.
 
 | App | What it does with the file |
@@ -219,9 +221,22 @@ Every hour, books past their days are deleted for good. That stops if you turn o
 
 These are in **Settings > Media Management**. You need them if a client sees a download folder under a path that doesn't match **Media folder as the client sees it**. Enter the **full download folder as the client sees it**, as in the table above. Both paths have to lead to the same files.
 
-If your Windows client saves audiobooks in `D:\Media\Downloads\Audiobooks`, set **Media folder as the client sees it** to `D:\Media`. To override that setting for audiobooks, go to **Remote Path Mappings** and set **Audiobooks download folder on the client** to `D:/Media/Downloads/Audiobooks` or a network path such as `\\server\share\Books`.
+### A client on Windows
 
-Mount the same files in Fablarr’s container and enter the container path, such as `/mnt/media/Downloads/Audiobooks`, under **Download folder**. Choose **Copy** if hard links don’t work on that mount.
+Fablarr and the client have to reach the same files, each by its own path. Say the client saves audiobooks in `D:\Media\Downloads\Audiobooks`:
+
+1. Share that media folder from the Windows computer, and mount the share on the computer that runs Fablarr. If both run on the same computer, skip this.
+2. In `compose.yml`, mount the folder in Fablarr's container.
+   - If your library is in that folder too, mount it as `/mnt/media`, as in [Install](#install).
+   - **If your library is somewhere else, keep its line** and add another below it, such as `- /path/to/share:/mnt/media/windows`.
+   - Run `docker compose up -d`, so Fablarr can see it.
+3. In **Settings > Media Management**, set **Download folder** to the path inside Fablarr: `/mnt/media/Downloads/Audiobooks`, or `/mnt/media/windows/Downloads/Audiobooks` with the extra line.
+4. On the same page, under **Remote Path Mappings**, enter the same folder as the client sees it: `D:\Media\Downloads\Audiobooks`. A network path such as `\\server\share\Audiobooks` works too.
+5. Do steps 3 and 4 for ebooks, then press **Save Media Management**.
+
+For a torrent client whose library and downloads share one folder, you can set **Media folder as the client sees it** to `D:\Media` under **Download Clients** instead of step 4. Use the same drive letter or share name that the client shows. Upper and lower case don't matter.
+
+Hard links often don't work on a network share. Choose **Copy** or **Hard link, or copy if unsupported** under [Importing](#importing) if an import says so.
 
 ## Change or reset the password
 
@@ -339,6 +354,9 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Transmission has both book labels | Remove the extra label from the job. Fablarr pauses client checks until each job has at most one book label. |
 | rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
 | "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
+| "Use a full client path such as…" | Enter the whole path, as the client shows it: `/data/Downloads`, `D:\Media\Downloads` or `\\server\share\Downloads`. It can't contain `..` |
+| "This download is a rar" or "This rar needs its own torrent folder" | Fablarr can't open rar files. See [zip and rar files](using.md#zip-and-rar-files). |
+| "Unfinished copy in the library" | An import was cut off. [Restart Fablarr](../FAQ.md#what-do-i-do-with-an-unfinished-copy) to clear it up. |
 | "Hard links need a shared disk and mount with hard link support" | Mount the folder that holds both the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. On Linux, also check who owns the downloaded files. |
 | Import fails with `EACCES` | Check the account in `compose.yml`, and that it can read the downloads and write to the library. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |

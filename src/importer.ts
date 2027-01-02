@@ -232,7 +232,7 @@ export function source(kind: Kind, savePath: string, name: string, cfg: Folders,
   const { downloads: root, remote } = folders(cfg, kind);
   const rel = clientRelative(remote, clientJoin(reportedPath(savePath, remote), name));
   if (!rel)
-    throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
+    throw new NeedsAttention("The download isn't in the media folder. Check Remote Path Mappings");
   const file = path.join(root, rel);
   realFolder(cfg.mediaDir, strict ? path.dirname(file) : root);
   const downloads = realpathSync(root);

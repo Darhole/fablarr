@@ -65,6 +65,12 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Interrupted imports.** Fablarr saves a list of the files it's about to make, and updates it as each one is finished. If it stops before the import is recorded, it removes those files the next time it starts and imports the download again. It does this only if the folder is the one it made, each finished file still matches, nothing else is inside and every original is still in Downloads, unchanged. A copy that was cut off has no final size or time to compare. Fablarr knows it by its exact name in that folder, by being next on the list and by holding nothing but the start of the original. If anything doesn't fit, it leaves the whole folder alone and History says which to check. If a disk is away or the folders in Settings have changed, it keeps the list for next time.
 
+**Archives.** Fablarr [unpacks a zip](using.md#zip-and-rar-files) to hidden temporary files with random names in the library, never into Downloads, and checks each file's size and checksum before it goes in the book's folder. It refuses links, passwords, zips inside zips, and files that expand to more than 200 times their packed size. Downloads that hold a zip or rar are never moved or cleaned up. Temporary files left by a restart are removed at the next start.
+
+**Books you own.** Two titles count as the same book if the author and title match once case, accents and punctuation are ignored. They also do if the format, author, series and number match, and one title only adds words from the start of the series name. An edition named in one title or subtitle and not the other keeps them apart in that second case. Library Card, adding a book and automatic search all use this check.
+
+**Client paths.** Windows paths are compared without regard to case or slash direction. Linux and Mac ones have to match exactly. Two drive letters or shares can lead to the same folder, so before Move or cleanup removes a file, Fablarr looks for the same file name in downloads on other drives. If it can't tell, cleanup keeps the original, and a Move import stops and asks you to choose **Copy**.
+
 **Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). If it's interrupted, it puts things back the next time it starts. If emptying the bin is interrupted, it checks what's left before carrying on.
 
 **Book details.** Fablarr writes [metadata.opf](setup.md#book-details-for-other-apps) to a temporary file in the book's folder, waits until it's on the disk, checks the folder again and then swaps it in. It never opens an existing `metadata.opf` for writing, because that could be a hard link to a download. It replaces one only if it wrote that file itself and the file's size and times haven't changed. It saves the temporary file's name first, so a restart can clear it up. Its own file doesn't stop an upgrade or a deletion, and a book's size counts only the book files.
@@ -118,7 +124,7 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/indexers.ts`, `src/xml.ts`, `src/usenet.ts` | Direct connections, XML limits and Usenet clients |
 | `src/prowlarr.ts`, `src/torrent.ts` | Prowlarr and torrent files |
 | `src/clients.ts`, `src/download.ts`, `src/qbit.ts`, `src/rtorrent.ts` | Client selection, download details and client calls |
-| `src/media.ts` | Paths, categories and folder checks |
+| `src/media.ts`, `src/client-path.ts` | Paths, categories and folder checks, and Windows client paths |
 | `src/store.ts` | Its records, in one SQLite file |
 | `src/requests.ts` | What other people ask for, and their limits |
 | `src/discord.ts` | Posts about requests, sent through a Discord webhook |
@@ -127,8 +133,9 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `public/setup.html`, `public/setup.js` | First visit, setup code and password |
 | `public/connections.js`, `public/indexers.js` | Service tests, logins, media folders, remote paths and password changes |
 | `public/library.js` | The library, categories and filters |
+| `public/ownership.js` | Deciding whether two titles are the same book, for the page and the server |
 | `public/books.js` | Adding, book details and the wanted list |
-| `public/choose.js` | Choosing a version, an edition or files |
+| `public/choose.js` | Choosing a version, an edition or files, and matching a book by hand |
 | `public/app.js`, `public/ui.js` | The other pages, and shared buttons and dialogs |
 
 ## Tests
