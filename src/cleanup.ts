@@ -1,3 +1,4 @@
+import { clientJoin, clientKey, clientPath, clientRelative, pathStyle, reportedKey } from "./client-path.ts";
 import { lstatSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "./clients.ts";
@@ -8,7 +9,7 @@ import type { Store } from "./store.ts";
 import { nodeId, unchanged } from "./transfer.ts";
 import { usenet } from "./usenet.ts";
 
-const key = (file: string) => path.resolve(file).normalize().toLowerCase();
+const key = (file: string) => clientPath(file).normalize().toLowerCase();
 
 /** Include jobs outside our categories. Unknown paths and incomplete inventories fail closed. */
 export async function separate(client: Client, paths: Iterable<string>, skip?: string) {
@@ -16,11 +17,11 @@ export async function separate(client: Client, paths: Iterable<string>, skip?: s
   if (!client.all) return false;
   for (const other of await client.all()) {
     if (other.hash === skip) continue;
-    if (!path.isAbsolute(other.savePath)) return false;
-    const root = key(other.savePath);
-    if (![...files].some(f => f.startsWith(root + "/") || root === "/")) continue;
+    const root = reportedKey(other.savePath)?.normalize().toLowerCase();
+    if (!root || [...files].some(f => pathStyle(f) !== pathStyle(root))) return false;
+    if (![...files].some(f => clientRelative(root, f) !== null)) continue;
     const list = await client.files(other.hash);
-    if (!list.length || list.some(f => files.has(key(path.join(root, f.name))))) return false;
+    if (!list.length || list.some(f => files.has(key(clientJoin(root, f.name))))) return false;
   }
   return true;
 }
@@ -43,7 +44,7 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
     const originals = [];
     for (const f of receipt.files) {
       if (!f.from.startsWith(downloads + "/")) break;
-      files.add(key(path.join(remote, path.relative(downloads, f.from))));
+      files.add(key(clientJoin(remote, path.relative(downloads, f.from))));
       if (lstatSync(f.from, { throwIfNoEntry: false })) originals.push(f);
     }
     if (files.size !== receipt.files.length) continue;
@@ -56,15 +57,15 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
       const api = usenet(cfg);
       let complete = false;
       const job = (await api.jobs((_, ok) => complete = ok)).get(d.hash);
-      if (!complete || !job?.done || job.shared || job.savePath !== receipt.path || !job.jobId) continue;
+      if (!complete || !job?.done || job.shared || clientKey(job.savePath) !== clientKey(receipt.path) || !job.jobId) continue;
       remove = () => api.remove(job.jobId!);
     } else {
       if (!sent.tag || sent.client !== cfg.client || sent.url !== cfg.qbit.url || !client.all) continue;
       torrents ??= new Map((await client.all()).map(t => [t.hashV1, t]));
       const t = torrents.get(d.hash);
-      if (!t || !t.tags?.includes(sent.tag) || t.savePath !== receipt.path || !reached(t, sent.rules)) continue;
+      if (!t || !t.tags?.includes(sent.tag) || clientKey(t.savePath) !== clientKey(receipt.path) || !reached(t, sent.rules)) continue;
       const list = await client.files(t.hash);
-      if (list.length !== files.size || !list.every(f => f.wanted && files.has(key(path.join(t.savePath, f.name))))) continue;
+      if (list.length !== files.size || !list.every(f => f.wanted && files.has(key(clientJoin(t.savePath, f.name))))) continue;
       skip = t.hash;
       remove = () => client.remove!(t.hash);
       if (!await clearOfNews()) continue;
@@ -75,7 +76,7 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
       if (!cfg.usenet) return true;
       let safe = false;
       await usenet(cfg).jobs((paths, complete) => safe = complete && !paths.some(p =>
-        [...files].some(f => f === key(p) || f.startsWith(key(p) + "/"))));
+        [...files].some(f => pathStyle(f) !== pathStyle(p) || clientRelative(key(p), f) !== null)));
       return safe;
     }
     const nodes = new Map<string, string>();

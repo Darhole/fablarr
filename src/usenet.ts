@@ -1,10 +1,11 @@
+import { clientRelative, parentsOf, pathStyle, reportedKey, reportedPath } from "./client-path.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { Locked, type Config } from "./config.ts";
 import type { Torrent, TorrentFile } from "./download.ts";
 import { readJson } from "./http.ts";
-import { folders, realFolder } from "./media.ts";
+import { folders, kinds, realFolder } from "./media.ts";
 import type { Kind } from "./types.ts";
 import { xml } from "./xml.ts";
 
@@ -116,11 +117,18 @@ export function usenet(cfg: Config) {
       const history = await call("history", [false]);
       const jobs = new Map<string, Torrent>();
       const paths = new Map<string, number>();
+      const styles = new Set<string>();
+      const mapping = kinds.map(k => folders(cfg, k).remote).find(dir => pathStyle(dir) === "unc") ?? "/";
+      let invalid = false;
       function record(row: any, finished: boolean) {
         const savePath = sab ? row.storage : row.FinalDir || row.DestDir;
         if (savePath) {
-          const folder = path.resolve(savePath).toLowerCase();
-          paths.set(folder, (paths.get(folder) ?? 0) + 1);
+          const folder = reportedKey(reportedPath(savePath, mapping))?.toLowerCase();
+          if (!folder) invalid = true;
+          else {
+            styles.add(pathStyle(folder));
+            paths.set(folder, (paths.get(folder) ?? 0) + 1);
+          }
         }
         const name = sab ? finished ? row.name : row.filename : row.NZBName;
         const tag = /^fab(\d{13})[a-f0-9]{24}/.exec(name);
@@ -145,13 +153,15 @@ export function usenet(cfg: Config) {
       for (const row of finished) record(row, true);
       const parents = new Set<string>();
       for (const dir of paths.keys())
-        for (let p = path.dirname(dir); p !== "/"; p = path.dirname(p)) parents.add(p);
+        for (const p of parentsOf(dir)) parents.add(p);
       for (const job of jobs.values()) if (job.savePath) {
-        const dir = path.resolve(job.savePath).toLowerCase();
+        const dir = reportedKey(reportedPath(job.savePath, mapping))?.toLowerCase();
+        if (!dir) continue;
+        job.uncertain = invalid || styles.size > 1;
         job.shared = paths.get(dir)! > 1 || parents.has(dir);
-        for (let p = path.dirname(dir); p !== "/"; p = path.dirname(p)) if (paths.has(p)) job.shared = true;
+        for (const p of parentsOf(dir)) if (paths.has(p)) job.shared = true;
       }
-      inspect?.([...paths.keys()], (!sab || (queued.length < 1000 && finished.length < 1000)) &&
+      inspect?.([...paths.keys()], !invalid && styles.size <= 1 && (!sab || (queued.length < 1000 && finished.length < 1000)) &&
         queued.every((r: any) => sab ? r.storage : r.FinalDir || r.DestDir));
       return jobs;
     },
@@ -163,9 +173,9 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = fa
   if (!job.done) throw new Error("Wait for the Usenet client to finish");
   const { downloads, remote } = folders(cfg, kind);
   const dir = job.savePath;
-  if (!dir || !path.isAbsolute(dir) || dir.split("/").includes("..") || !path.normalize(dir).startsWith(remote + "/"))
+  const relative = dir && clientRelative(remote, reportedPath(dir, remote));
+  if (relative === null)
     throw new Error("Check the completed Usenet folder and Remote Path Mappings");
-  const relative = path.relative(remote, dir);
   if (!relative) throw new Error("Each Usenet job needs its own folder");
   const local = path.join(downloads, relative);
   realFolder(cfg.mediaDir, path.dirname(local));

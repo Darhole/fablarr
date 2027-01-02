@@ -152,3 +152,52 @@ test("the seeding form follows the client without discarding edits", async () =>
     assert.equal(ratio.value, "3");
   }
 });
+
+test("Windows torrent cleanup checks the receipt and other jobs across case and separator changes", async () => {
+  const { app, cfg, qbit } = await setup();
+  cfg.qbitMediaDir = "D:/Media";
+  await app.saveRules({ ...limits, torrentFiles: true });
+  const { id } = app.add("audiobook", harbor);
+  await app.searchAndGrab(id);
+  const t = qbit.torrents[0]!;
+  assert.equal(t.save_path, "D:\\Media\\Downloads\\Audiobooks");
+  const source = cfg.mediaDir + "/Downloads/Audiobooks/a.m4b";
+  writeFileSync(source, "book");
+  Object.assign(t, { save_path: "d:/media/downloads/AUDIOBOOKS", progress: 1, state: "stalledUP",
+    files: [{ name: "a.m4b", priority: 1, size: 4 }] });
+  await app.checkDownloads();
+  assert.equal(app.store.item(id).status, "have");
+  t.ratio = 2;
+  t.state = "stoppedUP";
+  t.save_path = "D:\\Media\\Downloads\\Audiobooks";
+  qbit.torrents.push({ ...t, hash: "b".repeat(40), category: "Other", save_path: "d:/media/downloads/audiobooks" });
+  await app.checkDownloads();
+  assert.equal(qbit.torrents.length, 2);
+  qbit.torrents.pop();
+  for (const bad of ["Audiobooks2", "Elsewhere", "Other\\..\\Audiobooks"]) {
+    t.save_path = "D:\\Media\\Downloads\\" + bad;
+    await app.checkDownloads();
+    assert.equal(qbit.torrents.length, 1);
+    assert.ok(existsSync(source));
+  }
+  t.save_path = "D:\\Media\\Downloads\\Audiobooks";
+  await app.checkDownloads();
+  assert.equal(qbit.torrents.length, 0);
+  assert.ok(!existsSync(source));
+  assert.equal(readFileSync(app.store.item(id).path + "/a.m4b", "utf8"), "book");
+});
+
+test("Move and cleanup keep originals when another client's path cannot be compared", async () => {
+  const { separate } = await import("../src/cleanup.ts");
+  const { torrent } = await import("../src/download.ts");
+  const { app } = await setup();
+  for (const [root, file] of [
+    ["D:\\Media\\Books", "/data/Books/Book/a.m4b"],
+    ["\\\\nas\\media\\Books", "D:\\Books\\Book\\a.m4b"],
+    ["//data/Books", "/data/Books/Book/a.m4b"],
+    ["./", "/data/Books/Book/a.m4b"],
+  ] as const) {
+    app.downloader.all = async () => [torrent("a".repeat(40), "Other", root, 1, true, false)];
+    assert.equal(await separate(app.downloader, [file]), false);
+  }
+});

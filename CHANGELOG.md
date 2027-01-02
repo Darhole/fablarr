@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Ebook searches through Prowlarr now find books on indexers that only use the general Books category.
+- Fablarr now accepts Windows drive letters and network paths for torrent and Usenet clients.
 
 ## 1.2.1
 

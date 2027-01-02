@@ -151,8 +151,14 @@ test("a book in format folders goes in as one plain book", async () => {
   assert.equal(bookFacts(dir, "ebook").format, "epub");
 });
 
+test("a doubled leading slash on a POSIX download still maps to the same folder", async () => {
+  const { cfg, files } = setup(["a.m4b"]);
+  await importBook(item, "/" + SAVE, files, cfg);
+});
+
 test("refuses files outside Downloads", async () => {
   const { cfg } = setup([]);
+  await assert.rejects(importBook(item, SAVE.toLowerCase(), [file("a.m4b")], cfg), /media folder/);
   const secret = path.join(cfg.mediaDir, "secret.m4b");
   writeFileSync(secret, "x");
   symlinkSync(secret, path.join(cfg.mediaDir, "Downloads/Audiobooks/link.m4b"));
@@ -278,4 +284,21 @@ test("a rejected commit leaves the originals in place even with Move", async () 
   await assert.rejects(importBook(item, SAVE, files, cfg, true, "usenet", () => { throw new Error("cancelled"); }), /cancelled/);
   assert.ok(existsSync(src("book.m4b")));
   assert.ok(!existsSync(targetDir(cfg, item)));
+});
+
+test("Windows mappings keep the local mount absolute and reject traversal and adjacent folders", async () => {
+  const { layout, folders } = await import("../src/media.ts");
+  const { cfg, files } = setup(["a.m4b"]);
+  const audiobook = { ...folders(cfg, "audiobook"), remote: "D:/Books" };
+  const ebook = { ...folders(cfg, "ebook"), remote: "\\\\Server\\Share\\Books" };
+  cfg.layout = layout(cfg, { audiobook, ebook });
+  for (const remote of ["D:Books", "D:\\Books\\..\\Books", "\\\\server", "\\\\server\\share\\..", "D:\\"])
+    assert.throws(() => layout(cfg, { audiobook: { ...audiobook, remote }, ebook }));
+  assert.throws(() => layout(cfg, { audiobook, ebook: { ...ebook, remote: "d:\\BOOKS\\nested" } }));
+  assert.throws(() => layout(cfg, { audiobook: { ...audiobook, downloads: "C:/Files" }, ebook }));
+  for (const dir of ["D:/Books2", "D:/Other", "D:/Other\\..\\Books", "E:/Books", "/Books"])
+    await assert.rejects(importBook(item, dir, files, cfg), /mapping|client path/);
+  for (const name of ["..\\Books\\a.m4b", "D:\\Books\\a.m4b", "\\a.m4b"])
+    await assert.rejects(importBook(item, "d:/Books", [{ ...files[0]!, name }], cfg), /unsafe/i);
+  await importBook(item, "d:\\BOOKS", files, cfg);
 });

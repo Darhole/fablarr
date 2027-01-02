@@ -1,7 +1,7 @@
+import { clientPath } from "./client-path.ts";
 import { address } from "./http.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { folders, layout, type Layout } from "./media.ts";
-import path from "node:path";
 import { type Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { Prowlarr } from "./prowlarr.ts";
@@ -110,7 +110,7 @@ export class Connections {
     }
     if (service === "hardcover") v.HARDCOVER_API_KEY = v.HARDCOVER_API_KEY!.replace(/^Bearer\s+/i, "");
     if (service === "qbit") {
-      if (!path.posix.isAbsolute(v.QBIT_MEDIA_DIR!)) throw new Error("Use the full media path, starting with /");
+      v.QBIT_MEDIA_DIR = clientPath(v.QBIT_MEDIA_DIR!);
       if (!["qBittorrent", "Transmission", "Deluge", "rTorrent"].includes(v.QBIT_CLIENT!)) throw new Error("Choose a download client");
       if (v.QBIT_CLIENT !== "qBittorrent") {
         v.QBIT_API_KEY = "";

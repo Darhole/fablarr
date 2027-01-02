@@ -1,5 +1,5 @@
+import { clientKey, reportedKey, reportedPath } from "./client-path.ts";
 import { forever } from "./seeding.ts";
-import path from "node:path";
 import { Locked, type Config } from "./config.ts";
 import { readBody } from "./http.ts";
 import { folders, kinds } from "./media.ts";
@@ -120,7 +120,7 @@ export function client(cfg: Config): Client {
       const rows = await deluge("core.get_torrents_status", [{}, ["name", "save_path", "progress", "state"]]);
       return category => {
         const dir = kinds.map(k => folders(cfg, k)).find(f => f.category === category)!.remote;
-        return Object.entries(rows).filter(([, t]: any) => path.normalize(t.save_path).replace(/\/$/, "") === dir)
+        return Object.entries(rows).filter(([, t]: any) => reportedKey(reportedPath(t.save_path, dir)) === clientKey(dir))
           .map(([hash, t]: any) => ({ ...torrent(hash, t.name, t.save_path, t.progress / 100,
             ["Seeding", "Paused", "Queued"].includes(t.state), t.state === "Error"), active: t.state === "Downloading" }));
       };

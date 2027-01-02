@@ -1,3 +1,4 @@
+import { clientJoin, clientRelative, reportedPath } from "./client-path.ts";
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { identity, incomplete, transfer, unchanged, type Imported } from "./transfer.ts";
@@ -213,8 +214,8 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false, o
 /** Finds a download's file on this app's side, from the path the client gives. */
 function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number, strict = false): string {
   const { downloads: root, remote } = folders(cfg, kind);
-  const rel = path.relative(remote, path.join(savePath, name));
-  if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
+  const rel = clientRelative(remote, clientJoin(reportedPath(savePath, remote), name));
+  if (!rel)
     throw new NeedsAttention("The download isn't in the media folder. Check the Downloads mapping");
   const file = path.join(root, rel);
   realFolder(cfg.mediaDir, strict ? path.dirname(file) : root);
