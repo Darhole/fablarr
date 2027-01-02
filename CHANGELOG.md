@@ -1,13 +1,16 @@
 # Fablarr changes
 
-## Unreleased
+## 1.5.0
+
+Nothing needs changing when you update.
 
 **New**
 
 - **Edit library books:** change a book's title, author, series or number yourself with **Edit details**. Before, that only worked while a book was on **Wanted**. [How to](docs/using.md#edit-details-and-merge-series).
-- **Merge series:** if a series shows up twice under slightly different names, open one and choose **Merge series** to move its books into the other. It renames a series too.
+- **Merge series:** if a series shows up twice under slightly different names, open one and choose **Merge series** to move its books into the other. It renames a series too. There's no undo.
+- **No second copies:** after an edit or a merge, Fablarr still knows the book by its old title and series, so adding or requesting it under that name doesn't download it again.
 
-Neither one changes your files or folders. If you save book details for other apps, those files are updated.
+None of this changes your book files or folders. If you save book details for other apps, those files are updated.
 
 ## 1.4.0
 

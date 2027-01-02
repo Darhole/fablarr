@@ -6,7 +6,7 @@ Like Sonarr and Radarr, but for audiobooks and ebooks. You say which books you w
 
 ## What it does
 
-- **Library:** browse by author, series, narrator or genre, with search and filters. See which books you're missing in a series. If Fablarr got a book wrong, [match it by hand](docs/using.md#match-a-book-by-hand).
+- **Library:** browse by author, series, narrator or genre, with search and filters. See which books you're missing in a series. If Fablarr got a book wrong, [match it by hand](docs/using.md#match-a-book-by-hand). You can also [edit a book's details or merge two series](docs/using.md#edit-details-and-merge-series).
 - **Adding books:** search by title, author or series, and add the audiobook, the ebook or the whole series.
 - **Choosing a version:** the right book first, then the formats, words and sizes you prefer. It starts with M4B and EPUB. Anything unclear waits for you on one Review page, with the reasons.
 - **Importing:** hard links by default, so a book takes up space once. You can copy instead, or move finished Usenet files. Box sets can be split into their books, and [zip files](docs/using.md#zip-and-rar-files) are unpacked.
