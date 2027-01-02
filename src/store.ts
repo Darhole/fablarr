@@ -345,8 +345,8 @@ export class Store {
     return JSON.parse(String(this.#db.prepare("SELECT book FROM items WHERE id = ?").get(id)!.book));
   }
   /** The first name counts, as that's the catalogue's. */
-  #wasOf({ was, title, authors, series, seriesNo, seriesId }: Item): Item["was"] {
-    return was ?? { title, authors, series, seriesNo, seriesId };
+  #wasOf({ was, title, subtitle, authors, series, seriesNo, seriesId }: Item): Item["was"] {
+    return was ?? { title, subtitle, authors, series, seriesNo, seriesId };
   }
   #folderOf(item: Item) {
     return item.matchedFolder?.path === item.path ? item.matchedFolder : { path: item.path!, title: item.title, node: folderId(item.path!) };
@@ -357,7 +357,7 @@ export class Store {
       throw new Error("This book is downloading. Wait for it to finish, or ignore the download in Activity");
   }
 
-  updateBook(id: number, book: Book): void {
+  updateBook(id: number, book: Book & Pick<Item, "was">): void {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
     if (same) throw new Error("That book is already on the list");
     const item = this.item(id);
@@ -365,6 +365,7 @@ export class Store {
     const matching = (b: Book) => JSON.stringify([b.title, b.subtitle, b.authors, b.narrators, b.series, b.seriesNo]);
     if (item.status === "wanted" && matching(item) !== matching(book)) this.matchRevision++;
     this.joinWaiting(item.kind, book, id);
+    if (book.was) this.joinWaiting(item.kind, book.was, id);
   }
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {

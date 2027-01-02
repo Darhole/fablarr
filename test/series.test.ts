@@ -31,7 +31,7 @@ test("editing a library book keeps its recording, files and folder, and updates 
   const url = await serveApp(app) + "/api/items/" + id + "/details";
   const post = (data: object) => signedIn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
   assert.equal((await post({ title: "The Glass Harbour", author: "Mira Holloway", series: "Tidewater", seriesNo: "3.1" })).status, 200);
-  assert.deepEqual(app.store.item(id), { ...before, title: "The Glass Harbour", authors: ["Mira Holloway"], seriesNo: "3.1", was: { title: before.title, authors: before.authors, series: "Tidewater", seriesNo: "2", seriesId: "T1" }, size: app.store.item(id).size });
+  assert.deepEqual(app.store.item(id), { ...before, title: "The Glass Harbour", authors: ["Mira Holloway"], seriesNo: "3.1", was: { title: before.title, subtitle: "A Novel", authors: before.authors, series: "Tidewater", seriesNo: "2", seriesId: "T1" }, size: app.store.item(id).size });
   assert.match(readFileSync(file, "utf8"), /"calibre:series" content="Tidewater"\/>\n.*"calibre:series_index" content="3.1"/);
   assert.equal(identity(dir + "/book.m4b"), stamp);
   assert.equal((await post({ title: "The Glass Harbour", author: "Mira Holloway", series: "Tidewater", seriesNo: "three" })).status, 400);
@@ -135,7 +135,7 @@ test("merging moves both kinds and every status, and leaves downloads alone", as
   const post = (from: string, into: string) => signedIn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, into }) });
   const answer = await post("Heroes Of Olympus", "The Heroes of Olympus");
   assert.deepEqual([answer.status, await answer.json()], [200, { moved: 5 }]);
-  assert.deepEqual(store.items(), before.map(i => i.id === other.id ? i : { ...i, series: "The Heroes of Olympus", seriesId: "H2", was: i.was ?? { title: i.title, authors: i.authors, series: i.series, seriesNo: i.seriesNo, seriesId: i.seriesId }, size: store.item(i.id).size }));
+  assert.deepEqual(store.items(), before.map(i => i.id === other.id ? i : { ...i, series: "The Heroes of Olympus", seriesId: "H2", was: i.was ?? { title: i.title, subtitle: i.subtitle, authors: i.authors, series: i.series, seriesNo: i.seriesNo, seriesId: i.seriesId }, size: store.item(i.id).size }));
   assert.deepEqual(store.downloads(), downloads);
   assert.equal(app.results(wanted.id).length, 1);
   assert.match(readFileSync(file, "utf8"), /"calibre:series" content="The Heroes of Olympus"/);
@@ -222,5 +222,20 @@ test("the first lookup puts the catalogue's name in place of the folder's", asyn
   app.lookup.find = async () => [heroes("South: A Novel", "9")];
   await app.setDetails(id, { title: "South", authors: ["Mira West"], series: "Sea", seriesNo: "4" });
   await app.fillDetails();
-  assert.deepEqual(app.store.item(id).was, { title: "South: A Novel", authors: ["Mira West"], series: "Heroes Of Olympus", seriesNo: "9", seriesId: "H1" });
+  assert.deepEqual(app.store.item(id).was, { title: "South: A Novel", subtitle: null, authors: ["Mira West"], series: "Heroes Of Olympus", seriesNo: "9", seriesId: "H1" });
+});
+
+test("automatic search skips a book owned under its old series, but not another edition of it", async () => {
+  for (const subtitle of [null, "Full-Cast Edition"]) {
+    const { app, settings, prowlarr } = await setup(() => []);
+    settings({ autoSearch: true });
+    const { id } = app.store.addItem("audiobook", curse("The Titan's Curse", { subtitle }), "have", "/t");
+    await app.mergeSeries("Percy Jackson and the Olympians", "Percy Jackson");
+    await app.setDetails(id, { title: "Titan", authors: ["Mira West"], series: "Percy Jackson", seriesNo: "3" });
+    const wanted = app.store.addItem("audiobook", curse("Percy Jackson and the Titan's Curse"), "wanted", null);
+    await app.autoSearch();
+    assert.equal(prowlarr.searches.length > 0, subtitle !== null);
+    assert.equal(app.store.item(wanted.id).note, subtitle ? "Nothing found yet" : "You already have this as Titan");
+    assert.equal(app.add("audiobook", curse("The Titan's Curse", { subtitle })).id, id);
+  }
 });

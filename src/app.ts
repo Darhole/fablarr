@@ -386,7 +386,7 @@ export class App {
     const { title, authors, series, seriesNo, seriesId, matchedFolder, was } = item;
     return { ...match, title, authors, series: series ?? match.series, seriesNo: seriesNo ?? match.seriesNo,
       seriesId: seriesId ?? match.seriesId, ...(matchedFolder && { matchedFolder }),
-      ...(was && { was: { title: match.title, authors: match.authors, series: match.series, seriesNo: match.seriesNo, seriesId: match.seriesId } }) };
+      ...(was && { was: { title: match.title, subtitle: match.subtitle, authors: match.authors, series: match.series, seriesNo: match.seriesNo, seriesId: match.seriesId } }) };
   }
 
   // Searching

@@ -28,7 +28,7 @@ export interface Item extends Book {
   /** Folder evidence from before a manual catalogue match. */
   matchedFolder?: { path: string; title: string; node: string };
   /** What the catalogue calls it, if that was changed by hand. Under this name it's still a book you own. */
-  was?: Pick<Book, "title" | "authors" | "series" | "seriesNo" | "seriesId">;
+  was?: Pick<Book, "title" | "subtitle" | "authors" | "series" | "seriesNo" | "seriesId">;
   id: number;
   kind: Kind;
   wantNarrator: string | null;

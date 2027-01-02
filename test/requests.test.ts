@@ -447,4 +447,17 @@ test("a requester still finds their book under the title they asked for after th
   for (const { audiobook } of await find(zoe)) assert.deepEqual(audiobook, { status: "available", mine: true });
   assert.equal((await ask(zoe)).request.id, first.request.id);
   assert.equal(app.store.items().length, 1);
+  assert.equal(app.store.asks(zoe)[0]!.book.title, "Low Tide");
+});
+
+test("a waiting request follows a book found under the catalogue's name by its first lookup", async () => {
+  const listed = book("Compass and the Voyage", { series: "Compass and the Stars", seriesId: "C1", seriesNo: "3" });
+  const { app, ask, call } = await asking([listed]);
+  app.store.saveAskSettings({ newPeople: true, askFirst: true, maxAsks: 10, askDays: 7 });
+  const { id } = app.store.addItem("audiobook", { ...book("The Voyage"), genres: undefined } as any, "have", "/v");
+  assert.equal((await ask(zoe)).request.status, "waiting");
+  await app.setDetails(id, { title: "The Voyage", authors: ["Mira West"], series: "Mine", seriesNo: "1" });
+  app.lookup.find = async () => [{ ...listed, title: "The Voyage" }];
+  await app.fillDetails();
+  assert.equal((await call(zoe, "GET", "/requests")).requests[0].status, "available");
 });
