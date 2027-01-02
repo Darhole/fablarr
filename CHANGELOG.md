@@ -1,6 +1,6 @@
 # Fablarr changes
 
-## Unreleased
+## 1.3.0
 
 Nothing needs changing when you update. Ebook searches may find more than before, as they now cover more indexers.
 

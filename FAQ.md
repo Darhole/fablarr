@@ -60,13 +60,13 @@ For a rar, let your download client or a tool such as Unpackerr extract the book
 
 ## Why is my finished torrent still in the client?
 
-Cleanup starts off. Forever always keeps the torrent. With a goal, the client must report both a stop and evidence the goal was met. Pausing early won't do it. Jobs added by hand, older downloads, partial imports and shared files stay. See [client limits](docs/setup.md#seeding-and-cleanup).
+Cleanup starts off. Forever always keeps the torrent. With a goal, the client must report both a stop and evidence the goal was met. Pausing early won't do it. Jobs added by hand, older downloads, partial imports, shared files and downloads that hold a zip or rar stay. See [client limits](docs/setup.md#seeding-and-cleanup).
 
 ## What do I do with an unfinished copy?
 
 Restart Fablarr first. If it stopped during an import, it removes the unfinished folder when it starts, then imports the download again. If you had picked the files yourself, you may need to choose **Match files** in Review again.
 
-It leaves the whole folder alone if anything in it was added or changed, or if the download is missing or changed. **Activity > History** then says which folder to check. Folders left by versions before 1.3.0 stay too, as Fablarr has no record of what it put in them.
+It leaves the whole folder alone if anything in it was added or changed, or if the download is missing or changed. It may also leave one that came from a zip, if the library's disk can't hard link. **Activity > History** then says which folder to check. Folders left by versions before 1.3.0 stay too, as Fablarr has no record of what it put in them.
 
 To clear one by hand, stop Fablarr and check that the full download is safe. Move the unfinished folder out of the library, start Fablarr and choose **Match files** in Review. Scans skip any folder containing `.fablarr-incomplete`.
 
@@ -76,7 +76,7 @@ The folder moves to the recycle bin. A hard-linked download still uses the space
 
 ## Why did Fablarr skip an upgrade?
 
-It only upgrades when it's sure which edition you have and that the new one is the same. Books it found in a scan, instead of importing them itself, have no record of that. Both download names must say English, the same year and, for audiobooks, the same narrators. See [Format upgrades](docs/using.md#format-upgrades).
+It only upgrades when it's sure which edition you have and that the new one is the same. Books it found in a scan, instead of importing them itself, have no record of that. Neither do books you [matched by hand](docs/using.md#match-a-book-by-hand). Both download names must say English, the same year and, for audiobooks, the same narrators. See [Format upgrades](docs/using.md#format-upgrades).
 
 ## Can I undo a block?
 

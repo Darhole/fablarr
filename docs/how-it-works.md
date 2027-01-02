@@ -69,7 +69,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Books you own.** Two titles count as the same book if the author and title match once case, accents and punctuation are ignored. They also do if the format, author, series and number match, and one title only adds words from the start of the series name. An edition named in one title or subtitle and not the other keeps them apart in that second case. Library Card, adding a book and automatic search all use this check.
 
-**Client paths.** Windows paths are compared without regard to case or slash direction. Linux and Mac ones have to match exactly. Two drive letters or shares can lead to the same folder, so before Move or cleanup removes a file, Fablarr looks for the same file name in downloads on other drives. If it can't tell, it keeps the original.
+**Client paths.** Windows paths are compared without regard to case or slash direction. Linux and Mac ones have to match exactly. Two drive letters or shares can lead to the same folder, so before Move or cleanup removes a file, Fablarr looks for the same file name in downloads on other drives. If it can't tell, cleanup keeps the original, and a Move import stops and asks you to choose **Copy**.
 
 **Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). If it's interrupted, it puts things back the next time it starts. If emptying the bin is interrupted, it checks what's left before carrying on.
 

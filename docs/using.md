@@ -24,7 +24,7 @@ If Fablarr got a book wrong or found no details for it:
 
 Your files and folders stay as they are. If you [save details for other apps](setup.md#book-details-for-other-apps), that file is updated. **Rename existing books** uses the new details if you run it later.
 
-Fablarr keeps your choice when it checks folders, and when you rename or move the folder on the same disk. It won't match a book that's still downloading, or one to a book that's already on your list.
+Fablarr keeps your choice when it checks folders, and when you rename or move the folder on the same disk. It won't match a book that's still downloading, or one to a book that's already on your list. If the right book is on **Wanted**, remove it there first.
 
 After a match, Fablarr stops looking for [format upgrades](#format-upgrades) for that copy, as the original download no longer shows which edition it is.
 
@@ -154,17 +154,22 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 
 **Zip:** Fablarr unpacks it for you, if the download has no loose book of the type you want. It takes only your book and extras such as a cover. If the zip holds several books, the download waits in Review, where **Match files** lets you pick one at a time.
 
-**Rar:** Fablarr can't open these. SABnzbd and NZBGet normally unpack them before Fablarr sees the job. For a torrent:
+**Rar:** Fablarr can't open these. SABnzbd and NZBGet normally unpack them before Fablarr sees the job. If one didn't, extract the book into that job's folder and choose **Match files** in Review. For a torrent:
 
 1. Extract the book into the torrent's own folder, by hand or with a tool such as Unpackerr.
 2. Wait a minute after it finishes, so Fablarr knows the files are complete.
 3. The download is usually waiting in Review by then. Choose **Match files** there.
 
+**If you use Unpackerr,** add your download folder to it as a watched folder and set these two options:
+
+- `move_back = true`, or it puts the book in a separate `_unpackerred` folder, where Fablarr doesn't look.
+- `delete_after = "0s"`, so it never deletes the rar you're seeding or the book before it's imported.
+
 A rar that isn't in a folder of its own stays in Review, so Fablarr can't mix it up with another download.
 
 Fablarr never changes the zip or rar, so the torrent keeps seeding. It also leaves these downloads out of cleanup and Usenet **Move**.
 
-It refuses a zip that needs a password, holds another zip or rar, has unsafe or duplicate file names, has more than 5,000 files or unpacks to more than 20 GB. EPUB and CBZ files are zips inside too, but they're kept whole.
+It refuses a zip that needs a password, holds another archive, has links, or has unsafe or duplicate file names. It also refuses one with more than 5,000 files, one that unpacks to more than 20 GB or more than 200 times its packed size, and the rare zip that isn't stored or packed with Deflate. Extract those yourself and add the book to your library by hand. EPUB and CBZ files are zips inside too, but they're kept whole.
 
 ## Torrents you add yourself
 

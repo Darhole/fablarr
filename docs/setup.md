@@ -138,7 +138,7 @@ Set the client to stop torrents at their limit, not remove them. It could remove
 | SABnzbd | None to set | Finished. Failed ones too, if you [block failed downloads](using.md#failed-downloads) |
 | NZBGet | None to set | Finished without problems. Failed ones stay, as NZBGet would delete their files |
 
-Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, ones that share files with another, and anything it can't check. Keep the tags and job names it adds. This cleanup stops while Fablarr is locked.
+Fablarr only removes downloads it sent itself and imported completely. It leaves torrents you added, ones that share files with another, ones that hold a [zip or rar](using.md#zip-and-rar-files), and anything it can't check. Keep the tags and job names it adds. This cleanup stops while Fablarr is locked.
 
 ## Media Management
 
@@ -226,11 +226,14 @@ These are in **Settings > Media Management**. You need them if a client sees a d
 Fablarr and the client have to reach the same files, each by its own path. Say the client saves audiobooks in `D:\Media\Downloads\Audiobooks`:
 
 1. Share that media folder from the Windows computer, and mount the share on the computer that runs Fablarr. If both run on the same computer, skip this.
-2. In `compose.yml`, mount the folder in Fablarr's container as `/mnt/media`, as in [Install](#install).
-3. In **Settings > Download Clients**, set **Media folder as the client sees it** to `D:\Media`.
-4. In **Settings > Media Management**, set **Download folder** to the path inside Fablarr, `/mnt/media/Downloads/Audiobooks`.
+2. In `compose.yml`, mount the folder in Fablarr's container.
+   - If your library is in that folder too, mount it as `/mnt/media`, as in [Install](#install).
+   - **If your library is somewhere else, keep its line** and add another below it, such as `- /path/to/share:/mnt/media/windows`.
+3. In **Settings > Media Management**, set **Download folder** to the path inside Fablarr: `/mnt/media/Downloads/Audiobooks`, or `/mnt/media/windows/Downloads/Audiobooks` with the extra line.
+4. On the same page, under **Remote Path Mappings**, enter the same folder as the client sees it: `D:\Media\Downloads\Audiobooks`. A network path such as `\\server\share\Audiobooks` works too.
+5. Do steps 3 and 4 for ebooks, then press **Save Media Management**.
 
-If the client's folders don't follow that layout, enter each one under **Remote Path Mappings** instead, such as `D:\Books\Finished` or `\\server\share\Books`. Use the same drive letter or share name that the client shows. Upper and lower case don't matter.
+For a torrent client whose library and downloads share one folder, you can set **Media folder as the client sees it** to `D:\Media` under **Download Clients** instead of step 4. Use the same drive letter or share name that the client shows. Upper and lower case don't matter.
 
 Hard links often don't work on a network share. Choose **Copy** or **Hard link, or copy if unsupported** under [Importing](#importing) if an import says so.
 
