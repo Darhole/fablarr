@@ -110,6 +110,7 @@ test("anything unexpected leaves the whole folder alone and says which to check"
     ["another folder", "copy", "half", dir => mkdirSync(dir + "/Extra")],
     ["a changed file", "copy", "second", dir => writeFileSync(dir + "/Low Tide.m4b", "changed")],
     ["a cut-off file that grew", "copy", "half", dir => writeFileSync(dir + "/cover.jpg", "longer than the download's cover")],
+    ["a smaller file of someone else's in place of a cut-off one", "copy", "half", dir => writeFileSync(dir + "/cover.jpg", "mine")],
     ["another file in place of a link", "link", "start", dir => writeFileSync(dir + "/Low Tide.m4b", "x")],
     ["a file it hadn't come to", "copy", "start", dir => writeFileSync(dir + "/cover.jpg", "x")],
     ["a link to a file", "copy", "start", (dir, from) => symlinkSync(from + "/Audiobooks/Tide/Low Tide.m4b", dir + "/Low Tide.m4b")],

@@ -11,7 +11,7 @@ export type Method = "link" | "fallback" | "copy" | "move";
 export type Layout = Record<Kind, Partial<typeof defaults> & {
   upgrade?: boolean; cutoff?: string; bin?: string; days?: number;
   library: string; downloads: string; remote: string; category: string; naming: string;
-}> & { deleteBooks?: boolean; torrent?: Exclude<Method, "move">; usenet?: Method };
+}> & { deleteBooks?: boolean; saveDetails?: boolean; torrent?: Exclude<Method, "move">; usenet?: Method };
 export type Folders = Pick<Config, "mediaDir" | "qbitMediaDir" | "layout">;
 
 export function folders(cfg: Folders, kind: Kind) {
@@ -42,9 +42,10 @@ export function layout(cfg: Folders, data: Layout): Layout {
   const { torrent = "link", usenet = "link" } = data;
   const methods = ["link", "fallback", "copy"];
   if (!methods.includes(torrent) || ![...methods, "move"].includes(usenet)) throw new Error("Choose an import method");
-  const { deleteBooks = false } = data;
+  const { deleteBooks = false, saveDetails = false } = data;
   if (typeof deleteBooks !== "boolean") throw new Error("Choose whether book files can be deleted");
-  const result = { torrent, usenet, deleteBooks } as Layout;
+  if (typeof saveDetails !== "boolean") throw new Error("Choose whether to save book details");
+  const result = { torrent, usenet, deleteBooks, saveDetails } as Layout;
   for (const kind of kinds) {
     const { library, downloads, remote, category, naming } = data[kind];
     if (typeof category !== "string" || !category.trim() || category.length > 100 || /[\x00-\x1f]/.test(category))

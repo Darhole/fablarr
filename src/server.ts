@@ -216,6 +216,7 @@ export function createWebServer(app: App): Server {
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /connections") return { bin: store.bin().map(({ id, item, at, problem }) => ({ id, title: item.title, kind: item.kind, at, problem })),
       formats: FORMATS, fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password), version: VERSION };
+    if (route === "GET /save-details") return app.details;
     if (route === "GET /indexers") return store.direct().map(({ key: _key, ...d }) => d);
     if (route === "GET /sites") {
       const list = await app.sites();
@@ -261,6 +262,7 @@ export function createWebServer(app: App): Server {
     if (route === "POST /rename") return app.rename(data.books);
     if (route === "POST /items/<id>/upgrade") return { grabbed: await app.upgrade(id) };
     if (route === "POST /items/<id>/delete-files") return app.deleteBook(id, data.token, data.wanted);
+    if (route === "POST /save-details") return app.saveAllDetails();
     if (route === "POST /restore") return app.restore(data.id);
     if (route === "POST /media") return app.saveLayout(data);
     if (route === "POST /connections/test") return app.connections.test(app.cfg, data.service, data);

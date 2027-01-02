@@ -43,7 +43,7 @@ export interface Plan {
 export const createdAt = (dir: string) => String(lstatSync(dir, { bigint: true }).birthtimeNs);
 
 /** Waits until a copy is really on the disk, so a power cut can't take it after the original is gone. */
-async function flush(file: string) {
+export async function flush(file: string) {
   const handle = await fs.open(file);
   try { await handle.sync(); } finally { await handle.close(); }
 }

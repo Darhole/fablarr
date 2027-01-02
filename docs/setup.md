@@ -183,6 +183,26 @@ Choose what happens to a finished torrent and a finished Usenet job:
 - **Copy** always makes a second copy, so it needs the space.
 - **Move** is for Usenet only. It copies the book, checks that each copy is the right size, then deletes the originals it imported. It does this even while Fablarr is locked. Fablarr needs to be able to write to Downloads. If jobs share files, use **Copy**.
 
+### Book details for other apps
+
+Turn on **Save book details for Silo and other apps** and Fablarr puts a `metadata.opf` file in a book's folder. It does this after an import, a format upgrade or **Match book**, and when it fills in missing details. It's off at first. For books already in your library, save first, then press **Save details for all books**. You can leave the page while it works. 5,000 books took about a minute on a Mac mini, and a slow disk takes longer.
+
+The file holds the title, subtitle, authors, narrators, series and number, description, publisher, year, language, genres and catalogue IDs. Anything Fablarr doesn't know is left out. An ebook's file has no narrators or Audible ID, because those belong to the audiobook.
+
+| App | What it does with the file |
+|---|---|
+| Silo 0.24.0 or newer | Reads it on the next library scan. It has no use for the subtitle |
+| Audiobookshelf | Reads it on a scan, subtitle included, if `metadata.opf` is on in the library's scanner settings |
+| Calibre | Uses the same format |
+
+Fablarr doesn't touch the book files, so torrents keep seeding. It leaves these folders alone:
+
+- One with a `metadata.opf` or `metadata.json` that Fablarr didn't write, such as one that came with the download.
+- One where you or another app changed Fablarr's file. To have Fablarr write it again, delete the file and press the button.
+- One that may hold more than one book.
+
+The button lists what it left alone. If a file can't be saved, the book is still imported and a warning appears at the top of the page. Fix the problem, then press the button to try again. Turning the setting off leaves existing files where they are.
+
 ### Recycle bins and format upgrades
 
 [Deleting books](using.md#delete-and-restore-books) and [upgrades](using.md#format-upgrades) both start off, and both need a recycle bin.

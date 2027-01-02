@@ -63,9 +63,11 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Imports and cleanup.** A marker hides incomplete copies from scans. Fablarr waits until a copy is safely on the disk before it records the import. It recognizes files by name, size and times, and by file number too while it works on them. Before cleaning up finished downloads, it checks that the job is its own, that the library has the book and that no other job uses the files. See [client limits](setup.md#seeding-and-cleanup).
 
-**Interrupted imports.** Fablarr saves a list of the files it's about to make, and updates it as each one is finished. If it stops before the import is recorded, it removes those files the next time it starts and imports the download again. It does this only if the folder is the one it made, each finished file still matches, nothing else is inside and every original is still in Downloads, unchanged. A copy that was cut off has no final size or time to compare. Fablarr knows it by its exact name in that folder, by being next on the list and by being no bigger than the original. If anything doesn't fit, it leaves the whole folder alone and History says which to check. If a disk is away or the folders in Settings have changed, it keeps the list for next time.
+**Interrupted imports.** Fablarr saves a list of the files it's about to make, and updates it as each one is finished. If it stops before the import is recorded, it removes those files the next time it starts and imports the download again. It does this only if the folder is the one it made, each finished file still matches, nothing else is inside and every original is still in Downloads, unchanged. A copy that was cut off has no final size or time to compare. Fablarr knows it by its exact name in that folder, by being next on the list and by holding nothing but the start of the original. If anything doesn't fit, it leaves the whole folder alone and History says which to check. If a disk is away or the folders in Settings have changed, it keeps the list for next time.
 
 **Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). If it's interrupted, it puts things back the next time it starts. If emptying the bin is interrupted, it checks what's left before carrying on.
+
+**Book details.** Fablarr writes [metadata.opf](setup.md#book-details-for-other-apps) to a temporary file in the book's folder, waits until it's on the disk, checks the folder again and then swaps it in. It never opens an existing `metadata.opf` for writing, because that could be a hard link to a download. It replaces one only if it wrote that file itself and the file's size and times haven't changed. It saves the temporary file's name first, so a restart can clear it up. Its own file doesn't stop an upgrade or a deletion, and a book's size counts only the book files.
 
 **[Failed downloads](using.md#failed-downloads).** A blocked torrent is known by its info hash, which Fablarr checks again before sending anything to the client. A blocked Usenet post is known by its indexer, title and size.
 
@@ -109,6 +111,7 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/unfinished.ts` | Clearing up imports that a restart cut off |
 | `src/transfer.ts`, `src/naming.ts`, `src/rename.ts` | Imports, naming patterns and library renames |
 | `src/recycle.ts`, `src/upgrades.ts` | Recycle bin, restore, expiry, upgrade checks and move recovery |
+| `src/opf.ts` | Saves book details in metadata.opf for other apps |
 | `src/failures.ts` | Identifying blocked releases |
 | `src/seeding.ts`, `src/cleanup.ts` | Seeding limits and checks before removing finished downloads |
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |

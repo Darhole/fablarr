@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { folderId } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
@@ -10,6 +10,28 @@ export interface Unfinished extends Plan {
   library: string;
   downloads: string;
   itemId?: number;
+}
+
+/** Whether a file holds nothing but the start of another, so removing it loses nothing. */
+function startsLike(file: string, original: string) {
+  const [a, b] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
+  const part = openSync(file, "r");
+  try {
+    const whole = openSync(original, "r");
+    try {
+      for (let at = 0;;) {
+        const length = readSync(part, a, 0, a.length, at);
+        if (!length) return true;
+        for (let got = 0; got < length;) {
+          const more = readSync(whole, b, got, length - got, at + got);
+          if (!more) return false;
+          got += more;
+        }
+        if (a.compare(b, 0, length, 0, length)) return false;
+        at += length;
+      }
+    } finally { closeSync(whole); }
+  } finally { closeSync(part); }
 }
 
 /** Removes one unfinished folder, or throws before touching it if anything isn't as the plan says. */
@@ -39,8 +61,11 @@ function clear(cfg: Folders, plan: Unfinished) {
     if (!entry.isFile() || (!f && file !== marker)) throw new Error("It has something Fablarr didn't put there");
     const size = lstatSync(file).size;
     const stamp = identity(file);
-    // A cut-off copy has no final size or time to compare. Its exact name and turn in this folder identify it.
-    const ours = !f ? size === 0 : f.made ? stamp === f.made : i === next && (stamp === f.source || (plan.copies && size <= f.size));
+    // A cut-off copy has no final size or time to compare, so it has to be the start of its original. Someone may have put
+    // another book there since. What came out of a zip has no original to compare with.
+    const original = originals[i]?.[1] === f?.source ? originals[i]?.[0] : undefined;
+    const ours = !f ? size === 0 : f.made ? stamp === f.made : i === next && (stamp === f.source ||
+      (plan.copies && size <= f.size && (!size || (!!original && startsLike(file, original)))));
     if (!ours) throw new Error("A file changed");
     if (f) found.push([file, stamp]);
   }

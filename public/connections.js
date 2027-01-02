@@ -1,4 +1,4 @@
-import { state, openDialog, h, api, button, notice, line, refresh, toast } from "./ui.js";
+import { state, openDialog, h, api, button, notice, line, refresh, toast, count, joined } from "./ui.js";
 
 const labels = {
   PROWLARR_URL: "Address", PROWLARR_API_KEY: "API key",
@@ -157,6 +157,7 @@ function media(layout, bin, formats, reload) {
     if (bin.length > limit) entries.append(button("Show more", () => showBin(limit + 20)));
   }
   showBin();
+  const saveDetails = h("input", { type: "checkbox", checked: layout.saveDetails });
   const deletion = h("input", { type: "checkbox", checked: layout.deleteBooks });
   const inputs = {};
   const methods = {};
@@ -228,13 +229,17 @@ function media(layout, bin, formats, reload) {
   showOptions();
   return [...books,
     h("section", { class: "editor" }, h("h2", {}, "Importing"), importing),
+    h("section", { class: "editor" }, h("h2", {}, "Book details"),
+      h("label", { class: "check" }, saveDetails, "Save book details for Silo and other apps"),
+      line("Adds a metadata.opf file to each book's folder after an import, upgrade, match or details lookup. Files from other apps and ones you've changed are left alone."),
+      saveAll(layout.saveDetails)),
     h("section", { class: "editor", oninput: showOptions }, h("h2", {}, "Deleting and upgrades"),
       h("label", { class: "check" }, deletion, "Let Fablarr delete book files"), upgrades, upgradeHint, bins, binHints, entries),
     h("section", { class: "editor" }, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
     mappings),
     h("section", { class: "editor" }, line("Use full paths inside Fablarr. Saving scans the folders. New names are for books imported from now on."), result, h("div", { class: "actions" },
       button("Rename existing books", chooseBooks), button("Save Media Management", async () => {
-      const data = { deleteBooks: deletion.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };
+      const data = { deleteBooks: deletion.checked, saveDetails: saveDetails.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))
         data[kind] = readFields(fields);
       try {
@@ -243,6 +248,43 @@ function media(layout, bin, formats, reload) {
         toast("Media Management saved");
       } catch (e) { result.textContent = e.message; }
     }, { class: "main" })))];
+}
+
+/** The button for books already in the library. It keeps going if someone leaves the page, and shows where it is when they return. */
+function saveAll(on) {
+  const bar = h("progress", { hidden: true, "aria-label": "Saving book details" });
+  const where = line("For books already in your library, turn this on and save first.");
+  where.hidden = on;
+  const result = notice("");
+  const left = h("div", { hidden: true });
+  const start = button("Save details for all books", async () => {
+    await api("POST", "/save-details");
+    result.textContent = "";
+    await follow();
+  }, { disabled: !on });
+  async function follow() {
+    for (;;) {
+      const now = await api("GET", "/save-details");
+      if (!now) return;
+      bar.hidden = !now.running;
+      bar.max = now.total || 1;
+      bar.value = now.done;
+      where.hidden = on && !now.running;
+      if (on) where.textContent = `${now.done} of ${count(now.total)} checked`;
+      if (!now.running) return show(now);
+      await new Promise(r => setTimeout(r, 1000));
+      if (!bar.isConnected) return;
+    }
+  }
+  function show({ total, done, saved, failed, alone, left: some }) {
+    result.textContent = joined(done < total && `Stopped after ${done} of ${count(total)}`, `Saved ${saved}`,
+      `Already up to date ${done - saved - failed - alone}`, alone && `Left alone ${alone}`, failed && `Couldn't save ${failed}`);
+    left.hidden = !some.length;
+    left.replaceChildren(...(some.length ? [h("details", {}, h("summary", {}, "Books left alone"),
+      some.map(b => line(b.title, b.reason)), alone > some.length && line(`And ${alone - some.length} more`))] : []));
+  }
+  follow().catch(e => { result.textContent = e.message; });
+  return [h("div", { class: "actions" }, start), bar, where, result, left];
 }
 
 function readFields(fields) {
