@@ -123,7 +123,7 @@ test("a book that's gone from the client is still recognized from an older note"
   const t = addByHand(qbit, "a", "Something Else M4B");
   for (const note of ["It's no longer in the download client", "It's no longer in qBittorrent"]) {
     app.store.saveDownload({ hash: t.hash, name: t.name, kind: "audiobook", status: "attention", itemId: item.id, note, progress: 0 });
-    app.setDetails(item.id, { title: "High Tide", authors: ["Mira West"], series: null, seriesNo: null });
+    await app.setDetails(item.id, { title: "High Tide", authors: ["Mira West"], series: null, seriesNo: null });
     assert.equal(app.store.download(t.hash)?.itemId ?? null, null, note);
   }
 });

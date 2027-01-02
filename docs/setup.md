@@ -198,7 +198,7 @@ Choose what happens to a finished torrent and a finished Usenet job:
 
 ### Book details for other apps
 
-Turn on **Save book details for Silo and other apps** and Fablarr puts a `metadata.opf` file in a book's folder. It does this after an import, a format upgrade or **Match book**, and when it fills in missing details. It's off at first. For books already in your library, save first, then press **Save details for all books**. You can leave the page while it works. 5,000 books took about a minute on a Mac mini, and a slow disk takes longer.
+Turn on **Save book details for Silo and other apps** and Fablarr puts a `metadata.opf` file in a book's folder. It does this after an import, a format upgrade, **Match book**, **Edit details** or **Merge series**, and when it fills in missing details. It's off at first. For books already in your library, save first, then press **Save details for all books**. You can leave the page while it works. 5,000 books took about a minute on a Mac mini, and a slow disk takes longer.
 
 **Check your library first.** If Fablarr has a book wrong, the other app gets the wrong details too. [Match it by hand](using.md#match-a-book-by-hand) before you turn this on. Matching it later updates the file.
 

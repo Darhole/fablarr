@@ -1,4 +1,5 @@
-import { h, button, api, toast, refresh, state, cover, place, seriesText, numberedTitle, joined, count, kindName, kindSwitch, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
+import { h, button, api, toast, refresh, state, cover, place, seriesText, seriesInput, numberedTitle, joined, count, kindName, kindSwitch, mediaIcon, icon, openDialog, closeDialog } from "./ui.js";
+import { norm } from "./ownership.js";
 import { bookDetails, wholeSeries, addButton, owned } from "./books.js";
 
 const tabs = { books: "All books", author: "Authors", series: "Series", narrator: "Narrators", genre: "Genres" };
@@ -144,6 +145,36 @@ async function missingBooks(example, members, kind) {
     h("p", {}, button("Whole series", () => wholeSeries(example))));
 }
 
+function mergeSeries(from) {
+  const books = state.items.filter(book => book.series === from);
+  const elsewhere = books.filter(book => book.status !== "have").length;
+  const plain = name => norm(sortName(name));
+  const alike = state.items.find(book => book.series && book.series !== from && plain(book.series) === plain(from));
+  const save = h("button", { class: "main" }, "Merge");
+  const [input, names] = seriesInput({ required: true, value: alike?.series ?? "" }, from);
+  const form = h("form", { class: "editor", onsubmit: async event => {
+    event.preventDefault();
+    const into = input.value.trim();
+    save.disabled = true;
+    try {
+      const { moved } = await api("POST", "/series/merge", { from, into });
+      if (form.isConnected) closeDialog();
+      await refresh(false);
+      const params = new URLSearchParams(location.hash.split("?")[1]);
+      if (params.get("series") === from) location.hash = route(params, { series: into });
+      toast("Moved " + count(moved) + " to " + into);
+    } catch (e) { toast(e.message); }
+    save.disabled = false;
+  } },
+    h("p", {}, "Moves " + count(books.length) + " out of " + from + " and keeps the numbering."
+      + (elsewhere ? " That includes " + elsewhere + " not in your library yet." : "")),
+    h("label", {}, "Move to", input, names),
+    h("p", { class: "soft" }, "Choose another series, or type a new name to rename this one. Your files and folder names stay the same."),
+    h("div", { class: "actions" }, button("Cancel", closeDialog), save));
+  openDialog("Merge series", form);
+  input.focus();
+}
+
 /** Draws the first items, then more whenever the end comes near, so a big library opens quickly. */
 function asYouScroll(items, draw, box) {
   const end = h("div", {});
@@ -264,6 +295,7 @@ export function library() {
     }
     if (restricted) chips.append(h("a", { class: "lib-clear", href: reset }, "Clear all"));
     if (example) chips.append(button("Show missing books", () => missingBooks(example, members, params.get("kind"))));
+    if (members.length) chips.append(button("Merge series", () => mergeSeries(series)));
     results.replaceChildren(found.length ? asYouScroll(found, tile, h("div", { class: list ? "lib-list" : "lib-grid" }))
       : h("div", { class: "empty" }, restricted ? "No matches. " : none + ". ",
         h("a", { href: restricted ? reset : "#library" }, restricted ? "Clear all" : "View all books")));

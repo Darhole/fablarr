@@ -206,7 +206,7 @@ test("everyone waiting follows a book once its title is corrected, or it's found
   app.store.saveAskSettings({ newPeople: true, askFirst: true, maxAsks: 10, askDays: 7 });
   const typo = app.add("audiobook", book("Low Tyde"));
   for (const person of [zoe, sam]) await ask(person);
-  app.setDetails(typo.id, { title: "Low Tide", authors: ["Mira West"], series: null, seriesNo: null });
+  await app.setDetails(typo.id, { title: "Low Tide", authors: ["Mira West"], series: null, seriesNo: null });
   for (const person of [zoe, sam]) {
     const { requests, me } = await call(person, "GET", "/requests");
     assert.deepEqual([requests[0].status, me.limit.left], ["looking", 10]);

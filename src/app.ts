@@ -508,6 +508,9 @@ export class App {
   /** Judges the saved results again after the book's details change. */
   #judgeAgain(itemId: number): void {
     this.#letGoOfMissing(itemId);
+    this.#judgeSaved(itemId);
+  }
+  #judgeSaved(itemId: number): void {
     this.#saveJudged(this.store.item(itemId), this.store.releases(itemId).map(({ id: _i, itemId: _t, ...release }) => release));
   }
 
@@ -533,15 +536,32 @@ export class App {
     this.#judgeAgain(itemId);
   }
 
-  setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): void {
+  async setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): Promise<void> {
+    if (this.store.item(itemId).status === "have") return this.#oneAtATime(async () => {
+      this.store.editBook(itemId, change);
+      await this.#saveDetails(itemId);
+    });
     const book = bookOf(this.#changeable(itemId));
     this.store.updateBook(itemId, {
       ...book, ...change,
-      seriesId: change.series === book.series ? book.seriesId : null,
+      seriesId: change.series === book.series ? book.seriesId : change.series && this.store.seriesIdOf(change.series, this.store.item(itemId).kind),
       // A subtitle such as "Tides, Book 3" may be what was just corrected.
       subtitle: change.series === book.series && change.seriesNo === book.seriesNo ? book.subtitle : null,
     });
     this.#judgeAgain(itemId);
+  }
+
+  /** Moves a whole series, Wanted included, or its old name would come back with the next import. */
+  mergeSeries(from: string, into: string): Promise<{ moved: number }> {
+    if (from === into) throw new Error("Choose a different series");
+    return this.#oneAtATime(async () => {
+      const moved = this.store.mergeSeries(from, into);
+      for (const { id, status } of moved)
+        // It's the same book, so a missing download is still its own.
+        if (status === "wanted" || status === "attention") this.#judgeSaved(id);
+      for (const { id } of moved) await this.#saveDetails(id);
+      return { moved: moved.length };
+    });
   }
 
   /** Picks one recording. For an audiobook, its narrator then has to be named in a release. */

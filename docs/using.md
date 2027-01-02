@@ -8,7 +8,7 @@ Everything you own. A label on the cover shows a book's place in its series, suc
 
 ### Missing books
 
-When you're looking at one series, **Show missing books** lists the ones you can add. For this, Fablarr has to find the book you have in a catalogue that knows its series. If the button isn't there, [match the book by hand](#match-a-book-by-hand).
+When you're looking at one series, **Show missing books** lists the ones you can add. For this, Fablarr has to find the book you have in a catalogue that knows its series. If the button isn't there, [match the book by hand](#match-a-book-by-hand), or [put it in a series](#edit-details-and-merge-series) that has the button.
 
 Catalogues don't always agree on a title. If you have *The Titan's Curse*, Fablarr knows that *Percy Jackson and the Titan's Curse* is the same book, as long as the format, author, series and number all match. A different edition, such as a full-cast one, still counts as another book.
 
@@ -27,6 +27,18 @@ Your files and folders stay as they are. If you [save details for other apps](se
 Fablarr keeps your choice when it checks folders, and when you rename or move the folder on the same disk. It won't match a book that's still downloading, or one to a book that's already on your list. If the right book is on **Wanted**, remove it there first.
 
 After a match, Fablarr stops looking for [format upgrades](#format-upgrades) for that copy, as the original download no longer shows which edition it is.
+
+### Edit details and merge series
+
+To correct a library book yourself, open it and choose **Edit details**. You can change the title, author, series and book number. Numbers such as `3.1` work, for a story between two books. The series box suggests names you already have.
+
+If one series shows up twice, such as *Heroes Of Olympus* and *The Heroes of Olympus*, open the one you don't want and choose **Merge series**. Pick the other one and press **Merge**. Its audiobooks and ebooks all move and keep their numbers, including those on **Wanted** or still downloading. To rename a series, type a new name instead.
+
+There's no undo for a merge. To take a book back out, edit it.
+
+Your files and folders stay as they are, and scans keep your changes. If you [save details for other apps](setup.md#book-details-for-other-apps), those files are updated. **Rename existing books** uses the new details if you run it later. A library book that's being downloaded again can't be edited until that finishes.
+
+A new book uses the catalogue's name for its series. If that's the old name, merge again.
 
 ## Delete and restore books
 
