@@ -204,3 +204,18 @@ test("a folder that can't be read, or a book put beside its series, is handled a
     chmodSync(author, 0o755);
   }
 });
+
+test("a scanned title can match a longer catalogue title once details supply the series ID", async () => {
+  const { app, cfg } = await setup();
+  const series = { series: "Percy Jackson and the Olympians", seriesId: "audible123", seriesNo: "3" };
+  const dir = path.join(cfg.mediaDir, "Audiobooks/Mira West", series.series, "03 - The Titan's Curse");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "book.m4b"), "x");
+  app.scan();
+  const listed = book("Percy Jackson and the Titan's Curse", series);
+  assert.equal(app.store.findItem("audiobook", listed), null);
+  app.lookup.find = async () => [book("The Titan's Curse", { ...series, sourceId: "test:2" })];
+  await app.fillDetails();
+  assert.equal(app.add("audiobook", listed).path, dir);
+  assert.equal(app.store.items().length, 1);
+});

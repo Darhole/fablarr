@@ -1,3 +1,5 @@
+export class AlreadyOwned extends Error {}
+
 /** What people may see of an error. Messages written for them are plain Errors; anything else could quote data it shouldn't. */
 export function publicMessage(e: unknown): string {
   const code = (e as { code?: unknown })?.code;

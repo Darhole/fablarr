@@ -1,3 +1,4 @@
+import { preferOwned, sameSeriesBook } from "../public/ownership.js";
 import type { Block } from "./failures.ts";
 import type { Entry, Move } from "./recycle.ts";
 import { forever, type Rules, type Sent } from "./seeding.ts";
@@ -87,6 +88,7 @@ export class Store {
         wantNarrator TEXT, status TEXT NOT NULL, path TEXT, note TEXT, addedAt INTEGER NOT NULL, lastSearch INTEGER,
         format TEXT, size INTEGER,
         UNIQUE (kind, key));
+      CREATE INDEX IF NOT EXISTS bySeries ON items(kind, json_extract(book, '$.seriesId'), json_extract(book, '$.seriesNo'));
       CREATE TABLE IF NOT EXISTS blocked (key TEXT PRIMARY KEY, link TEXT, title TEXT, site TEXT);
       CREATE TABLE IF NOT EXISTS tries (itemId INTEGER, at INTEGER);
       CREATE INDEX IF NOT EXISTS triesByBook ON tries(itemId, at);
@@ -111,6 +113,8 @@ export class Store {
         id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, book TEXT NOT NULL,
         itemId INTEGER, status TEXT NOT NULL, reason TEXT, added INTEGER NOT NULL, counts INTEGER NOT NULL, askedAt INTEGER NOT NULL,
         UNIQUE (person, kind, key));
+      CREATE INDEX IF NOT EXISTS waitingSeries ON asks(kind, json_extract(book, '$.seriesId'), json_extract(book, '$.seriesNo'))
+        WHERE status = 'waiting';
       CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, body TEXT NOT NULL);
     `);
     // Old Transmission installs inherited their client's limits until the owner saves this setting.
@@ -197,9 +201,17 @@ export class Store {
     if (!item) throw new Error("That book isn't on the list any more");
     return item;
   }
-  findItem(kind: Kind, book: { title: string; authors: string[] }): Item | null {
+  exactItem(kind: Kind, book: Pick<Book, "title" | "authors">): Item | null {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
+  }
+  findItem(kind: Kind, book: Pick<Book, "title" | "authors"> & Partial<Book>): Item | null {
+    const exact = this.exactItem(kind, book);
+    if (exact?.status === "have" || !book.seriesId || !book.seriesNo) return exact;
+    const candidates = this.#db.prepare(`SELECT * FROM items WHERE kind = ?
+      AND json_extract(book, '$.seriesId') = ? AND json_extract(book, '$.seriesNo') = ?`)
+      .all(kind, book.seriesId, book.seriesNo);
+    return preferOwned(book, exact, candidates.map(r => this.#item(r)));
   }
   /** Books never looked up come before those missing just a cover or description. */
   missingDetails() {
@@ -227,8 +239,17 @@ export class Store {
     return this.item(id);
   }
   /** Whoever is waiting for this book now follows the one on the list, for free. */
-  joinWaiting(kind: Kind, book: { title: string; authors: string[] }, itemId: number): void {
-    this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?").run(itemId, kind, bookKey(book));
+  joinWaiting(kind: Kind, book: Pick<Book, "title" | "authors"> & Partial<Book>, itemId: number): void {
+    const approve = this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE status = 'waiting' AND kind = ? AND key = ?");
+    approve.run(itemId, kind, bookKey(book));
+    if (!book.seriesId || !book.seriesNo) return;
+    const waiting = this.#db.prepare(`SELECT id, book FROM asks WHERE status = 'waiting' AND kind = ?
+      AND json_extract(book, '$.seriesId') = ? AND json_extract(book, '$.seriesNo') = ?`)
+      .all(kind, book.seriesId, book.seriesNo);
+    for (const ask of waiting) {
+      if (sameSeriesBook(JSON.parse(String(ask.book)), book))
+        this.#db.prepare("UPDATE asks SET status = 'approved', itemId = ?, added = 0, counts = 0 WHERE id = ?").run(itemId, ask.id!);
+    }
   }
   updateItem(id: number, change: Partial<Pick<Item, "status" | "path" | "note" | "lastSearch" | "wantNarrator" | "format" | "size">>): void {
     const before = this.item(id);

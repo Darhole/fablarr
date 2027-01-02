@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "strict": true, "noEmit": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true,
+    "allowJs": true, "strict": true, "noEmit": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true,
     "target": "esnext", "module": "nodenext", "allowImportingTsExtensions": true, "erasableSyntaxOnly": true,
     "skipLibCheck": true, "types": ["node"], "lib": ["esnext", "dom", "dom.iterable"]
   },

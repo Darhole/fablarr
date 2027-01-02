@@ -708,3 +708,40 @@ test("a disabled indexer stops a redirect before the next fetch", async () => {
   await assert.rejects(app.grab(release!.id), /changed/);
   assert.equal(followed, false);
 });
+
+test("automatic downloads recheck ownership at the client and leave manual choices alone", async () => {
+  const { app, settings, qbit } = await setup(() => RESULTS);
+  const wanted = app.add("audiobook", { ...harbor, seriesId: "test:series" });
+  const add = app.downloader.add.bind(app.downloader);
+  let checked = false;
+  app.downloader.add = async (...args) => {
+    checked = true;
+    app.store.addItem("audiobook", { ...harbor, seriesId: "test:series", title: "Tidewater: The Glass Harbor" }, "have", null);
+    return add(...args);
+  };
+  settings({ autoSearch: true });
+  await app.autoSearch();
+  assert.ok(checked);
+  assert.equal(qbit.torrents.length, 0);
+  assert.equal(app.store.item(wanted.id).status, "wanted");
+  assert.match(app.store.item(wanted.id).note!, /already have this as Tidewater/);
+  app.downloader.add = add;
+  assert.equal(await app.searchAndGrab(wanted.id), true);
+});
+
+test("finding an owned copy during a fetch leaves the indexer available for the next book", async () => {
+  const { app, settings, prowlarr, qbit } = await setup(q => q.includes("Harbor") ? RESULTS : []);
+  const wanted = app.add("audiobook", { ...harbor, seriesId: "test:series" });
+  app.add("audiobook", book("Next Voyage"));
+  const fetchTorrent = app.prowlarr.fetchTorrent.bind(app.prowlarr);
+  app.prowlarr.fetchTorrent = async (url, check) => {
+    app.store.addItem("audiobook", { ...harbor, seriesId: "test:series", title: "Tidewater: The Glass Harbor" }, "have", null);
+    return fetchTorrent(url, check);
+  };
+  settings({ autoSearch: true });
+  await app.autoSearch();
+  assert.match(app.store.item(wanted.id).note!, /already have this as Tidewater/);
+  assert.deepEqual(app.indexers.problems, {});
+  assert.ok(prowlarr.searches.some(q => q.get("query")?.includes("Next Voyage")));
+  assert.equal(qbit.torrents.length, 0);
+});
