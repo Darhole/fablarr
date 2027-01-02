@@ -141,6 +141,14 @@ export async function loadInto(content, waiting, get, show, retry) {
   }
 }
 
+/** A box for a series name that suggests the ones already on the list. */
+export function seriesInput(props, except) {
+  const input = h("input", { type: "text", maxLength: 500, ...props });
+  const names = [...new Set(state.items.map(b => b.series))].filter(name => name && name !== except).sort();
+  input.setAttribute("list", "series-names"); // the property is read-only
+  return [input, h("datalist", { id: "series-names" }, names.map(value => h("option", { value })))];
+}
+
 /** "1 of 7", or "#2.5" for a book between the numbers or a series that isn't counted yet. */
 export const place = (b) => !b.series || !b.seriesNo ? null
   : b.seriesTotal > 1 && Number.isInteger(Number(b.seriesNo)) && Number(b.seriesNo) <= b.seriesTotal ? `${b.seriesNo} of ${b.seriesTotal}` : `#${b.seriesNo}`;

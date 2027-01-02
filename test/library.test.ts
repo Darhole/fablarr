@@ -64,10 +64,10 @@ test("choosing an edition or fixing details judges saved results again", async (
   assert.equal(app.store.item(item.id).wantNarrator, "Tom Reyes");
   assert.deepEqual(app.store.releases(item.id).map((r) => [r.seeders, r.verdict]), [[5, "match"], [90, "unsure"], [900, "no"]]);
   assert.throws(() => app.setEdition(item.id, { ...harbor, title: "Low Tide" }), /different book/);
-  app.setDetails(item.id, { title: "The Glass Harbour", authors: ["Mira J. Holloway"], series: "Tidewater", seriesNo: "3" });
+  await app.setDetails(item.id, { title: "The Glass Harbour", authors: ["Mira J. Holloway"], series: "Tidewater", seriesNo: "3" });
   assert.ok(app.store.releases(item.id).every((r) => r.verdict === "no"));
   const other = app.add("audiobook", { ...harbor, title: "Low Tide" });
-  assert.throws(() => app.setDetails(other.id, { title: "The Glass Harbour", authors: ["Mira J. Holloway"], series: null, seriesNo: null }), /already on the list/);
+  await assert.rejects(app.setDetails(other.id, { title: "The Glass Harbour", authors: ["Mira J. Holloway"], series: null, seriesNo: null }), /already on the list/);
   app.store.updateItem(item.id, { status: "have" });
   assert.throws(() => app.setNarrator(item.id, null), /can't be changed/);
 });
@@ -77,7 +77,7 @@ test("a corrected series number replaces the one in the subtitle", async () => {
   const item = app.add("audiobook", book("Low Tide", { series: "Tides", seriesNo: "3", subtitle: "Tides, Book 3" }));
   const verdict = () => judge("Low Tide - Tides, Book 3 - Mira West M4B", app.store.item(item.id)).verdict;
   assert.equal(verdict(), "match");
-  app.setDetails(item.id, { title: "Low Tide", authors: ["Mira West"], series: "Tides", seriesNo: "2" });
+  await app.setDetails(item.id, { title: "Low Tide", authors: ["Mira West"], series: "Tides", seriesNo: "2" });
   assert.equal(verdict(), "no");
 });
 
@@ -89,7 +89,7 @@ test("one failed lookup doesn't hold up the rest or undo a correction", async ()
   app.lookup.byId = async () => { throw new Error("down"); };
   app.lookup.find = async (q) => {
     if (q.startsWith("Low")) throw new Error("down");
-    app.setDetails(two.id, { title: "Higher Tide", authors: ["Mira West"], series: null, seriesNo: null });
+    await app.setDetails(two.id, { title: "Higher Tide", authors: ["Mira West"], series: null, seriesNo: null });
     return [book("High Tide", { genres: ["Sea"] })];
   };
   await assert.rejects(app.fillDetails());
@@ -278,7 +278,6 @@ test("a second match replaces the recording even when the title stays the same",
   assert.deepEqual(current, { ...current, ...edition, wantNarrator: "Lena Bell", description: "At sea." });
   assert.ok(app.store.history(item.id).some(e => e.text === "Scanned North"));
   assert.throws(() => app.setEdition(item.id, harbor), /in the library/);
-  assert.throws(() => app.setDetails(item.id, harbor), /in the library/);
 });
 
 test("a matched folder survives switching libraries, moving into a series and an explicit rename", async () => {

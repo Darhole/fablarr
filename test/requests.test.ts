@@ -206,7 +206,7 @@ test("everyone waiting follows a book once its title is corrected, or it's found
   app.store.saveAskSettings({ newPeople: true, askFirst: true, maxAsks: 10, askDays: 7 });
   const typo = app.add("audiobook", book("Low Tyde"));
   for (const person of [zoe, sam]) await ask(person);
-  app.setDetails(typo.id, { title: "Low Tide", authors: ["Mira West"], series: null, seriesNo: null });
+  await app.setDetails(typo.id, { title: "Low Tide", authors: ["Mira West"], series: null, seriesNo: null });
   for (const person of [zoe, sam]) {
     const { requests, me } = await call(person, "GET", "/requests");
     assert.deepEqual([requests[0].status, me.limit.left], ["looking", 10]);
@@ -436,4 +436,29 @@ test("a request follows a manual match and the old title can be requested again"
   assert.deepEqual(found[1].audiobook, { status: "available", mine: true });
   assert.equal((await ask(zoe, 1)).request.id, first.request.id);
   assert.equal((await ask(zoe)).request.status, "looking");
+});
+
+test("a requester still finds their book under the title they asked for after the owner edits it", async () => {
+  const { app, ask, find } = await asking([book("Low Tide"), book("Ebb")]);
+  const first = await ask(zoe);
+  const { id } = app.store.items()[0]!;
+  app.store.updateItem(id, { status: "have", path: "/one" });
+  await app.setDetails(id, { title: "Ebb", authors: ["Mira West"], series: null, seriesNo: null });
+  const mine = { status: "available", mine: true };
+  assert.deepEqual((await find(zoe)).map((b: any) => [b.title, b.audiobook]), [["Low Tide", mine], ["Ebb", mine]]);
+  assert.equal((await ask(zoe)).request.id, first.request.id);
+  assert.equal(app.store.items().length, 1);
+  assert.equal(app.store.asks(zoe)[0]!.book.title, "Low Tide");
+});
+
+test("a waiting request follows a book found under the catalogue's name by its first lookup", async () => {
+  const listed = book("Compass and the Voyage", { series: "Compass and the Stars", seriesId: "C1", seriesNo: "3" });
+  const { app, ask, call } = await asking([listed]);
+  app.store.saveAskSettings({ newPeople: true, askFirst: true, maxAsks: 10, askDays: 7 });
+  const { id } = app.store.addItem("audiobook", { ...book("The Voyage"), genres: undefined } as any, "have", "/v");
+  assert.equal((await ask(zoe)).request.status, "waiting");
+  await app.setDetails(id, { title: "The Voyage", authors: ["Mira West"], series: "Mine", seriesNo: "1" });
+  app.lookup.find = async () => [{ ...listed, title: "The Voyage" }];
+  await app.fillDetails();
+  assert.equal((await call(zoe, "GET", "/requests")).requests[0].status, "available");
 });

@@ -1,4 +1,4 @@
-import { preferOwned, sameSeriesBook } from "../public/ownership.js";
+import { orRenamed, preferOwned, sameSeriesBook } from "../public/ownership.js";
 import type { Block } from "./failures.ts";
 import type { Entry, Move } from "./recycle.ts";
 import type { Unfinished } from "./unfinished.ts";
@@ -209,14 +209,20 @@ export class Store {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
   }
+  /** Finds a book under any name it's known by. `except` is for moving one to another entry, where only current names count. */
   findItem(kind: Kind, book: Pick<Book, "title" | "authors"> & Partial<Book>, except?: number): Item | null {
     const found = this.exactItem(kind, book);
     const exact = found?.id === except ? null : found;
-    if (exact?.status === "have" || !book.seriesId || !book.seriesNo) return exact;
-    const candidates = this.#db.prepare(`SELECT * FROM items WHERE kind = ?
+    if (exact?.status === "have") return exact;
+    const candidates = !book.seriesId || !book.seriesNo ? [] : this.#db.prepare(`SELECT * FROM items WHERE kind = ?
       AND json_extract(book, '$.seriesId') = ? AND json_extract(book, '$.seriesNo') = ?`)
       .all(kind, book.seriesId, book.seriesNo);
-    return preferOwned(book, exact, candidates.filter(r => r.id !== except).map(r => this.#item(r)));
+    const match = preferOwned(book, exact, candidates.filter(r => r.id !== except).map(r => this.#item(r)));
+    if (except !== undefined) return match;
+    const key = bookKey(book);
+    const renamed = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND json_extract(book, '$.was') IS NOT NULL ORDER BY id")
+      .all(kind).map(r => this.#item(r)).filter(({ was }) => bookKey(was!) === key || sameSeriesBook(was!, book));
+    return orRenamed(match, renamed) ?? null;
   }
   /** Books never looked up come before those missing just a cover or description. */
   missingDetails() {
@@ -274,16 +280,12 @@ export class Store {
     this.together(() => {
       const item = this.item(id);
       if (item.status !== "have" || !item.path) throw new Error("Choose a book in the library");
-      // Its files would be imported under the new title if the library copy went missing.
-      if (this.downloads().some(d => d.itemId === id && d.status === "downloading" && !this.sent(d.hash)?.upgrade))
-        throw new Error("This book is downloading. Wait for it to finish, or ignore the download in Activity");
+      this.#notArriving(id);
       const other = this.findItem(item.kind, book, id);
       if (other) throw new Error(other.status === "have" ? "That book is already in the library" :
         other.status === "wanted" ? "That book is already on Wanted" : "That book is already on the list");
 
-      const matchedFolder = item.matchedFolder?.path === item.path ? item.matchedFolder
-        : { path: item.path, title: item.title, node: folderId(item.path) };
-      const matched = { ...book, matchedFolder };
+      const matched = { ...book, matchedFolder: this.#folderOf(item) };
       // Keep each request linked, even if the same reader also requested the corrected title.
       this.#db.prepare("UPDATE asks SET key = 'matched:' || id, book = ? WHERE itemId = ? AND status = 'approved'")
         .run(JSON.stringify(book), id);
@@ -297,7 +299,63 @@ export class Store {
     });
   }
 
-  updateBook(id: number, book: Book): void {
+  /** Corrects a library book by hand. It's still the same recording, so everything else known about it stays. */
+  editBook(id: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">) {
+    this.together(() => {
+      const item = this.item(id);
+      if (item.status !== "have" || !item.path) throw new Error("Choose a book in the library");
+      this.#notArriving(id);
+      const renamed = change.title !== item.title || JSON.stringify(change.authors) !== JSON.stringify(item.authors);
+      const book: Book & Pick<Item, "matchedFolder" | "was"> = {
+        ...this.#savedBook(id), ...change, was: this.#wasOf(item),
+        seriesId: change.series === item.series ? item.seriesId : change.series && this.seriesIdOf(change.series, item.kind),
+      };
+      // Its folder still has the old name. Requests keep the title they were made with, so they're still found by it.
+      if (renamed) book.matchedFolder = this.#folderOf(item);
+      this.updateBook(id, book);
+      this.matchRevision++;
+      this.log("Edited the details of " + change.title, id);
+    });
+  }
+  /** Moves every book in one series to another, or to a new name. Gives the books it moved. */
+  mergeSeries(from: string, into: string): Item[] {
+    return this.together(() => {
+      const moved = this.items().filter((i) => i.series === from);
+      if (!moved.length) throw new Error("That series has no books any more");
+      const ids = new Map([...new Set(moved.map((i) => i.kind))].map((kind) => [kind, this.seriesIdOf(into, kind)]));
+      for (const item of moved) {
+        const { id, kind, seriesId } = item;
+        this.updateBook(id, { ...this.#savedBook(id), series: into, seriesId: ids.get(kind) ?? seriesId, was: this.#wasOf(item) } as Book);
+        this.log(`Moved from the series ${from} to ${into}`, id);
+      }
+      this.matchRevision++;
+      return moved;
+    });
+  }
+  /** The catalogue's ID for a series, from a book that has it. The same kind comes first. */
+  seriesIdOf(series: string, kind: Kind): string | null {
+    const row = this.#db.prepare(`SELECT json_extract(book, '$.seriesId') AS seriesId FROM items
+      WHERE json_extract(book, '$.series') = ? AND seriesId IS NOT NULL ORDER BY kind = ? DESC, id LIMIT 1`).get(series, kind);
+    return row ? String(row.seriesId) : null;
+  }
+  /** As it was saved, so a book that was never looked up can still be told apart. */
+  #savedBook(id: number): Book {
+    return JSON.parse(String(this.#db.prepare("SELECT book FROM items WHERE id = ?").get(id)!.book));
+  }
+  /** The first name counts, as that's the catalogue's. */
+  #wasOf({ was, title, subtitle, authors, series, seriesNo, seriesId }: Item): Item["was"] {
+    return was ?? { title, subtitle, authors, series, seriesNo, seriesId };
+  }
+  #folderOf(item: Item) {
+    return item.matchedFolder?.path === item.path ? item.matchedFolder : { path: item.path!, title: item.title, node: folderId(item.path!) };
+  }
+  /** Its files would be imported under the new title if the library copy went missing. */
+  #notArriving(id: number) {
+    if (this.downloads().some(d => d.itemId === id && d.status === "downloading" && !this.sent(d.hash)?.upgrade))
+      throw new Error("This book is downloading. Wait for it to finish, or ignore the download in Activity");
+  }
+
+  updateBook(id: number, book: Book & Pick<Item, "was">): void {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
     if (same) throw new Error("That book is already on the list");
     const item = this.item(id);
@@ -305,6 +363,7 @@ export class Store {
     const matching = (b: Book) => JSON.stringify([b.title, b.subtitle, b.authors, b.narrators, b.series, b.seriesNo]);
     if (item.status === "wanted" && matching(item) !== matching(book)) this.matchRevision++;
     this.joinWaiting(item.kind, book, id);
+    if (book.was) this.joinWaiting(item.kind, book.was, id);
   }
   /** Takes a book off the list. Files and downloads aren't touched. */
   removeItem(id: number): void {

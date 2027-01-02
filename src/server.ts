@@ -166,7 +166,7 @@ export function createWebServer(app: App): Server {
   function items() {
     const choices = store.choices();
     const series = store.series();
-    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), seriesTotal: series.get(i.seriesId ?? "")?.total ?? null, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
+    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), ...(i.was && { was: { ...i.was, key: bookKey(i.was) } }), seriesTotal: series.get(i.seriesId ?? "")?.total ?? null, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
   }
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));
@@ -270,6 +270,10 @@ export function createWebServer(app: App): Server {
     if (route === "POST /password") return app.password.save(data.current, data.password, false);
     if (route === "POST /items") return app.add(kind(data.kind), book(data.book));
     if (route === "POST /scan") return app.scan();
+    if (route === "POST /series/merge") {
+      str(data.from); // checked but not trimmed, as it has to be the exact name
+      return app.mergeSeries(data.from, str(data.into));
+    }
     if (route === "POST /request-key") {
       store.saveRequestKey(randomBytes(32).toString("hex"));
       return { key: store.requestKey() };

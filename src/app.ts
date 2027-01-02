@@ -311,7 +311,7 @@ export class App {
           this.store.updateItem(previous.id, { status: "have", path: f.path, note: null });
           continue;
         }
-        const known = this.store.findItem(kind, { title: f.title, authors: [f.author] });
+        const known = this.store.exactItem(kind, { title: f.title, authors: [f.author] });
         if (known) {
           if (known.status !== "have" || !known.path || !existsSync(known.path)) this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
           continue;
@@ -382,8 +382,14 @@ export class App {
     const match = (await this.lookup.byId(item.sourceId).catch(() => null)) ??
       (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
     if (!match) return bookOf(item);
-    // Folder names stay in charge of the title, author and series.
-    return { ...match, title: item.title, authors: item.authors, series: item.series ?? match.series, seriesNo: item.seriesNo ?? match.seriesNo };
+    // Folder names, and anything corrected by hand, stay in charge of the title, author and series.
+    const { title, authors, series, seriesNo, seriesId, matchedFolder, was } = item;
+    // A series or number changed by hand stays as it is, blanks included.
+    const byHand = was && (was.series !== series || was.seriesNo !== seriesNo);
+    const place = byHand ? { series, seriesNo, seriesId: seriesId ?? (series && [was.series, match.series].includes(series) ? match.seriesId : null) }
+      : { series: series ?? match.series, seriesNo: seriesNo ?? match.seriesNo, seriesId: seriesId ?? match.seriesId };
+    return { ...match, title, authors, ...place, ...(matchedFolder && { matchedFolder }),
+      ...(was && { was: { title: match.title, subtitle: match.subtitle, authors: match.authors, series: match.series, seriesNo: match.seriesNo, seriesId: match.seriesId } }) };
   }
 
   // Searching
@@ -508,6 +514,9 @@ export class App {
   /** Judges the saved results again after the book's details change. */
   #judgeAgain(itemId: number): void {
     this.#letGoOfMissing(itemId);
+    this.#judgeSaved(itemId);
+  }
+  #judgeSaved(itemId: number): void {
     this.#saveJudged(this.store.item(itemId), this.store.releases(itemId).map(({ id: _i, itemId: _t, ...release }) => release));
   }
 
@@ -533,22 +542,40 @@ export class App {
     this.#judgeAgain(itemId);
   }
 
-  setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): void {
+  async setDetails(itemId: number, change: Pick<Book, "title" | "authors" | "series" | "seriesNo">): Promise<void> {
+    if (this.store.item(itemId).status === "have") return this.#oneAtATime(async () => {
+      this.store.editBook(itemId, change);
+      await this.#saveDetails(itemId);
+    });
     const book = bookOf(this.#changeable(itemId));
     this.store.updateBook(itemId, {
       ...book, ...change,
-      seriesId: change.series === book.series ? book.seriesId : null,
+      seriesId: change.series === book.series ? book.seriesId : change.series && this.store.seriesIdOf(change.series, this.store.item(itemId).kind),
       // A subtitle such as "Tides, Book 3" may be what was just corrected.
       subtitle: change.series === book.series && change.seriesNo === book.seriesNo ? book.subtitle : null,
     });
     this.#judgeAgain(itemId);
   }
 
+  /** Moves a whole series, Wanted included, or its old name would come back with the next import. */
+  mergeSeries(from: string, into: string): Promise<{ moved: number }> {
+    if (from === into) throw new Error("Choose a different series");
+    return this.#oneAtATime(async () => {
+      const moved = this.store.mergeSeries(from, into);
+      for (const { id, status } of moved)
+        // It's the same book, so a missing download is still its own.
+        if (status === "wanted" || status === "attention") this.#judgeSaved(id);
+      for (const { id } of moved) await this.#saveDetails(id);
+      return { moved: moved.length };
+    });
+  }
+
   /** Picks one recording. For an audiobook, its narrator then has to be named in a release. */
   setEdition(itemId: number, edition: Book): void {
     const item = this.#changeable(itemId);
     if (bookKey(edition) !== bookKey(item)) throw new Error("That's a different book");
-    this.store.updateBook(itemId, { ...edition, series: item.series ?? edition.series, seriesNo: item.seriesNo ?? edition.seriesNo, seriesId: item.seriesId ?? edition.seriesId });
+    this.store.updateBook(itemId, { ...edition, series: item.series ?? edition.series, seriesNo: item.seriesNo ?? edition.seriesNo, seriesId: item.seriesId ?? edition.seriesId,
+      ...(item.was && { was: { ...item.was, subtitle: edition.subtitle } }) } as Book);
     if (item.kind === "audiobook") this.store.updateItem(itemId, { wantNarrator: edition.narrators[0] ?? null });
     this.#judgeAgain(itemId);
   }

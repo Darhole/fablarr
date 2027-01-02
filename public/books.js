@@ -1,4 +1,4 @@
-import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, seriesPlace, numberedTitle, count, kindName, kindSwitch,
+import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, seriesPlace, seriesInput, numberedTitle, count, kindName, kindSwitch,
   mediaIcon, size, runtime, icon, loadInto, openDialog, closeDialog } from "./ui.js";
 import { choose, editions, matchBook } from "./choose.js";
 import { ownership } from "./ownership.js";
@@ -128,9 +128,10 @@ function edit(item, narrator = false) {
     form.append(line("Match only versions that name this narrator. Leave blank for any narrator."));
     field("narrator", "Narrator", item.wantNarrator);
   } else {
+    if (item.status === "have") form.append(line("Your files and folder names stay the same. If this is the wrong book, use Match book instead."));
     field("title", "Title", item.title, true);
     field("author", "Author", item.authors[0], true);
-    field("series", "Series", item.series);
+    form.append(h("label", {}, "Series", seriesInput({ name: "series", value: item.series ?? "" })));
     field("seriesNo", "Book number", item.seriesNo);
   }
   const save = h("button", { class: "main" }, "Save changes");
@@ -227,7 +228,7 @@ function details(b) {
     b.description ? h("p", { class: "description" }, b.description) : "",
     b.path ? h("div", { class: "path" }, b.path) : "",
     h("div", { class: "actions book-actions" }, b.seriesId && button("Whole series", () => wholeSeries(b)),
-      b.status === "have" && b.path && button("Match book", () => matchBook(b)),
+      b.status === "have" && b.path && [button("Match book", () => matchBook(b)), button("Edit details", () => edit(b))],
       b.upgrade && button("Look for an upgrade", async () => {
         const { grabbed } = await api("POST", "/items/" + b.id + "/upgrade");
         await refresh(false);

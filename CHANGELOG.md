@@ -1,5 +1,14 @@
 # Fablarr changes
 
+## Unreleased
+
+**New**
+
+- **Edit library books:** change a book's title, author, series or number yourself with **Edit details**. Before, that only worked while a book was on **Wanted**. [How to](docs/using.md#edit-details-and-merge-series).
+- **Merge series:** if a series shows up twice under slightly different names, open one and choose **Merge series** to move its books into the other. It renames a series too.
+
+Neither one changes your files or folders. If you save book details for other apps, those files are updated.
+
 ## 1.4.0
 
 Nothing needs changing when you update. If a library and its downloads are in different Docker mounts and set to **Hard link**, you'll see a new warning. Hard links never worked between those, so choose **Copy** or **Hard link, or copy if unsupported**.
