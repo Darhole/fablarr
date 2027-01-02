@@ -208,7 +208,11 @@ export function createWebServer(app: App): Server {
       if (url.searchParams.get("have") === version) return null;
       return { version, indexerProblems: app.indexers.problems, sitesVersion: app.connections.sitesVersion, items: items(), downloads: store.downloads(), history: store.history(), settings: store.settings(), formats: ALL_FORMATS, asks: requests.waiting(), locked, problems };
     }
-    if (route === "GET /find") return withKeys(await app.withSeriesTotals(await app.lookup.find(str(url.searchParams.get("q"), 200)), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
+    if (route === "GET /find") {
+      const query = str(url.searchParams.get("q"), 200);
+      if (url.searchParams.has("editions")) return app.lookup.find(query, undefined, undefined, true);
+      return withKeys(await app.withSeriesTotals(await app.lookup.find(query), 3000)).map((b) => ({ ...b, kinds: kindsOf(b) }));
+    }
     if (route === "GET /series") return withKeys(await app.lookup.series(str(url.searchParams.get("id"), 50)));
     if (route === "GET /connections") return { bin: store.bin().map(({ id, item, at, problem }) => ({ id, title: item.title, kind: item.kind, at, problem })),
       formats: FORMATS, fields: app.connections.page(), rules: store.rules(), layout: app.connections.media(app.cfg), passwordFixed: Boolean(app.cfg.password), version: VERSION };
@@ -323,6 +327,7 @@ export function createWebServer(app: App): Server {
     if (route === "POST /items/<id>/search") return withoutLinks(id, await app.search(id));
     if (route === "POST /items/<id>/auto") return { grabbed: await app.searchAndGrab(id) };
     if (route === "POST /items/<id>/narrator") return app.setNarrator(id, optional(data.narrator, 200));
+    if (route === "POST /items/<id>/match") return app.matchBook(id, book(data.book));
     if (route === "POST /items/<id>/edition") return app.setEdition(id, book(data.book));
     if (route === "POST /items/<id>/details") {
       const { title, authors, series, seriesNo } = book({ ...data, authors: [data.author], sourceId: "edited" });

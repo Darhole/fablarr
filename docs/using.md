@@ -10,13 +10,17 @@ For example, Fablarr recognizes *The Titan’s Curse* as *Percy Jackson and the 
 
 If the longer title is already on **Wanted**, automatic search skips it and shows the title you own. You can still search by hand or choose a version. Library Card shows the book as available, and your request count stays the same.
 
+If Fablarr picked the wrong book or missed it, open the book in **Library** and choose **Match book**. Search by title, author or series. Compare the subtitles, narrators and years, then press **Match** beside the right edition. Fablarr keeps your choice when it checks folders again, and if you rename or move the folder on the same disk. If the book is still downloading, wait for it to finish first. It won't merge two books already on your list.
+
+Matching leaves the files and folder names alone. **Rename existing books** will use the new details if you run it later. Fablarr stops looking for format upgrades for this copy because the original download can no longer confirm the edition.
+
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
 ## Delete and restore books
 
 [Set up a recycle bin](setup.md#recycle-bins-and-format-upgrades) and enable deletion first. Open a library book and press **Delete files**. Check the title, folder, file count and size. Choose **Recycle and return to Wanted** to pause automatic search for this book until you search by hand, or **Recycle and leave the list**. A hard-linked download keeps seeding and using space.
 
-Fablarr can delete a book it found in a scan only if the folder is named after the book and holds one book file. Delete others yourself, then press **Check folders**.
+Fablarr can delete a book it found in a scan only if the folder is named after the book (the original title if you matched it by hand) and holds one book file. Delete others yourself, then press **Check folders**.
 
 Deleted books are listed in **Settings > Media Management > Deleting and upgrades**. Press **Restore** to return one to its original folder. That isn't possible if something else is in the folder now, or if the book is downloading or back in the library. The same goes if you took it off the list and then added it again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to the version from before an upgrade, tick **Let Fablarr delete book files** and save. Use **Delete files** on the new version, then **Restore** the old one. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
 

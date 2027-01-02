@@ -25,6 +25,8 @@ export type ItemStatus = "wanted" | "downloading" | "attention" | "have";
 
 /** One edition (audiobook or ebook) of a book the app keeps track of. */
 export interface Item extends Book {
+  /** Folder evidence from before a manual catalogue match. */
+  matchedFolder?: { path: string; title: string; node: string };
   id: number;
   kind: Kind;
   wantNarrator: string | null;

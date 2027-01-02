@@ -3,6 +3,7 @@
 ## Unreleased
 
 - If Fablarr stops during an import, it clears up the unfinished copy when it starts again and imports the book afresh. It removes only files it made, and only while the whole download is still there. Otherwise it leaves the folder alone and **History** says which one to check. Folders left by earlier versions still need [clearing by hand](FAQ.md#what-do-i-do-with-an-unfinished-copy).
+- Open a library book and choose **Match book** to correct its catalogue entry or pick another edition. Fablarr remembers the match across scans and leaves your files alone.
 - Fablarr can import books from zip files and find books extracted beside a rar in a torrent’s own folder. It leaves the archives in place.
 - **Show missing books** and **Whole series** now recognize books you own when the catalogue adds part of the series name to the title. Adding or requesting one of these books no longer puts it on your list twice. Automatic search skips existing duplicates on **Wanted** and shows the title you already own.
 - Ebook searches through Prowlarr now find books on indexers that only use the general Books category.

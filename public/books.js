@@ -1,6 +1,6 @@
 import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, seriesPlace, numberedTitle, count, kindName, kindSwitch,
   mediaIcon, size, runtime, icon, loadInto, openDialog, closeDialog } from "./ui.js";
-import { choose, editions } from "./choose.js";
+import { choose, editions, matchBook } from "./choose.js";
 import { ownership } from "./ownership.js";
 
 let indexed, find;
@@ -227,6 +227,7 @@ function details(b) {
     b.description ? h("p", { class: "description" }, b.description) : "",
     b.path ? h("div", { class: "path" }, b.path) : "",
     h("div", { class: "actions book-actions" }, b.seriesId && button("Whole series", () => wholeSeries(b)),
+      b.status === "have" && b.path && button("Match book", () => matchBook(b)),
       b.upgrade && button("Look for an upgrade", async () => {
         const { grabbed } = await api("POST", "/items/" + b.id + "/upgrade");
         await refresh(false);

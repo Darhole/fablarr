@@ -9,6 +9,7 @@ import type { Direct } from "./indexers.ts";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { folderId } from "./importer.ts";
 import { bookKey, NOTHING_KNOWN } from "./lookup.ts";
 import { DEFAULT_QUALITY } from "./match.ts";
 import type { Book, Choosing, Download, Item, ItemStatus, Judgement, Kind, Release } from "./types.ts";
@@ -207,13 +208,14 @@ export class Store {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
   }
-  findItem(kind: Kind, book: Pick<Book, "title" | "authors"> & Partial<Book>): Item | null {
-    const exact = this.exactItem(kind, book);
+  findItem(kind: Kind, book: Pick<Book, "title" | "authors"> & Partial<Book>, except?: number): Item | null {
+    const found = this.exactItem(kind, book);
+    const exact = found?.id === except ? null : found;
     if (exact?.status === "have" || !book.seriesId || !book.seriesNo) return exact;
     const candidates = this.#db.prepare(`SELECT * FROM items WHERE kind = ?
       AND json_extract(book, '$.seriesId') = ? AND json_extract(book, '$.seriesNo') = ?`)
       .all(kind, book.seriesId, book.seriesNo);
-    return preferOwned(book, exact, candidates.map(r => this.#item(r)));
+    return preferOwned(book, exact, candidates.filter(r => r.id !== except).map(r => this.#item(r)));
   }
   /** Books never looked up come before those missing just a cover or description. */
   missingDetails() {
@@ -257,6 +259,9 @@ export class Store {
     const before = this.item(id);
     const i = { ...before, ...change };
     if (before.status !== i.status || before.wantNarrator !== i.wantNarrator || before.path !== i.path) this.matchRevision++;
+    // A rename or a fresh import ends the association with the old folder.
+    if (i.path && before.matchedFolder && before.matchedFolder.path !== i.path)
+      this.#db.prepare("UPDATE items SET book = json_remove(book, '$.matchedFolder') WHERE id = ?").run(id);
     if (change.status === "have") i.lastSearch = null; // its results go below, so it would have to be searched for afresh
     this.#db
       .prepare("UPDATE items SET status = ?, path = ?, note = ?, lastSearch = ?, wantNarrator = ?, format = ?, size = ? WHERE id = ?")
@@ -264,6 +269,33 @@ export class Store {
     // Nobody chooses a version of a book that's here, and a big library's old results would take hundreds of megabytes.
     if (change.status === "have") this.clearReleases(id);
   }
+  matchBook(id: number, book: Book) {
+    this.together(() => {
+      const item = this.item(id);
+      if (item.status !== "have" || !item.path) throw new Error("Choose a book in the library");
+      // Its files would be imported under the new title if the library copy went missing.
+      if (this.downloads().some(d => d.itemId === id && d.status === "downloading" && !this.sent(d.hash)?.upgrade))
+        throw new Error("This book is downloading. Wait for it to finish, or ignore the download in Activity");
+      const other = this.findItem(item.kind, book, id);
+      if (other) throw new Error(other.status === "have" ? "That book is already in the library" :
+        other.status === "wanted" ? "That book is already on Wanted" : "That book is already on the list");
+
+      const matchedFolder = item.matchedFolder?.path === item.path ? item.matchedFolder
+        : { path: item.path, title: item.title, node: folderId(item.path) };
+      const matched = { ...book, matchedFolder };
+      // Keep each request linked, even if the same reader also requested the corrected title.
+      this.#db.prepare("UPDATE asks SET key = 'matched:' || id, book = ? WHERE itemId = ? AND status = 'approved'")
+        .run(JSON.stringify(book), id);
+      this.updateBook(id, matched);
+      this.updateItem(id, { wantNarrator: item.kind === "audiobook" ? book.narrators[0] ?? null : null, lastSearch: null });
+      // The old release no longer proves which edition is on disk.
+      this.#db.prepare("DELETE FROM editions WHERE itemId = ?").run(id);
+      this.clearReleases(id);
+      this.matchRevision++;
+      this.log("Matched " + item.title + " to " + book.title, id);
+    });
+  }
+
   updateBook(id: number, book: Book): void {
     const same: any = this.#db.prepare("SELECT id FROM items WHERE key = ? AND kind = (SELECT kind FROM items WHERE id = ?) AND id != ?").get(bookKey(book), id, id);
     if (same) throw new Error("That book is already on the list");
@@ -462,7 +494,11 @@ export class Store {
         JOIN people ON people.id = asks.person LEFT JOIN items ON items.id = asks.itemId
         WHERE (?1 IS NULL OR person = ?1) AND (?2 IS NULL OR asks.status = ?2) ORDER BY asks.id DESC`)
       .all(person, status);
-    return rows.map((r) => ({ ...r, book: JSON.parse(r.book), added: !!r.added, counts: !!r.counts, told: !!r.told }));
+    return rows.map((r) => {
+      const book = JSON.parse(r.book);
+      const key = r.key.startsWith("matched:") ? bookKey(book) : r.key;
+      return { ...r, key, book, added: !!r.added, counts: !!r.counts, told: !!r.told };
+    });
   }
   addAsk(a: Omit<StoredAsk, "id" | "name" | "reason" | "askedAt" | "itemStatus" | "told">): number {
     const result = this.#db

@@ -47,7 +47,7 @@ export class Lookup {
   }
 
   /** Asks every source, then the backup if they knew little. Leaves out any that take longer than `wait`. */
-  async find(query: string, wait = 15_000, waitForBackup = 15_000): Promise<Book[]> {
+  async find(query: string, wait = 15_000, waitForBackup = 15_000, editions = false): Promise<Book[]> {
     const o = new URLSearchParams({ q: query, limit: "15", fields: "key,title,subtitle,author_name,first_publish_year,cover_i" });
     const [audible, open, hardcover] = await Promise.allSettled([
       within(wait, this.#askAudible({ keywords: query, num_results: "20" })),
@@ -59,13 +59,13 @@ export class Lookup {
       hardcover.status === "fulfilled" ? hardcover.value : [],
     );
     if (open.status === "fulfilled") books.push(...fromOpenLibrary(open.value.docs));
-    const found = unique(books);
+    const found = unique(books, editions);
     // Hardcover finds nothing without a key, so it can't show that the lookups work.
     const nothing = !found.length && audible.status === "rejected" && open.status === "rejected";
-    if (found.length >= 3) return found;
+    if ((editions ? unique(books) : found).length >= 3) return found;
     const apple = await within(waitForBackup, this.#searchApple(query)).catch(() => null);
     if (nothing && !apple) throw new Error("Couldn't reach the book lookups");
-    return unique([...found, ...(apple ?? [])]);
+    return unique([...found, ...(apple ?? [])], editions);
   }
 
   async #searchApple(term: string): Promise<Book[]> {
@@ -241,7 +241,8 @@ export function merge(audible: Book[], hardcover: Book[]): Book[] {
   return books;
 }
 
-function unique(books: Book[]): Book[] {
+function unique(books: Book[], editions = false): Book[] {
+  const key = editions ? (b: Book) => b.sourceId : bookKey;
   const seen = new Set<string>();
-  return books.filter((b) => !/^(summary|study guide|analysis) (of|to|for)\b/i.test(b.title) && !seen.has(bookKey(b)) && seen.add(bookKey(b)));
+  return books.filter((b) => !/^(summary|study guide|analysis) (of|to|for)\b/i.test(b.title) && !seen.has(key(b)) && seen.add(key(b)));
 }

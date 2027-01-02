@@ -424,3 +424,16 @@ test("My Requests uses series details added to Wanted after the request", async 
   assert.equal((await call(zoe, "GET", "/requests")).requests[0].status, "available");
   assert.equal((await ask(zoe)).request.status, "available");
 });
+
+test("a request follows a manual match and the old title can be requested again", async () => {
+  const { app, ask, find } = await asking([book("North"), book("South")]);
+  const first = await ask(zoe);
+  const item = app.store.items()[0]!;
+  app.store.updateItem(item.id, { status: "have", path: "/one" });
+  await app.matchBook(item.id, book("South"));
+  const found = await find(zoe);
+  assert.equal(found[0].audiobook, null);
+  assert.deepEqual(found[1].audiobook, { status: "available", mine: true });
+  assert.equal((await ask(zoe, 1)).request.id, first.request.id);
+  assert.equal((await ask(zoe)).request.status, "looking");
+});
