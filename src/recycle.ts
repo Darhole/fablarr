@@ -178,7 +178,7 @@ export function restore(cfg: Folders, store: Store, id: string) {
   const { library } = folders(cfg, kind);
   if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Error("Restore the original library first");
   checkDestination(library, to, kind, store, item.id);
-  const existing = store.findItem(kind, item);
+  const existing = store.exactItem(kind, item);
   if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
   let parent = path.dirname(to);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);

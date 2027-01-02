@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { Locked } from "./config.ts";
-import { publicMessage } from "./errors.ts";
+import { AlreadyOwned, publicMessage } from "./errors.ts";
 import { address, readBody } from "./http.ts";
 import { xml } from "./xml.ts";
 import type { Kind, Release } from "./types.ts";
@@ -88,7 +88,7 @@ export class Indexers {
       }
       return result;
     } catch (e) {
-      warn(e);
+      if (!(e instanceof AlreadyOwned)) warn(e);
       throw e;
     }
   }

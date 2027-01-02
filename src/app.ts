@@ -13,7 +13,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
-import { publicMessage as message } from "./errors.ts";
+import { AlreadyOwned, publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
@@ -568,7 +568,7 @@ export class App {
       this.#stillClaimed(item.id, !!upgrade);
     } catch (e) {
       if (this.store.itemIfThere(item.id)?.status === "downloading") {
-        if (release.protocol === "usenet" && allowed && !(e instanceof NoFile)) this.store.updateItem(item.id, { status: "attention", note: message(e) });
+        if (release.protocol === "usenet" && allowed && !(e instanceof NoFile || e instanceof AlreadyOwned)) this.store.updateItem(item.id, { status: "attention", note: message(e) });
         else this.store.updateItem(item.id, { status: item.status, note: item.note });
       }
       throw e;
@@ -624,13 +624,23 @@ export class App {
    */
   searchAndGrab(itemId: number, automaticAt?: number): Promise<boolean> {
     return this.#oneAtATime(async () => {
-      const allowed = () => automaticAt === undefined || this.store.settings().autoSearch;
+      const enabled = () => automaticAt === undefined || this.store.settings().autoSearch;
       const item = this.store.item(itemId);
+      const allowed = () => {
+        if (automaticAt !== undefined) {
+          const current = this.store.item(itemId);
+          if (!current.seriesId || !current.seriesNo) return enabled();
+          const owned = this.store.findItem(current.kind, current);
+          if (owned?.status === "have" && owned.id !== itemId)
+            throw new AlreadyOwned("You already have this as " + owned.title);
+        }
+        return enabled();
+      };
       if (automaticAt !== undefined) {
-        if (!allowed() || item.status !== "wanted" || item.lastSearch === -1 || (item.lastSearch ?? 0) >= automaticAt - DAY) return false;
+        if (item.status !== "wanted" || item.lastSearch === -1 || (item.lastSearch ?? 0) >= automaticAt - DAY || !allowed()) return false;
       } else checkStillNeeded(item);
 
-      const releases = await this.#search(item, allowed);
+      const releases = await this.#search(item, enabled);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored" && d.note !== blockedNote).map((d) => d.name));
       const matches = clearMatches(releases, item, this.store.settings()).filter(r => !this.unavailable(r));
       if (await this.#grabFirst(matches.filter((r) => !ignored.has(r.title)), allowed)) return true;
@@ -638,6 +648,10 @@ export class App {
       const maybe = releases.filter((r) => r.verdict !== "no").length;
       const choice = `${maybe} possible ${maybe === 1 ? "match needs" : "matches need"} your choice`;
       this.store.updateItem(itemId, { note: !maybe ? "Nothing found yet" : matches.length ? `The clear matches were ignored or used before. ${choice}` : choice });
+      return false;
+    }).catch(e => {
+      if (!(e instanceof AlreadyOwned)) throw e;
+      this.store.updateItem(itemId, { note: e.message, lastSearch: Date.now() });
       return false;
     });
   }

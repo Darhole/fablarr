@@ -1,5 +1,6 @@
 // Lets other apps, such as Fablarr for Silo, ask for books on someone's behalf.
 // The calls and their answers are described in API.md of the fablarr-silo repo.
+import { sameSeriesBook } from "../public/ownership.js";
 import { createHash } from "node:crypto";
 import type { App } from "./app.ts";
 import { bookKey, kindsOf } from "./lookup.ts";
@@ -199,19 +200,24 @@ export class Requests {
   }
 
   #view(ask: StoredAsk) {
-    const { status, reason } = this.#state(ask);
+    // An older request can still point to Wanted after a scan found another copy.
+    const linked = ask.status === "approved" && ask.itemStatus === "wanted" && ask.itemId !== null
+      ? this.#app.store.itemIfThere(ask.itemId) : null;
+    const owned = linked?.seriesId && this.#app.store.findItem(ask.kind, linked)?.status === "have";
+    const { status, reason } = owned ? { status: "available", reason: null } : this.#state(ask);
     const { title, authors, cover } = ask.book;
     return { id: ask.id, kind: ask.kind, title, authors, cover, status, reason, askedAt: ask.askedAt, canWithdraw: status === "waiting" || status === "looking" };
   }
 
   #mine(asks: StoredAsk[], kind: Kind, book: Book, known: Item | null): StoredAsk | undefined {
     const key = bookKey(book);
-    return asks.find((a) => a.kind === kind && (a.key === key || (known && a.itemId === known.id)));
+    return asks.find((a) => a.kind === kind && (a.key === key || sameSeriesBook(a.book, book) || (known && a.itemId === known.id)));
   }
 
   #where(asks: StoredAsk[], kind: Kind, book: Book) {
     const known = this.#app.store.findItem(kind, book);
     const mine = this.#mine(asks, kind, book, known);
+    if (known?.status === "have") return { status: "available", mine: !!mine && mine.status !== "declined" };
     const status = mine && this.#state(mine).status;
     if (status && !(known && status === "declined")) return { status, mine: true };
     return known && { status: PROGRESS[known.status], mine: false };

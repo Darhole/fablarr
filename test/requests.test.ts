@@ -370,3 +370,57 @@ test("large request lists fit Silo and keep the full quota across pages", async 
   assert.equal(page.requests.length + next.requests.length, 221);
   assert.equal(next.me.limit.left, 9);
 });
+
+test("adding and Library Card recognize a series prefix, including requests awaiting approval", async () => {
+  const series = { series: "Percy Jackson and the Olympians", seriesId: "audible123", seriesNo: "4" };
+  const listed = book("Percy Jackson and the Battle of the Labyrinth", series);
+  const local = book("The Battle of the Labyrinth", { ...series, sourceId: "test:2" });
+  const { app, ask, find } = await asking([listed]);
+  app.store.saveAskSettings({ ...app.store.askSettings(), askFirst: true });
+  assert.equal((await ask(zoe)).request.status, "waiting");
+  const item = app.store.addItem("audiobook", local, "have", null);
+  assert.equal(app.add("audiobook", listed).id, item.id);
+  assert.deepEqual((await find(zoe))[0].audiobook, { status: "available", mine: true });
+  assert.deepEqual((await find(sam))[0].audiobook, { status: "available", mine: false });
+  assert.equal((await ask(sam)).request.status, "available");
+  assert.equal(app.store.findItem("ebook", listed), null);
+  assert.equal(app.store.items().length, 1);
+});
+
+test("Library Card shows an owned copy even when the longer title was already requested", async () => {
+  const series = { series: "Percy Jackson and the Olympians", seriesId: "audible123", seriesNo: "3" };
+  const listed = book("Percy Jackson and the Titan's Curse", series);
+  const { app, ask, find, call, settings, prowlarr, qbit } = await asking([listed]);
+  const first = await ask(zoe);
+  assert.equal(first.request.status, "looking");
+  const wanted = app.store.items()[0]!;
+  const local = app.store.addItem("audiobook", book("The Titan's Curse", { ...series, seriesId: null }), "have", null);
+  app.store.updateBook(local.id, book(local.title, series));
+  assert.equal(app.add("audiobook", listed).id, local.id);
+  assert.deepEqual((await find(zoe))[0].audiobook, { status: "available", mine: true });
+  assert.deepEqual((await find(sam))[0].audiobook, { status: "available", mine: false });
+  const repeat = await ask(zoe);
+  assert.equal(repeat.request.id, first.request.id);
+  assert.equal(repeat.request.status, "available");
+  const list = await call(zoe, "GET", "/requests");
+  assert.equal(list.requests[0].status, "available");
+  assert.equal(list.me.limit.left, first.me.limit.left);
+  settings({ autoSearch: true });
+  await app.autoSearch();
+  assert.equal(prowlarr.searches.length, 0);
+  assert.equal(qbit.torrents.length, 0);
+  assert.equal(app.store.item(wanted.id).note, "You already have this as The Titan's Curse");
+  await app.search(wanted.id);
+  assert.ok(prowlarr.searches.length);
+});
+
+test("My Requests uses series details added to Wanted after the request", async () => {
+  const listed = book("Compass and the Voyage");
+  const { app, ask, call } = await asking([listed]);
+  assert.equal((await ask(zoe)).request.status, "looking");
+  const series = { series: "Compass and the Stars", seriesId: "series:1", seriesNo: "3" };
+  app.store.updateBook(app.store.items()[0]!.id, { ...listed, ...series });
+  app.store.addItem("audiobook", book("The Voyage", series), "have", null);
+  assert.equal((await call(zoe, "GET", "/requests")).requests[0].status, "available");
+  assert.equal((await ask(zoe)).request.status, "available");
+});

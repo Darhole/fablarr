@@ -125,11 +125,12 @@ async function missingBooks(example, members, kind) {
   if (page !== location.hash || document.querySelector("dialog[open]")) return;
   if (!catalog.length) return toast("No series information found");
   const kinds = kind ? [kind] : [...new Set(members.map(item => item.kind))];
+  const sources = new Set(members.map(m => m.kind + m.sourceId));
   const missing = [];
   for (const book of sortBooks(catalog, "series")) {
     for (const format of kinds) {
       const item = owned(format, book);
-      if (item?.status === "have" || members.some(m => m.kind === format && m.sourceId === book.sourceId)) continue;
+      if (item?.status === "have" || sources.has(format + book.sourceId)) continue;
       const status = h("div", { class: "soft" }, kindName(format) + (item ? " · On your list" : " missing"));
       const action = item ? button("Details", () => bookDetails(item)) : addButton(format, book, () => {
         status.textContent = kindName(format) + " · On your list";
