@@ -38,7 +38,11 @@ Yes. Set one library and one download folder for each book type. Choose a naming
 
 ## Why is a book I own listed as missing, or shown as the wrong book?
 
-Fablarr works out what a scanned book is from its folder names, and that can go wrong. Open the book in **Library** and choose **Match book** to pick the right one. See [matching a book by hand](docs/using.md#match-a-book-by-hand).
+Fablarr works out what a scanned book is from its folder names, and that can go wrong. Open the book in **Library** and choose **Match book** to pick the right one. See [matching a book by hand](docs/using.md#match-a-book-by-hand). If it's the right book with a wrong title, series or number, choose **Edit details** instead.
+
+## Why does one series show up twice?
+
+Catalogues don't always use the same name for it. Open the one you don't want in **Library > Series** and choose **Merge series**. See [merging series](docs/using.md#edit-details-and-merge-series).
 
 ## Can audiobooks and ebooks live on different disks?
 
