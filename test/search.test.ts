@@ -8,7 +8,7 @@ import { App } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { Prowlarr } from "../src/prowlarr.ts";
 import { QBit } from "../src/qbit.ts";
-import { finish, tempDir, type FakeRelease } from "./fakes.ts";
+import { fakeProwlarr, finish, tempDir, type FakeRelease } from "./fakes.ts";
 import { book, harbor, serve, setup, serveApp } from "./setup.ts";
 
 const RESULTS: FakeRelease[] = [
@@ -16,6 +16,27 @@ const RESULTS: FakeRelease[] = [
   { title: "Tidewater 02 - The Glass Harbor by Mira J. Holloway (Tom Reyes) [M4B]", seeders: 80, file: "many.m4b" },
   { title: "The Glass Harbor by Mira J. Holloway [MP3]", seeders: 900, file: "mp3.mp3" },
 ];
+
+test("Prowlarr ebook searches include general Books and exclude other Books subcategories", async (t) => {
+  const release = (indexerId: number, title: string, ...ids: number[]) => ({
+    indexerId, title, file: title, seeders: 5, categories: ids.map(id => ({ id })),
+  });
+  const fake = await fakeProwlarr((_, categories) => [
+    ...(categories.includes("7000") ? [
+      release(1, "General", 7000),
+      release(1, "Local", 7000, 100035),
+      release(1, "Comic", 7030, 100094),
+      release(1, "Magazine", 7000, 7010),
+      release(1, "Mixed", 7000, 7020, 7030),
+    ] : []),
+    ...(categories.includes("7020") ? [release(2, "Ebook", 7020), release(2, "Bundle", 7020, 3030)] : []),
+    { title: "Unknown", file: "unknown", seeders: 5 },
+  ]);
+  t.after(() => { fake.close(); });
+  const client = new Prowlarr({ url: fake.url, apiKey: "test-key" }, false);
+  const found = await client.search({ kind: "ebook", title: "Harbor", authors: ["Mira"] }, () => [1, 2]);
+  assert.deepEqual(found.map(r => r.title), ["General", "Local", "Ebook", "Bundle", "Unknown"]);
+});
 
 test("searches, downloads the best match and imports it", async () => {
   const { app, cfg, qbit } = await setup(() => RESULTS);

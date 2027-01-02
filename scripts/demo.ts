@@ -7,8 +7,8 @@ import { fakeProwlarr, fakeQbit, finish, testConfig, type FakeTorrent } from "..
 
 const cfg = testConfig({ audibleUrl: "https://api.audible.com", openLibraryUrl: "https://openlibrary.org", appleUrl: "https://itunes.apple.com" });
 cfg.locked = process.env.LOCKED === "1"; // to see how it looks while locked
-const prowlarr = await fakeProwlarr((q, category) => {
-  const [good, other] = category === "7020" ? ["epub", "pdf"] : ["m4b", "mp3"];
+const prowlarr = await fakeProwlarr((q, categories) => {
+  const [good, other] = categories.includes("7020") ? ["epub", "pdf"] : ["m4b", "mp3"];
   return [
     { title: `${q} [ENG / ${good!.toUpperCase()}]`, seeders: 212, file: `${q} A.${good}` },
     { title: `${q} (Unabridged) [${good!.toUpperCase()}]`, seeders: 1840, file: `${q} B.${good}`, size: 612e6 },
