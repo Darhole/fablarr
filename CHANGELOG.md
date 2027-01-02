@@ -1,5 +1,9 @@
 # Fablarr changes
 
+## Unreleased
+
+- Ebook searches through Prowlarr now find books on indexers that only use the general Books category.
+
 ## 1.2.1
 
 - **Usenet through Prowlarr:** downloads work again with current versions of Prowlarr, which redirect every Usenet download to the indexer. Fablarr used to refuse. Torrent indexers with **Redirect** on work too. The indexer sees Fablarr's connection for these downloads, so check your setup if only Prowlarr uses a VPN.

@@ -58,6 +58,8 @@ A saved login is never shown again. Leave it blank to keep it. If you change a s
 
 **From Prowlarr:** in **Settings > Indexers**, tick the ones Fablarr may search and press **Save indexers**. Their connections and priorities are set in Prowlarr. Prowlarr always redirects Usenet downloads, and torrents if you turn on **Redirect** for the indexer. Fablarr then fetches the file from the indexer itself, so it needs to reach the indexer, which sees Fablarr's connection and not Prowlarr's. That matters if only Prowlarr uses a VPN.
 
+For ebooks, Fablarr searches both Books (`7000`) and EBook (`7020`) through Prowlarr. It skips results tagged with other Books subcategories, such as comics and magazines.
+
 **Added directly:** press **Add indexer**. Choose Torznab for torrents or Newznab for Usenet, and enter the address, the API path (usually `/api`) and the key. Check the category numbers with your indexer. Fablarr starts with `3030` for audiobooks and `7000,7020` for ebooks.
 
 A new indexer starts switched off, and so does one whose address, API path or type you change. Once Fablarr is [unlocked](#unlock-it), press **Test**, then **Edit** it and tick **Switched on**. Priority runs from 1 to 50. Editing or removing an indexer clears its saved results.

@@ -6,7 +6,12 @@ import { isPrivate, readBody, readJson } from "./http.ts";
 import { namesOf, splitEdition } from "./match.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
-const CATEGORY_ID: Record<Kind, number> = { audiobook: 3030, ebook: 7020 };
+const CATEGORY_IDS: Record<Kind, number[]> = { audiobook: [3030], ebook: [7000, 7020] };
+
+// Prowlarr expands Books to all its subcategories. Only other Books subcategories rule out an ebook.
+function ebookCategories(categories?: { id: number }[]): boolean {
+  return !categories || categories.every(({ id }) => id <= 7000 || id >= 8000 || id === 7020);
+}
 
 export interface Site {
   id: number;
@@ -85,11 +90,12 @@ export class Prowlarr {
     const siteIds = await sites(); // read each time, as one may just have been switched off
     if (!siteIds.length) throw new Error("No indexers are switched on in Settings");
     const q = new URLSearchParams({ query, type: "search", limit: "100" });
-    q.append("categories", String(CATEGORY_ID[kind]));
+    for (const id of CATEGORY_IDS[kind]) q.append("categories", String(id));
     for (const id of siteIds) q.append("indexerIds", String(id));
     const list: any[] = await this.#get(`/api/v1/search?${q}`, 90_000);
     const found = list
       .filter((r) => (r.protocol === "torrent" || r.protocol === "usenet") && siteIds.includes(r.indexerId))
+      .filter((r) => kind !== "ebook" || ebookCategories(r.categories))
       .map((r) => ({
         title: String(r.title).replaceAll(this.#key, "…").slice(0, 500),
         site: String(r.indexer),
