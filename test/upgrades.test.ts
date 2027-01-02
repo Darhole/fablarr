@@ -199,3 +199,32 @@ test("failed upgrades wait for the normal schedule", async () => {
   assert.equal(app.store.blocks().length, 1);
   assert.equal(prowlarr.searches.length, before);
 });
+
+test("a manual match keeps the download linked but stops an old upgrade replacing the book", async () => {
+  const { app, cfg, item, dir, layout, qbit } = await library();
+  await app.saveLayout(layout);
+  assert.ok(await app.upgrade(item.id));
+  await app.matchBook(item.id, { ...harbor, language: "English", sourceId: "another recording" });
+  await assert.rejects(app.upgrade(item.id), /eligible/);
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["new.m4b"]);
+  await app.checkDownloads();
+  assert.equal(app.store.downloads()[0]?.itemId, item.id);
+  assert.equal(app.store.downloads()[0]?.status, "attention");
+  assert.equal(readFileSync(dir + "/original.mp3", "utf8"), "old");
+  assert.equal(app.store.bin().length, 0);
+});
+
+test("restoring the copy from before an upgrade keeps the later catalogue correction", async () => {
+  const { app, cfg, item, dir, layout, qbit } = await library();
+  await app.saveLayout({ ...layout, deleteBooks: true });
+  assert.ok(await app.upgrade(item.id));
+  finish(qbit.torrents[0]!, cfg.mediaDir, cfg.qbitMediaDir, ["new.m4b"]);
+  await app.checkDownloads();
+  const original = app.store.bin()[0]!;
+  await app.matchBook(item.id, book("South"));
+  const preview = (await app.deleteBook(item.id))!;
+  await app.deleteBook(item.id, preview.token, true);
+  await app.restore(original.id);
+  assert.equal(readFileSync(dir + "/original.mp3", "utf8"), "old");
+  assert.deepEqual(app.store.items().map(b => [b.id, b.title, b.status]), [[item.id, "South", "have"]]);
+});

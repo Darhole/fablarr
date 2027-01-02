@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
 import { AlreadyOwned, publicMessage as message } from "./errors.ts";
-import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
+import { alreadyLinked, bookFacts, folderId, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
 import { Indexers, type Direct } from "./indexers.ts";
@@ -198,6 +198,7 @@ export class App {
     const dir = targetDir(this.cfg, { ...book, kind });
     const have = !this.connections.layoutProblem && folders(this.cfg, kind).naming !== "custom" && holdsBook(dir, kind);
     const same = have && this.store.items().find((i) => i.path === dir);
+    if (same && same.matchedFolder?.path === dir) throw new Error("Another book uses this folder. Rename it before adding this book");
     if (same) {
       this.store.joinWaiting(kind, book, same.id); // the same folder under a slightly different title
       return same;
@@ -218,18 +219,36 @@ export class App {
 
   #scan(): void {
     const paths = new Set<string>();
+    // A moved folder can still have its old name after a catalogue correction.
+    const moved = new Map<string, Item>();
+    const remember = (item: Item) => {
+      const folder = item.matchedFolder;
+      if (folder && (!item.path || item.path === folder.path)) moved.set(item.kind + folder.node, item);
+    };
     for (const item of this.store.items("attention")) {
-      if (item.note === "Its library folder is gone" && item.path?.startsWith(folders(this.cfg, item.kind).library + "/")
-          && holdsBook(item.path, item.kind)) this.store.updateItem(item.id, { status: "have", note: null });
+      const dir = item.note === "Its library folder is gone" ? item.path
+        : item.note === "Outside the current library folder" ? item.matchedFolder?.path : null;
+      if (!dir) continue;
+      if (dir.startsWith(folders(this.cfg, item.kind).library + "/") && holdsBook(dir, item.kind))
+        this.store.updateItem(item.id, { status: "have", path: dir, note: null });
+      else remember(item);
     }
     for (const item of this.store.items("have")) {
       if (!item.path) continue;
+      if (item.matchedFolder && !existsSync(item.path)) remember(item);
       if (item.path.startsWith(folders(this.cfg, item.kind).library + "/")) paths.add(item.path);
       else this.store.updateItem(item.id, { status: "attention", path: null, format: null, size: null, note: "Outside the current library folder" });
     }
     for (const kind of KINDS)
       for (const f of scanLibrary(this.cfg, kind, paths)) {
         if (paths.has(f.path)) continue;
+        const previous = moved.size ? moved.get(kind + folderId(f.path)) : null;
+        if (previous?.matchedFolder?.title === f.title) {
+          const book = { ...bookOf(previous), matchedFolder: { ...previous.matchedFolder, path: f.path } };
+          this.store.updateBook(previous.id, book);
+          this.store.updateItem(previous.id, { status: "have", path: f.path, note: null });
+          continue;
+        }
         const known = this.store.findItem(kind, { title: f.title, authors: [f.author] });
         if (known) {
           if (known.status !== "have" || !known.path || !existsSync(known.path)) this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
@@ -431,6 +450,12 @@ export class App {
         this.store.saveDownload({ ...d, itemId: null, status: "unmatched", note: null });
         this.#updateBookOf(d, { status: "wanted", note: null });
       }
+  }
+
+  matchBook(id: number, book: Book) {
+    return this.#oneAtATime(async () => {
+      this.store.matchBook(id, book);
+    });
   }
 
   setNarrator(itemId: number, narrator: string | null): void {

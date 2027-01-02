@@ -135,6 +135,56 @@ export function choose(item) {
   content.replaceChildren(empty("No saved versions."));
 }
 
+function editionRow(book, action) {
+  const { narrators } = book;
+  return h("li", { class: "choice-row choice-edition" }, cover(book),
+    h("div", { class: "grow" },
+      h("strong", {}, book.title),
+      book.subtitle && line(book.subtitle),
+      line(book.authors.join(", "), seriesText(book)),
+      line(narrators.length ? `Read by ${narrators.join(", ")}` : "Narrator unavailable"),
+      line(book.runtimeMin > 0 && runtime(book.runtimeMin), book.language, book.publisher, book.year),
+      book.description && h("details", {}, h("summary", {}, "Description"), h("p", {}, book.description)),
+      book.genres.length > 0 && line(book.genres.join(", "))),
+    action);
+}
+
+export function matchBook(item) {
+  const input = h("input", { type: "search", required: true, maxLength: 200, "aria-label": "Title, author or series",
+    value: [item.title, item.authors[0]].join(" ").slice(0, 200) });
+  const search = h("button", { class: "main" }, "Find");
+  const problem = h("p", { class: "warn choice-problem", role: "alert" });
+  const content = h("div", { class: "choice-content", "aria-live": "polite" });
+  const panel = h("div", { class: "choice-panel" }, bookHeading(item),
+    line("Choose the catalogue entry for these files. Your files and folder names stay the same."),
+    item.upgrade && line("Matching stops format upgrades for this copy."),
+    h("form", { class: "find", onsubmit: e => { e.preventDefault(); load(); } }, input, search), problem, content);
+
+  async function save(book) {
+    if (search.disabled || !isOpen(panel)) return;
+    search.disabled = true;
+    await submit(panel, problem, `/items/${item.id}/match`, { book }, "Matched to " + book.title + ".");
+    search.disabled = false;
+    if (problem.textContent) problem.scrollIntoView({ block: "nearest" });
+  }
+
+  async function load() {
+    const query = input.value.trim();
+    if (search.disabled || !query) return;
+    search.disabled = true;
+    problem.textContent = "";
+    await loadInto(content, notice("Looking for books…"), () => api("GET", "/find?editions&q=" + encodeURIComponent(query)),
+      books => content.replaceChildren(books.length ? rows(books, book => editionRow(book,
+        button("Match", () => save(book), { "aria-label": joined("Match " + book.title, book.subtitle, book.narrators.join(", "), book.year) })),
+        "rows choice-rows") : empty("No books found. Try another title or author.")), load);
+    search.disabled = false;
+  }
+
+  openDialog("Match book", panel);
+  input.focus();
+  input.select();
+}
+
 export function editions(item) {
   const path = `/items/${item.id}`;
   const content = h("div", { class: "choice-content" });
@@ -153,15 +203,7 @@ export function editions(item) {
   function row(book) {
     const { narrators } = book;
     const selected = book.sourceId === item.sourceId && narrators[0] === item.wantNarrator;
-    return h("li", { class: "choice-row choice-edition" }, cover(book),
-      h("div", { class: "grow" },
-        h("strong", {}, book.title),
-        book.subtitle && line(book.subtitle),
-        line(book.authors.join(", "), seriesText(book)),
-        line(narrators.length ? `Read by ${narrators.join(", ")}` : "Narrator unavailable"),
-        line(book.runtimeMin > 0 && runtime(book.runtimeMin), book.language, book.publisher, book.year),
-        book.description && h("details", {}, h("summary", {}, "Description"), h("p", {}, book.description)),
-        book.genres.length > 0 && line(book.genres.join(", "))),
+    return editionRow(book,
       selected ? h("span", { class: "choice-recommended" }, "Current edition")
         : button("Use edition", () => save(book), {
           disabled: !narrators.length,

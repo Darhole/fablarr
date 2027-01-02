@@ -81,10 +81,13 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
   const { files, stamp, size } = inspect(cfg, dir, kind);
   const main = files.filter(f => isBook(kind, f.name));
   const known = files.every(f => path.basename(f.name) === ".DS_Store" || store.knownFile(item.id, f.name, f.identity));
-  if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(item.title)) ||
+  const folderTitle = item.matchedFolder?.path === dir ? item.matchedFolder.title : item.title;
+  if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(folderTitle)) ||
       files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
     throw new Error("Cannot verify that this folder holds just one book");
-  const token = createHash("sha256").update(JSON.stringify([item.id, dir, stamp, folders(cfg, kind).bin])).digest("hex");
+  const evidence: unknown[] = [item.id, dir, stamp, folders(cfg, kind).bin];
+  if (item.matchedFolder) evidence.push(item.sourceId, item.title, item.authors);
+  const token = createHash("sha256").update(JSON.stringify(evidence)).digest("hex");
   return { dir, stamp, size, known, count: files.length, token };
 }
 
@@ -178,7 +181,7 @@ export function restore(cfg: Folders, store: Store, id: string) {
   const { library } = folders(cfg, kind);
   if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Error("Restore the original library first");
   checkDestination(library, to, kind, store, item.id);
-  const existing = store.exactItem(kind, item);
+  const existing = store.exactItem(kind, item) ?? store.itemIfThere(item.id);
   if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
   let parent = path.dirname(to);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
@@ -188,7 +191,7 @@ export function restore(cfg: Folders, store: Store, id: string) {
     const book = existing ?? store.restoreBook(item);
     store.updateItem(book.id, { status: "have", path: to, size: item.size, format: item.format, note: null });
     store.forgetEntry(id);
-    store.log("Restored " + item.title, book.id);
+    store.log("Restored " + book.title, book.id);
   });
 }
 
