@@ -81,7 +81,7 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **What it keeps.** Covers aren't stored; your browser loads them from the book catalogues. A book's search results go once it's in the library or off the list, or after 30 days, and only the latest 5,000 lines of history stay. A library of 5,000 books takes about 11 MB on disk. Direct XML replies are limited to 4 MB. Prowlarr results, client lists, NZBs and torrent files are refused past 20 MB, and Node, which runs Fablarr, may keep 512 MB in its main memory area. In all, Fablarr can use somewhat more.
 
-**Privacy.** Download and tracker links are kept out of the page. Unexpected errors are shown without their details.
+**Privacy.** Download and tracker links are kept out of the page. Once you've signed in, a message can name a file, folder or service address, without any login or key in it. Library Card, the setup page and the container's log get a shorter version without those. Any other unexpected error is shown without its details.
 
 **The page.** When Compose supplies no password and none is saved, the first visit requires the latest setup code from the server log. Other APIs and background tasks wait until setup finishes. The page checks a password on every request. Fablarr saves a salted scrypt hash and remembers a verified sign-in with a temporary key in memory. Wrong guesses are slowed down. Text from other services is never treated as code.
 

@@ -2,7 +2,7 @@ import { RateLimit } from "./indexers.ts";
 // Talks to Prowlarr, and follows its redirects to fetch a file. Nothing here knows any particular site.
 import { createHash } from "node:crypto";
 import { Locked, type Config } from "./config.ts";
-import { isPrivate, readBody, readJson } from "./http.ts";
+import { isPrivate, readBody, readJson, unreachable } from "./http.ts";
 import { namesOf, splitEdition } from "./match.ts";
 import type { Item, Kind, Release } from "./types.ts";
 
@@ -42,15 +42,15 @@ export class Prowlarr {
   }
 
   async #get(path: string, timeout: number): Promise<any> {
-    if (!this.#key) throw new Error("Prowlarr isn't connected yet");
+    if (!this.#key) throw new Error("Prowlarr isn't connected yet. Set it up in Settings > Indexers");
     let res: Response;
     try {
       res = await fetch(this.#url + path, { redirect: "error", headers: { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(timeout) });
-    } catch {
-      throw new Error("Couldn't reach Prowlarr");
+    } catch (e) {
+      throw unreachable("Prowlarr", this.#url, e);
     }
     if (!res.ok && (res.status === 429 || res.headers.has("retry-after"))) throw new RateLimit(res);
-    if (res.status === 401) throw new Error("Prowlarr refused the API key");
+    if (res.status === 401) throw new Error("Prowlarr refused the API key. Copy it again from Prowlarr's Settings > General");
     if (!res.ok) throw new Error(`Prowlarr answered with error ${res.status}`);
     try {
       return await readJson(res);
@@ -61,7 +61,7 @@ export class Prowlarr {
 
   async test() {
     const status = await this.#get("/api/v1/system/status", 15_000);
-    if (!status?.version) throw new Error("Check the Prowlarr address. Expected its system status");
+    if (!status?.version) throw new Error("That address answered, but not the way Prowlarr does. Check it, including any URL base");
   }
 
   /** Prowlarr answers from its own records without contacting the indexers. */
@@ -122,7 +122,7 @@ export class Prowlarr {
   }
 
   /** Gets a torrent or NZB, from Prowlarr or from wherever it redirects to. It always does that for Usenet. */
-  async fetchTorrent(url: string, check?: () => void | Promise<void>): Promise<{ file: Buffer } | { magnet: string }> {
+  async fetchTorrent(url: string, check?: () => void | Promise<void>, site = "the indexer"): Promise<{ file: Buffer } | { magnet: string }> {
     if (this.#locked) throw new Locked();
     if (!this.#throughProwlarr(url)) throw new Error("The download link doesn't go through Prowlarr");
     let left = false;
@@ -130,18 +130,20 @@ export class Prowlarr {
       await check?.();
       if (url.startsWith("magnet:")) return { magnet: url };
       // The indexer's link can hold a private key, so it never goes in a message.
-      const from = left ? "the indexer" : "Prowlarr";
+      const failed = (status?: number) => new Error(left ? `Couldn't get the file from ${site}${status ? ` (error ${status})` : ""}. Check that your account there has downloads left`
+        : status === 401 ? "Prowlarr refused the API key. Copy it again from Prowlarr's Settings > General"
+        : `Prowlarr couldn't get the file from ${site}${status ? ` (error ${status})` : ""}. Prowlarr's log may say why`);
       let res: Response;
       try {
         res = await fetch(url, { redirect: "manual", headers: left ? {} : { "X-Api-Key": this.#key }, signal: AbortSignal.timeout(60_000) });
       } catch {
-        throw new Error(`Couldn't get the file from ${from}`);
+        throw left ? failed() : new Error(`Prowlarr didn't answer when asked for the file from ${site}. Check that it's running`);
       }
       if (res.ok) return { file: await readBody(res) };
       await res.body?.cancel();
       if (res.status === 429 || res.headers.has("retry-after")) throw new RateLimit(res);
       const to = res.headers.get("location");
-      if (!to || res.status < 300 || res.status >= 400) throw new Error(`Couldn't get the file from ${from} (error ${res.status})`);
+      if (!to || res.status < 300 || res.status >= 400) throw failed(res.status);
       const next = URL.canParse(to, url) ? new URL(to, url).href : "";
       const inside = this.#throughProwlarr(next);
       // An indexer must not be able to send Fablarr back into Prowlarr.
@@ -149,7 +151,7 @@ export class Prowlarr {
       left ||= !inside;
       // Nor to anything else at home, unless it's an indexer's own address in Prowlarr.
       if (!next.startsWith("magnet:") && !inside && !this.#origins.has(new URL(next).origin)) {
-        const home = await isPrivate(next).catch(() => { throw new Error("Couldn't find the indexer's address"); });
+        const home = await isPrivate(next).catch(() => { throw new Error(`Couldn't look up the address of ${site}. Check Fablarr's internet connection and DNS`); });
         if (home) throw new Error("The download link leads to a private address that isn't an indexer in Prowlarr");
       }
       url = next;

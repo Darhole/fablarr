@@ -1,6 +1,6 @@
 import { forever } from "./seeding.ts";
 import { Locked, type Config } from "./config.ts";
-import { readBody, readJson } from "./http.ts";
+import { readBody, readJson, unreachable } from "./http.ts";
 
 import type { Torrent, TorrentFile } from "./download.ts";
 
@@ -15,10 +15,10 @@ export class QBit {
 
   async #login(): Promise<void> {
     const { username, password } = this.#cfg;
-    if (!username) throw new Error("qBittorrent isn't connected yet");
+    if (!username) throw new Error("qBittorrent isn't connected yet. Set it up in Settings > Download Clients");
     const res = await this.#send("/api/v2/auth/login", { method: "POST", body: new URLSearchParams({ username, password }) });
     const cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]!).join("; ");
-    if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails." || !cookie) throw new Error("qBittorrent refused the login");
+    if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails." || !cookie) throw new Error("qBittorrent refused the login. Check it in Settings > Download Clients");
     this.#cookie = cookie;
   }
 
@@ -28,8 +28,8 @@ export class QBit {
     else if (this.#cookie) headers.Cookie = this.#cookie;
     try {
       return await fetch(this.#cfg.url + path, { ...init, redirect: "error", headers, signal: AbortSignal.timeout(20_000) });
-    } catch {
-      throw new Error("Couldn't reach qBittorrent");
+    } catch (e) {
+      throw unreachable("qBittorrent", this.#cfg.url, e);
     }
   }
 
@@ -42,7 +42,7 @@ export class QBit {
       await check?.();
       res = await this.#send(path, init);
     }
-    if (res.status === 401 || res.status === 403) throw new Error("qBittorrent refused the login");
+    if (res.status === 401 || res.status === 403) throw new Error("qBittorrent refused the login. Check it in Settings > Download Clients");
     return res;
   }
 
@@ -59,7 +59,7 @@ export class QBit {
   async test() {
     const res = await this.#call("/api/v2/app/version");
     if (!res.ok || !/^v?\d+\./.test((await readBody(res, 4096)).toString()))
-      throw new Error("Check the qBittorrent address. Expected its version");
+      throw new Error("That address answered, but not the way qBittorrent does. Check the Web UI address");
   }
 
   async missingCategories(names: string[]) {
@@ -123,6 +123,6 @@ export class QBit {
       if (rules.mode === "limits") form.set("shareLimitsMode", "MatchAny");
     }
     const res = await this.#call("/api/v2/torrents/add", { method: "POST", body: form }, check);
-    if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails.") throw new Error("qBittorrent didn't accept the torrent");
+    if (!res.ok || (await readBody(res, 4096)).toString().trim() === "Fails.") throw new Error(`qBittorrent didn't accept the torrent${res.ok ? "" : ` (error ${res.status})`}. It may already have it. qBittorrent's own log may say why`);
   }
 }

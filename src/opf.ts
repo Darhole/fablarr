@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { Detailed } from "./errors.ts";
 import { bookFacts, bookFiles, holdsOthers, isBook, looksLikeOne } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
 import type { Store } from "./store.ts";
@@ -82,7 +83,7 @@ export function finishOpf(cfg: Folders, store: Store) {
   const { itemId, library, dir, temp, text, before } = plan;
   // Its disk may be away. Don't wait for a library that's no longer in Settings.
   if (!lstatSync(dir, { throwIfNoEntry: false }) && kinds.some((k) => folders(cfg, k).library === library) &&
-      !(lstatSync(library, { throwIfNoEntry: false }) && readdirSync(library).length)) throw new Error(`${library} is missing or empty. Check its disk`);
+      !(lstatSync(library, { throwIfNoEntry: false }) && readdirSync(library).length)) throw new Detailed("The library is missing or empty", `Check ${library} and its disk`);
   // The plan was saved first and the name is random, so this can only be ours.
   if (lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp);
   const file = path.join(dir, opfFile);

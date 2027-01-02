@@ -1,3 +1,4 @@
+import { Detailed } from "./errors.ts";
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 
@@ -22,6 +23,22 @@ export async function readBody(res: Response, max = 20_000_000): Promise<Buffer>
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+/** Says which address didn't answer. Only the origin, as the rest could hold a login or key. */
+export function unreachable(name: string, url: string, e: unknown) {
+  const origin = URL.canParse(url) ? new URL(url).origin : "its address";
+  const { name: kind, cause } = (e ?? {}) as { name?: string; cause?: { message?: string } };
+  const local = URL.canParse(url) && /^(localhost|127\..*|\[::1\])$/.test(new URL(url).hostname);
+  return new Detailed(`Couldn't reach ${name}`, kind === "TimeoutError" ? `${origin} took too long to answer`
+    : cause?.message === "unexpected redirect" ? `${origin} sent Fablarr to another address. Enter the one it ends up at`
+    : `Nothing usable answered at ${origin}. ${local ? "In Docker, that's Fablarr's own container. Try host.docker.internal, or the other container's name" : "Check the address, and that it's running"}`);
+}
+
+const REASONS = new Set(["api key incorrect", "api key required", "access denied", "duplicate torrent", "invalid or corrupt torrent file"]);
+/** A service's own reason, if it's a known one. Anything else could hold an address or a key. */
+export function said(reason: unknown) {
+  return typeof reason === "string" && REASONS.has(reason.trim().toLowerCase()) ? ": " + reason.trim() : "";
 }
 
 export const readJson = async (res: Response): Promise<any> => JSON.parse((await readBody(res)).toString("utf8"));

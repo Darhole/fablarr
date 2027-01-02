@@ -1,6 +1,7 @@
 import { clientJoin, clientPath, clientRelative, clientRoot, windows } from "./client-path.ts";
 import { accessSync, constants, lstatSync } from "node:fs";
 import path from "node:path";
+import { Detailed, ownerMessage } from "./errors.ts";
 import { FORMATS } from "./match.ts";
 import { CATEGORY, type Config } from "./config.ts";
 import { defaults, patterns } from "./naming.ts";
@@ -83,28 +84,32 @@ export function realFolder(root: string, dir: string) {
   if (!dir.startsWith(current + "/")) throw new Error("Choose a folder inside the media folder");
   for (const part of path.relative(current, dir).split(path.sep)) {
     current = path.join(current, part);
-    if (!lstatSync(current).isDirectory()) throw new Error("Use real folders, without symbolic links");
+    if (!lstatSync(current).isDirectory()) throw new Detailed("Use real folders, without symbolic links", `${current} isn't one`);
   }
   return lstatSync(current);
 }
 
 export function folderProblem(cfg: Folders & Partial<Pick<Config, "qbit" | "usenet">>) {
-  const problems = [];
+  const problems = [], missing = [];
   const torrents = cfg.qbit?.username || cfg.qbit?.apiKey || cfg.qbit?.password;
   const links = (torrents || !cfg.usenet) && (cfg.layout?.torrent ?? "link") === "link"
     || cfg.usenet && (cfg.layout?.usenet ?? "link") === "link";
   for (const kind of kinds) {
     const { library, downloads } = folders(cfg, kind);
-    try {
-      const source = realFolder(cfg.mediaDir, downloads);
-      const target = realFolder(cfg.mediaDir, library);
-      accessSync(downloads, constants.R_OK | constants.X_OK);
-      accessSync(library, constants.R_OK | constants.W_OK | constants.X_OK);
+    const found = [];
+    for (const [dir, use] of [[downloads, constants.R_OK | constants.X_OK], [library, constants.R_OK | constants.W_OK | constants.X_OK]] as const) try {
+      found.push(realFolder(cfg.mediaDir, dir));
+      accessSync(dir, use);
+    } catch (e: any) {
+      if (e.code === "ENOENT") missing.push(dir);
+      else problems.push(ownerMessage(e));
+    }
+    const [source, target] = found;
+    if (source && target) {
       if (links && source.dev !== target.dev) problems.push(`${library} and ${downloads} must share a filesystem`);
       if (source.dev === target.dev && source.ino === target.ino) problems.push("Library and downloads must be separate");
-    } catch {
-      problems.push(`Check ${downloads} and ${library}. Use real, readable folders and a writable library`);
     }
   }
+  if (missing.length) problems.unshift(`Fablarr can't find ${missing.join(" or ")}. Check the folders in Settings > Media Management, and that compose.yml gives Fablarr the same files`);
   return problems.join(". ") || null;
 }

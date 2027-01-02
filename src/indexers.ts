@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { Locked } from "./config.ts";
-import { AlreadyOwned, publicMessage } from "./errors.ts";
-import { address, readBody } from "./http.ts";
+import { AlreadyOwned, ownerMessage } from "./errors.ts";
+import { address, readBody, unreachable } from "./http.ts";
 import { xml } from "./xml.ts";
 import type { Kind, Release } from "./types.ts";
 
@@ -78,7 +78,7 @@ export class Indexers {
       const delay = count > 1 || e instanceof RateLimit ? Math.min(3600, 30 * 2 ** (count - 1)) : 0;
       const until = Math.max(Date.now() + delay * 1000, e instanceof RateLimit ? e.until : 0);
       this.#failures.set(id, { count, until });
-      this.problems[id] = publicMessage(e) + (delay ? " · paused until " + new Date(until).toISOString() : "");
+      this.problems[id] = ownerMessage(e) + (delay ? " · paused until " + new Date(until).toISOString() : "");
     };
     try {
       const result = await task(warn);
@@ -97,19 +97,19 @@ export class Indexers {
     const origin = new URL(d.url).origin;
     const signal = AbortSignal.timeout(60_000);
     for (let hop = 0; hop <= 4; hop++) {
-      if (!safeLink(url, d)) throw new Error("The link leaves this indexer");
+      if (!safeLink(url, d)) throw new Error("The download link leaves this indexer's address, so Fablarr didn't follow it. Adding the indexer through Prowlarr may work");
       if (url.startsWith("magnet:")) return { magnet: url };
       const delay = () => (this.#next.get(origin) ?? 0) - Date.now();
       while (delay() > 0) await wait(delay(), undefined, { signal });
       this.#ready(d.id);
       check();
       this.#next.set(origin, Date.now() + 2000);
-      const res = await fetch(url, { redirect: "manual", signal }).catch(() => { throw new Error("Couldn't reach the indexer"); });
+      const res = await fetch(url, { redirect: "manual", signal }).catch(e => { throw unreachable("the indexer", d.url, e); });
       if (res.ok) return { file: await readBody(res, download ? 20_000_000 : 4_000_000) };
       await res.body?.cancel();
       if (res.status === 429 || res.headers.has("retry-after")) throw new RateLimit(res);
       const to = res.headers.get("location");
-      if (!download || !to || res.status < 300 || res.status >= 400) throw new Error("Indexer returned HTTP " + res.status);
+      if (!download || !to || res.status < 300 || res.status >= 400) throw new Error(`The indexer answered with error ${res.status}. Check its address, API path and key`);
       url = new URL(to, url).href;
     }
     throw new Error("Too many redirects");
@@ -126,7 +126,7 @@ export class Indexers {
       url.searchParams.set("limit", "100");
     }
     const answer = await this.request(d, url.href, check);
-    if (!("file" in answer)) throw new Error("Expected XML");
+    if (!("file" in answer)) throw new Error("The indexer sent a magnet link instead of results. Check the API path");
     return parseResults(d, answer.file, !search);
   }
 }
@@ -171,7 +171,7 @@ export function parseResults(d: Direct, data: Buffer, caps = false) {
       grabs: /^\d{1,9}$/.test(grabs ?? "") ? Number(grabs) : null,
       published: posted || Date.parse(pubDate ?? "") || null, seeders: d.protocol === "torrent" && /^\d+$/.test(seeders ?? "") ? Number(seeders) : null });
   });
-  if (root !== (caps ? "caps" : "rss")) throw new Error(caps ? "Expected indexer capabilities" : "Expected RSS results");
-  if (refused && !results.length) throw new Error("No download links go through this indexer");
+  if (root !== (caps ? "caps" : "rss")) throw new Error("The indexer's answer isn't what Torznab or Newznab sends. Check the address and API path");
+  if (refused && !results.length) throw new Error("This indexer's download links lead to another address, which Fablarr doesn't follow. Adding it through Prowlarr may work");
   return results;
 }

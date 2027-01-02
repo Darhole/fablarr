@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { gzipSync } from "node:zlib";
-import { publicMessage } from "./errors.ts";
+import { ownerMessage, publicMessage } from "./errors.ts";
 import { indexer } from "./indexers.ts";
 import type { App } from "./app.ts";
 import { bookKey, kindsOf } from "./lookup.ts";
@@ -354,6 +354,7 @@ export function createWebServer(app: App): Server {
 
   return createServer(async (req, res) => {
     const json = (status: number, value: unknown) => send(req, res, status, "application/json", JSON.stringify(value ?? null));
+    let owner = false;
     try {
       const url = new URL(req.url ?? "/", "http://app");
       const refused = await refuse(req, url);
@@ -366,6 +367,7 @@ export function createWebServer(app: App): Server {
         return json(200, null);
       }
       if (url.pathname.startsWith(REQUEST_API)) return json(200, await requestApi(req, url));
+      owner = url.pathname.startsWith("/api/") && !app.password.code; // past the password check
       if (url.pathname.startsWith("/api/")) return json(200, await api(req, url));
       const page = req.method === "GET" ? pageFile(url.pathname) : null;
       if (!page) return json(404, { error: "Not found" });
@@ -373,7 +375,7 @@ export function createWebServer(app: App): Server {
         return send(req, res, 200, page.type, readFileSync(new URL("../public/setup.html", import.meta.url)));
       send(req, res, 200, page.type, readFileSync(page.file));
     } catch (e) {
-      json(e instanceof Refused ? e.status : 400, { error: publicMessage(e) });
+      json(e instanceof Refused ? e.status : 400, { error: owner ? ownerMessage(e) : publicMessage(e) });
     }
   });
 }

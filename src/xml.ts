@@ -14,7 +14,7 @@ interface Element {
 
 /** Visits elements as they close. Keeps only the current branch in memory. */
 export function xml(data: Buffer | string, visit: (element: Element, parent: Element | undefined, end: number) => void) {
-  const bad = new Error("Expected valid XML without a DTD");
+  const bad = new Error("That answer wasn't valid. It may be a login or error page instead. Check the address and API path");
   const input = typeof data === "string" ? data : new TextDecoder("utf-8", { fatal: true }).decode(data);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(input)) throw bad;
   const stack: Element[] = [];

@@ -353,13 +353,16 @@ Start with **Test** under the affected connection. A successful test checks the 
 | Media paths changed | Check the mount and `MEDIA_DIR`. In **Media Management**, correct all four paths and press **Save Media Management** to resume imports and automatic searches. |
 | Transmission has both book labels | Remove the extra label from the job. Fablarr pauses client checks until each job has at most one book label. |
 | rTorrent rejects a path or label | Use letters A–Z, digits, dots, underscores and hyphens in each path component and label. Avoid spaces. |
-| "The download isn't in the media folder" | Compare the job’s actual save path with [Remote Path Mappings](#remote-path-mappings). An automatic move after completion can change that path. |
+| "Fablarr can't find this download at…" | Look for the file at the path in the message, from inside Fablarr's container. If it isn't there, **Download folder**, [Remote Path Mappings](#remote-path-mappings) or the folders in `compose.yml` lead somewhere else than the client's save path, which the message also shows. |
+| "The download isn't in the media folder" | The message shows where the client saved it and where Fablarr expected it. Correct [Remote Path Mappings](#remote-path-mappings), or the folder in the client. An automatic move after completion can change that path. |
 | "Use a full client path such as…" | Enter the whole path, as the client shows it: `/data/Downloads`, `D:\Media\Downloads` or `\\server\share\Downloads`. It can't contain `..` |
 | "This download is a rar" or "This rar needs its own torrent folder" | Fablarr can't open rar files. See [zip and rar files](using.md#zip-and-rar-files). |
 | "Unfinished copy in the library" | An import was cut off. [Restart Fablarr](../FAQ.md#what-do-i-do-with-an-unfinished-copy) to clear it up. |
 | "Hard links need a shared disk and mount with hard link support" | Mount the folder that holds both the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. On Linux, also check who owns the downloaded files. |
-| Import fails with `EACCES` | Check the account in `compose.yml`, and that it can read the downloads and write to the library. |
+| "Fablarr isn't allowed to use…" | Check that the account in `compose.yml` owns the folder in the message, or can read the downloads and write to the library. |
+| "Nothing usable answered at…" | Use an address the container can reach. Inside it, `localhost` is Fablarr itself. |
+| "Prowlarr couldn't get the file from…" | Prowlarr answered with the error in the message instead of the file. Look in Prowlarr's log first. If it blames the indexer, check that your account there works and has downloads left. If Prowlarr is behind a proxy, check that the proxy lets Fablarr through. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
 | "Prowlarr is set to redirect for this indexer" | Update Fablarr. Version 1.2.0 and earlier can't follow redirects, which Prowlarr always uses for Usenet. |
 | "The download link leads to a private address that isn't an indexer in Prowlarr" | If the indexer runs at home, such as NZBHydra, make its download links use the same address and port you gave Prowlarr. |
-| "Couldn't get the file from the indexer" | Prowlarr [redirected the download](#indexers). Check that Fablarr's container can reach the indexer, and that your account there has downloads left. |
+| "Couldn't get the file from…" | Prowlarr [redirected the download](#indexers). Check that Fablarr's container can reach the indexer, and that your account there has downloads left. |

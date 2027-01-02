@@ -5,6 +5,7 @@ import { norm } from "./match.ts";
 import { checkDestination, isBook } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
 import { identity, nodeId } from "./transfer.ts";
+import { Detailed, ownerMessage } from "./errors.ts";
 import { opfFile } from "./opf.ts";
 import type { Store } from "./store.ts";
 import type { Item, Kind } from "./types.ts";
@@ -30,7 +31,7 @@ export function binFolder(cfg: Folders, kind: Kind) {
   if (!bin) throw new Error("Set up the recycle bin in Media Management first");
   const book = realFolder(cfg.mediaDir, library);
   const trash = realFolder(cfg.mediaDir, bin);
-  if (book.dev !== trash.dev || book.ino === trash.ino) throw new Error("Use a separate recycle bin on the library disk");
+  if (book.dev !== trash.dev || book.ino === trash.ino) throw new Detailed("Use a separate recycle bin on the library disk", `${bin} has to be on the same disk and mount as ${library}, in a folder of its own`);
   for (const k of kinds) {
     const f = folders(cfg, k);
     for (const dir of [f.library, f.downloads, ...(k !== kind && f.bin ? [f.bin] : [])]) {
@@ -57,11 +58,11 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
     for (const name of readdirSync(folder).sort()) {
       const file = path.join(folder, name);
       const s = lstatSync(file);
-      if (s.dev !== root.dev) throw new Error("A book must be on one disk");
+      if (s.dev !== root.dev) throw new Detailed("A book must be on one disk", `Check ${file}`);
       if (folder === dir && s.isDirectory() && /^(disc|disk|cd|part|pt)[ ._-]*\d+$/i.test(name)) dirs.push(file);
       else {
         if (!s.isFile() || !(isBook(kind, name) || /\.(jpg|jpeg|png|cue|nfo|opf|pdf)$/i.test(name) || name === ".DS_Store"))
-          throw new Error("Extra folder, unrecognized file or symbolic link. Check this book by hand");
+          throw new Detailed("Extra folder, unrecognized file or symbolic link", `Fablarr doesn't know what ${file} is, so it left the book alone. Check it by hand`);
         nodes.set(file, nodeId(file));
         files.push({ name: path.relative(dir, file), identity: identity(file) });
         size += s.size;
@@ -86,7 +87,7 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
   const folderTitle = item.matchedFolder?.path === dir ? item.matchedFolder.title : item.title;
   if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(folderTitle)) ||
       files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
-    throw new Error("Cannot verify that this folder holds just one book");
+    throw new Detailed("Fablarr can't be sure this folder holds only this book", `It won't delete or replace ${dir}. Check it by hand`);
   // Fablarr may write its own metadata.opf between a preview and a click, or while an upgrade downloads.
   const own = files.find(f => f.name === opfFile && store.wroteOpf(f.identity));
   const evidence: unknown[] = [item.id, dir, own ? digest(manifest.filter(f => f !== JSON.stringify(own))) : stamp, folders(cfg, kind).bin];
@@ -100,15 +101,15 @@ function inside(cfg: Folders, move: Move) {
   const bin = binFolder(cfg, move.kind);
   for (const file of [move.from, move.to]) {
     if (path.resolve(file) !== file || (!file.startsWith(library + "/") && path.dirname(file) !== bin))
-      throw new Error("Restore the previous library and recycle bin paths");
+      throw new Detailed("The library or recycle bin folder has changed", `Set them back in Settings > Media Management, so they include ${file}`);
     realFolder(cfg.mediaDir, path.dirname(file));
   }
 }
 
 function moveFolder(cfg: Folders, move: Move) {
   inside(cfg, move);
-  if (lstatSync(move.to, { throwIfNoEntry: false })) throw new Error("That folder already exists");
-  if (inspect(cfg, move.from, move.kind).stamp !== move.stamp) throw new Error("The book changed. Check its files");
+  if (lstatSync(move.to, { throwIfNoEntry: false })) throw new Detailed("That folder already exists", `Check ${move.to}`);
+  if (inspect(cfg, move.from, move.kind).stamp !== move.stamp) throw new Detailed("The book's files changed while Fablarr was working", `Check ${move.from}, then try again`);
   renameSync(move.from, move.to);
 }
 
@@ -149,8 +150,8 @@ function run(cfg: Folders, store: Store, moves: Move[], finish: () => void) {
 
 export function recycle(cfg: Folders, store: Store, item: Item, token: string, finish: () => void, replacement?: string) {
   const { dir, stamp, token: current, known } = ownBook(cfg, store, item);
-  if (replacement && !known) throw new Error("Cannot verify the current edition");
-  if (current !== token) throw new Error("The book or settings changed. Check again");
+  if (replacement && !known) throw new Error("Fablarr can't tell which edition you have, so it won't replace it");
+  if (current !== token) throw new Error("The book or settings changed since you opened this. Close it and try again");
   const { kind } = item;
   const id = new Date().toISOString().slice(0, 10) + "-" + randomUUID();
   const file = path.join(binFolder(cfg, kind), id);
@@ -165,14 +166,14 @@ export function recycle(cfg: Folders, store: Store, item: Item, token: string, f
 function checkPath(cfg: Folders, entry: Entry) {
   const { item, file, id } = entry;
   if (!/^\d{4}-\d\d-\d\d-[a-f0-9-]{36}$/.test(id) || file !== path.join(binFolder(cfg, item.kind), id))
-    throw new Error("Restore the original recycle bin path");
+    throw new Detailed("The recycle bin folder has changed", `This book is in ${file}. Set the bin back to ${path.dirname(file)} in Settings > Media Management`);
 }
 
 function recorded(cfg: Folders, entry: Entry) {
   checkPath(cfg, entry);
   const { file, item, stamp } = entry;
   const tree = inspect(cfg, file, item.kind);
-  if (tree.stamp !== stamp) throw new Error("This recycled book changed. Check it by hand");
+  if (tree.stamp !== stamp) throw new Detailed("This recycled book changed", `Check ${file} by hand`);
   return tree;
 }
 
@@ -183,7 +184,7 @@ export function restore(cfg: Folders, store: Store, id: string) {
   const { item, file, stamp } = entry;
   const { kind, path: to } = item;
   const { library } = folders(cfg, kind);
-  if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Error("Restore the original library first");
+  if (!to || path.resolve(to) !== to || !to.startsWith(library + "/")) throw new Detailed("The library folder has changed", `This book came from ${to}. Set the library back in Settings > Media Management to restore it`);
   checkDestination(library, to, kind, store, item.id);
   const existing = store.exactItem(kind, item) ?? store.itemIfThere(item.id);
   if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
@@ -222,7 +223,7 @@ export function expire(cfg: Folders, store: Store, now = Date.now()) {
       const tree = entry.expiring ? inspect(cfg, entry.file, entry.item.kind) : recorded(cfg, entry);
       if (entry.expiring) {
         const expected = new Set(entry.expiring);
-        if (!tree.manifest.every(f => expected.has(f))) throw new Error("A recycled file changed during expiry");
+        if (!tree.manifest.every(f => expected.has(f))) throw new Detailed("A recycled file changed, so Fablarr stopped deleting this book", `Check ${entry.file}`);
       } else {
         entry.expiring = tree.manifest;
         store.recycle(entry);
@@ -230,21 +231,21 @@ export function expire(cfg: Folders, store: Store, now = Date.now()) {
       for (const f of tree.files) {
         const file = path.join(entry.file, f.name);
         realFolder(cfg.mediaDir, path.dirname(file));
-        if (identity(file) !== f.identity || nodeId(file) !== tree.nodes.get(file)) throw new Error("A recycled file changed during expiry");
+        if (identity(file) !== f.identity || nodeId(file) !== tree.nodes.get(file)) throw new Detailed("A recycled file changed, so Fablarr stopped deleting this book", `Check ${entry.file}`);
         unlinkSync(file);
       }
       for (const d of tree.dirs.reverse()) {
         realFolder(cfg.mediaDir, d);
-        if (nodeId(d) !== tree.nodes.get(d)) throw new Error("A recycled folder changed during expiry");
+        if (nodeId(d) !== tree.nodes.get(d)) throw new Detailed("A recycled folder changed, so Fablarr stopped deleting this book", `Check ${d}`);
         rmdirSync(d);
       }
       store.forgetEntry(entry.id);
       store.log("Expired from recycle bin: " + entry.item.title);
     } catch (e) {
-      const problem = e instanceof Error && !("code" in e) ? e.message : "Check the bin folder and permissions";
+      const problem = ownerMessage(e);
       problems.push(entry.item.title + " — " + problem);
       if (entry.problem !== problem) store.recycle({ ...entry, problem });
     }
   }
-  if (problems.length) throw new Error(problems.join(". "));
+  if (problems.length) throw new Detailed("Some books couldn't be deleted", problems.join(". "));
 }

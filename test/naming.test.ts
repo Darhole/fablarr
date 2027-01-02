@@ -58,7 +58,7 @@ test("rename refuses a stale preview, linked folder or occupied target without c
   writeFileSync(dir + "/b.epub", "second");
   assert.throws(() => renameBook(cfg, app.store, id, preview.token), /Preview/);
   symlinkSync(cfg.mediaDir, dir + "/outside");
-  assert.throws(() => renameBook(cfg, app.store, id), /links/);
+  assert.throws(() => renameBook(cfg, app.store, id), /folder, hidden file or link|Use real folders/);
   mkdirSync(preview.target);
   assert.throws(() => renameBook(cfg, app.store, id), /already exists/);
   assert.equal(readFileSync(dir + "/a.epub", "utf8"), "first");
