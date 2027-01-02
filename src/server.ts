@@ -367,7 +367,7 @@ export function createWebServer(app: App): Server {
         return json(200, null);
       }
       if (url.pathname.startsWith(REQUEST_API)) return json(200, await requestApi(req, url));
-      owner = true; // only the page's password gets this far
+      owner = url.pathname.startsWith("/api/") && !app.password.code; // past the password check
       if (url.pathname.startsWith("/api/")) return json(200, await api(req, url));
       const page = req.method === "GET" ? pageFile(url.pathname) : null;
       if (!page) return json(404, { error: "Not found" });

@@ -94,7 +94,7 @@ export function client(cfg: Config): Client {
 
   async function transmission(method: string, args: object, check?: () => void) {
     const answer = read(await post(JSON.stringify({ method, arguments: args }), false, true, check));
-    if (answer.result !== "success") throw new Error("Transmission refused the request" + said(answer.result, username, password));
+    if (answer.result !== "success") throw new Error("Transmission refused the request" + said(answer.result));
     return answer.arguments;
   }
 

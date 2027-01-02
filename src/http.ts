@@ -35,10 +35,10 @@ export function unreachable(name: string, url: string, e: unknown) {
     : `Nothing usable answered at ${origin}. ${local ? "In Docker, that's Fablarr's own container. Try host.docker.internal, or the other container's name" : "Check the address, and that it's running"}`);
 }
 
-/** A service's own reason, if it's plain text without an address or a secret. */
-export function said(reason: unknown, ...secrets: string[]) {
-  return typeof reason === "string" && /^[\w .,;:'’()-]{3,150}$/.test(reason) && !/https?:|www\./i.test(reason) &&
-    !secrets.some(s => s && reason.includes(s)) ? `: ${reason.trim().replace(/\.$/, "")}` : "";
+const REASONS = new Set(["api key incorrect", "api key required", "access denied", "duplicate torrent", "invalid or corrupt torrent file"]);
+/** A service's own reason, if it's a known one. Anything else could hold an address or a key. */
+export function said(reason: unknown) {
+  return typeof reason === "string" && REASONS.has(reason.trim().toLowerCase()) ? ": " + reason.trim() : "";
 }
 
 export const readJson = async (res: Response): Promise<any> => JSON.parse((await readBody(res)).toString("utf8"));

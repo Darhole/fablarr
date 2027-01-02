@@ -43,9 +43,9 @@ export interface Plan {
 
 export const createdAt = (dir: string) => String(lstatSync(dir, { bigint: true }).birthtimeNs);
 
-const gigabytes = (n: bigint) => (Number(n) / 1e9).toFixed(1) + " GB";
+const amount = (n: bigint) => n >= 1_000_000_000n ? (Number(n) / 1e9).toFixed(1) + " GB" : (Number(n) / 1e6).toFixed(1) + " MB";
 export const noSpace = (needed: bigint, free: bigint) =>
-  new Error(`Not enough free space in the library. This needs ${gigabytes(needed)}, and ${gigabytes(free)} is free`);
+  new Error(`Not enough free space in the library. This needs ${amount(needed)}, and ${amount(free)} is free`);
 
 /** Waits until a copy is really on the disk, so a power cut can't take it after the original is gone. */
 export async function flush(file: string) {

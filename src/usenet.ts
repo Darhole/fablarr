@@ -87,7 +87,7 @@ export function usenet(cfg: Config) {
       : `${client} answered with error ${res.status}. Check its address`);
     const data = Object(await readJson(res).catch(() => { throw new Error(odd); }));
     if (data.error || data.status === false)
-      throw new Error(`${client} refused the request${said(data.error?.message ?? data.error, apiKey, username, password)}. Check its login in Settings > Download Clients, and its own log`);
+      throw new Error(`${client} refused the request${said(data.error?.message ?? data.error)}. Check its login in Settings > Download Clients, and its own log`);
     return sab ? data : data.result;
   }
 

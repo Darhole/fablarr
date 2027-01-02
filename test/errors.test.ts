@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import nodeFs, { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { client } from "../src/clients.ts";
@@ -50,10 +51,10 @@ test("an address is shown without its login, path or key, and localhost gets a h
   await assert.rejects(new Prowlarr({ url: moved, apiKey: "k" }, true).test(), /sent Fablarr to another address/);
 });
 
-test("a service's reason is passed on only if it's plain and has no secret", async () => {
-  assert.equal(said("API Key Incorrect", "private-key"), ": API Key Incorrect");
-  for (const reason of ["bad private-key", "see http://example.invalid", "<b>no</b>", "see www.example.invalid", { message: "x" }, undefined])
-    assert.equal(said(reason, "private-key"), "");
+test("a service's reason is passed on only if it's a known one", async () => {
+  assert.equal(said("API Key Incorrect"), ": API Key Incorrect");
+  for (const reason of ["Invalid token abc123", "Connection refused by 192.168.1.16:8080", "see http://example.invalid", { message: "x" }, undefined])
+    assert.equal(said(reason), "");
   const url = await serve((_q, r) => r.end(JSON.stringify({ status: false, error: "API Key Incorrect" })));
   const cfg = testConfig({ usenet: { client: "SABnzbd", url, apiKey: "private-key", username: "", password: "" } });
   await assert.rejects(usenet(cfg).test(), /SABnzbd refused the request: API Key Incorrect\./);
@@ -87,7 +88,7 @@ test("missing folders are named once", async () => {
   for (const d of ["Audiobooks", "Ebooks"]) assert.ok(app.folders!.includes(cfg.mediaDir + "/Downloads/" + d));
 });
 
-test("the page shows a path, but the request API and setup don't", async () => {
+test("the page shows a path, but the request API and setup don't", async t => {
   const { app } = await setup();
   const url = await serveApp(app);
   const problem = () => { throw failed("EACCES", "open", "/mnt/media/SECRET"); };
@@ -107,6 +108,13 @@ test("the page shows a path, but the request API and setup don't", async () => {
   const first = await fetch(await serveApp(fresh) + "/api/setup", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ code: fresh.password.code, password: "a long enough password" }) });
   assert.doesNotMatch(await first.text(), /SECRET/);
+  // Setup's own files are sent before anyone has signed in.
+  const page = await serveApp(new App({ ...testConfig(), password: "" }));
+  const { readFileSync } = nodeFs;
+  t.mock.method(nodeFs, "readFileSync", (...args: Parameters<typeof readFileSync>) => String(args[0]).endsWith("setup.html") ? problem() : readFileSync(...args));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  assert.equal((await (await fetch(page)).json() as any).error, "Something went wrong (EACCES)");
 });
 
 test("a book that's gone from the client is still recognized from an older note", async () => {
@@ -135,4 +143,15 @@ test("the log never gets a path from the hourly bin check", async () => {
   const e = await app.emptyBin().catch(e => e); // main.ts logs this with publicMessage
   assert.equal(publicMessage(e), "Some books couldn't be deleted");
   assert.ok(app.problems.bin!.includes(file));
+});
+
+test("a copy through a linked folder is refused before Fablarr looks for the file", async () => {
+  const { app, cfg, qbit } = await setup();
+  await app.saveLayout({ ...app.connections.media(cfg), torrent: "copy" });
+  app.add("audiobook", book("Low Tide"));
+  finish(addByHand(qbit, "a", "Low Tide Mira West M4B"), cfg.mediaDir, cfg.qbitMediaDir, ["Tide/Low Tide.m4b"]);
+  rmSync(cfg.mediaDir + "/Downloads/Audiobooks/Tide", { recursive: true });
+  symlinkSync(cfg.dataDir, cfg.mediaDir + "/Downloads/Audiobooks/Tide");
+  await app.checkDownloads();
+  assert.match(app.store.downloads()[0]!.note!, /Use real folders, without symbolic links/);
 });

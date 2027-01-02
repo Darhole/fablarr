@@ -236,14 +236,13 @@ export function source(kind: Kind, savePath: string, name: string, cfg: Folders,
     throw new NeedsAttention(`The download isn't in the media folder. The client saved it in ${savePath}, and Fablarr expected it in ${remote}. Check Remote Path Mappings in Settings > Media Management`);
   const file = path.join(root, rel);
   try {
-    realFolder(cfg.mediaDir, root);
+    realFolder(cfg.mediaDir, strict ? path.dirname(file) : root);
     lstatSync(file);
   } catch (e: any) {
     if (e.code !== "ENOENT") throw e;
     throw new NeedsAttention(`Fablarr can't find this download at ${file}. The client says it saved it in ${savePath}. ` +
       "Check Download folder and Remote Path Mappings in Settings > Media Management, and that compose.yml gives Fablarr the same files");
   }
-  if (strict) realFolder(cfg.mediaDir, path.dirname(file));
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
     throw new NeedsAttention(`${file} isn't a normal file inside Downloads. Fablarr doesn't follow links`);

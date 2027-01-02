@@ -119,7 +119,7 @@ export async function entries(archive: string, bytes: number): Promise<Entry[]> 
         throw new Error("Unsafe or duplicate file name in the zip, so Fablarr didn't open it. Check the release before you extract it yourself");
       seen.add(key);
       total += size;
-      if (total > limit || size > packed * 200 || (folder && size)) throw new Error("This zip unpacks to far more than its size, so Fablarr didn't open it. Check the release before you extract it yourself");
+      if (total > limit || size > packed * 200 || (folder && size)) throw new Error("This zip is over Fablarr's limits for unpacking, or has a damaged folder entry. Check the release before you extract it yourself");
       if (/\.(zip|rar|7z|tar|tgz|gz)$/i.test(key)) throw new Error("This zip holds another archive, which Fablarr doesn't open. Extract it yourself and add the book to your library by hand");
       if (!folder) result.push({ archive, name, rawName, size, packed, offset, method, crc, flags, end });
     }

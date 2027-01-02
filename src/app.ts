@@ -33,7 +33,7 @@ import type { Book, Download, Item, Kind, Release } from "./types.ts";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-const INTERRUPTED = "Fablarr was stopped while moving or renaming a book, and can't put it back yet. Check that the library and recycle bin folders are there and hold the same files, then restart Fablarr";
+const INTERRUPTED = "Fablarr couldn't finish recovering an interrupted import, move or rename. Check that Downloads, the library and the recycle bin are there, then restart Fablarr";
 const GONE = "It's no longer in the download client";
 const missing = (d: Download) => d.status === "attention" && (d.note === GONE || d.note === "It's no longer in qBittorrent");
 
