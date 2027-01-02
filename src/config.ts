@@ -1,3 +1,5 @@
+import { clientPath } from "./client-path.ts";
+import { posix } from "node:path";
 import { readFileSync } from "node:fs";
 
 /** Reads NAME, or the file named by NAME_FILE, so secrets can stay out of the environment. */
@@ -40,7 +42,10 @@ export interface Config {
 }
 
 export function loadConfig(): Config {
-  const mediaDir = read("MEDIA_DIR", "/mnt/media");
+  const raw = read("MEDIA_DIR", "/mnt/media");
+  if (!raw.startsWith("/") || raw.split("/").includes(".."))
+    throw new Error("Use a full path inside Fablarr for MEDIA_DIR, starting with / and without ..");
+  const mediaDir = posix.normalize(raw);
   return {
     fixed: Object.keys(process.env).map(name => name.replace(/_FILE$/, "")),
     locked: process.env.TRACKER_ACCESS !== "on",
@@ -48,7 +53,7 @@ export function loadConfig(): Config {
     bind: read("BIND", "127.0.0.1"),
     dataDir: read("DATA_DIR", "/config"),
     mediaDir,
-    qbitMediaDir: read("QBIT_MEDIA_DIR", mediaDir),
+    qbitMediaDir: clientPath(read("QBIT_MEDIA_DIR", mediaDir)),
     allowedHosts: read("ALLOWED_HOSTS").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
     password: read("APP_PASSWORD"),
     prowlarr: { url: read("PROWLARR_URL", "http://prowlarr:9696"), apiKey: read("PROWLARR_API_KEY") },

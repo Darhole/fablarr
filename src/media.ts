@@ -1,3 +1,4 @@
+import { clientJoin, clientPath, clientRelative, clientRoot, windows } from "./client-path.ts";
 import { accessSync, constants, lstatSync } from "node:fs";
 import path from "node:path";
 import { FORMATS } from "./match.ts";
@@ -21,7 +22,7 @@ export function folders(cfg: Folders, kind: Kind) {
     upgrade: false, cutoff: FORMATS[kind][0]!, bin: "", days: 30, ...defaults, ...custom,
     library: custom?.library ?? path.join(cfg.mediaDir, name),
     category: custom?.category ?? name, naming: custom?.naming ?? "series",
-    downloads, remote: custom?.remote || path.join(cfg.qbitMediaDir, path.relative(cfg.mediaDir, downloads)),
+    downloads, remote: custom?.remote || clientJoin(cfg.qbitMediaDir, path.relative(cfg.mediaDir, downloads)),
   };
 }
 
@@ -54,7 +55,9 @@ export function layout(cfg: Folders, data: Layout): Layout {
     const { upgrade = false, cutoff = FORMATS[kind][0]! } = data[kind];
     if (typeof upgrade !== "boolean" || !FORMATS[kind].includes(cutoff)) throw new Error("Choose a format for upgrades");
     if (upgrade && !bin) throw new Error("Set up the recycle bin before enabling upgrades");
-    result[kind] = { upgrade, cutoff, bin: bin === "" ? "" : full(bin), days, ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: remote === "" ? "" : full(remote), category: category.trim(), naming };
+    const mapping = remote === "" ? "" : clientPath(remote);
+    if (!windows(mapping) && mapping.includes("\\")) throw new Error("Use / between folders in a Linux or Mac path");
+    result[kind] = { upgrade, cutoff, bin: bin === "" ? "" : full(bin), days, ...patterns(data[kind]), library: full(library), downloads: full(downloads), remote: mapping, category: category.trim(), naming };
   }
   const roots = kinds.flatMap(k => [result[k].library, result[k].downloads, ...(result[k].bin ? [result[k].bin!] : [])]);
   const root = path.resolve(cfg.mediaDir);
@@ -65,7 +68,10 @@ export function layout(cfg: Folders, data: Layout): Layout {
   const [a, b] = [result.audiobook, result.ebook];
   if (a.category.toLowerCase() === b.category.toLowerCase()) throw new Error("Use different categories for each book type");
   const next = { ...cfg, layout: result };
-  if (a.remote === "/" || b.remote === "/" || overlaps(folders(next, "audiobook").remote, folders(next, "ebook").remote))
+  const audio = folders(next, "audiobook").remote.toLowerCase();
+  const text = folders(next, "ebook").remote.toLowerCase();
+  if (clientRoot(audio) || clientRoot(text) ||
+      clientRelative(audio, text) !== null || clientRelative(text, audio) !== null)
     throw new Error("Use separate remote download folders");
   return result;
 }

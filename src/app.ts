@@ -1,3 +1,4 @@
+import { clientJoin, clientKey, reportedPath, windows } from "./client-path.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
 import { binFolder, expire, missingEntry, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
@@ -731,7 +732,9 @@ export class App {
   }
 
   async #files(kind: Kind, t: Torrent, chosen = false) {
-    return t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : this.downloader.files(t.hash);
+    if (t.hash.startsWith("u")) return finishedFiles(this.cfg, kind, t, chosen);
+    const files = await this.downloader.files(t.hash);
+    return windows(reportedPath(t.savePath, folders(this.cfg, kind).remote)) ? files.map(f => ({ ...f, name: f.name.replaceAll("\\", "/") })) : files;
   }
 
   blockAndRetry(hash: string) {
@@ -885,7 +888,7 @@ export class App {
       const previous = this.#unmatched.get(t.hashV1);
       if (d && t.done && previous?.signature === signature && previous.until > Date.now()
           && previous.revision === this.store.matchRevision) return;
-      const files = t.done ? await this.downloader.files(t.hash) : [];
+      const files = t.done ? await this.#files(kind, t) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg, this.store);
       const { ignoreWords, preferWords } = this.store.settings();
@@ -961,8 +964,9 @@ export class App {
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const protocol = hash.startsWith("u") ? "usenet" : "torrent";
       if (protocol === "usenet" && this.cfg.layout?.usenet === "move") {
-        const paths = files.map(f => savePath + "/" + f.name);
-        if (t.shared || (this.#torrentConfigured() && !await separate(this.downloader, paths)))
+        const paths = files.map(f => clientJoin(savePath, f.name));
+        if (t.shared || t.uncertain || paths.some(p => t.mayAlias?.(clientKey(p))) ||
+            (this.#torrentConfigured() && !await separate(this.downloader, paths)))
           throw new NeedsAttention("Other jobs may share these files. Choose Copy before importing");
       }
       await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {

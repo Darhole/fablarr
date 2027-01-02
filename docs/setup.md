@@ -199,6 +199,10 @@ Every hour, books past their days are deleted for good. That stops if you turn o
 
 These are in **Settings > Media Management**. You need them if a client sees a download folder under a path that doesn't match **Media folder as the client sees it**. Enter the **full download folder as the client sees it**, as in the table above. Both paths have to lead to the same files.
 
+If your Windows client saves audiobooks in `D:\Media\Downloads\Audiobooks`, set **Media folder as the client sees it** to `D:\Media`. To override that setting for audiobooks, go to **Remote Path Mappings** and set **Audiobooks download folder on the client** to `D:/Media/Downloads/Audiobooks` or a network path such as `\\server\share\Books`.
+
+Mount the same files in Fablarr’s container and enter the container path, such as `/mnt/media/Downloads/Audiobooks`, under **Download folder**. Choose **Copy** if hard links don’t work on that mount.
+
 ## Change or reset the password
 
 Use **Settings > General** with your current password. If you forgot it, run these commands in the install folder on the server. The middle command removes only the saved page password.
