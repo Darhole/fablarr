@@ -61,7 +61,9 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **The lock.** Unless `TRACKER_ACCESS` is exactly `on`, Fablarr can't test a direct indexer, search indexers, fetch a torrent or NZB or add a job to a client. This is checked separately in the app, in the Prowlarr code and in each client adapter, and the page can't change it. While locked it still reads the client's list and imports finished books.
 
-**Imports and cleanup.** A marker hides incomplete copies from scans. Fablarr waits until a copy is safely on the disk before it records the import. It recognizes files by name, size and times, and by file number too while it works on them. Before cleaning up, it checks that the job is its own, that the library has the book and that no other job uses the files. See [client limits](setup.md#seeding-and-cleanup).
+**Imports and cleanup.** A marker hides incomplete copies from scans. Fablarr waits until a copy is safely on the disk before it records the import. It recognizes files by name, size and times, and by file number too while it works on them. Before cleaning up finished downloads, it checks that the job is its own, that the library has the book and that no other job uses the files. See [client limits](setup.md#seeding-and-cleanup).
+
+**Interrupted imports.** Fablarr saves a list of the files it's about to make, and updates it as each one is finished. If it stops before the import is recorded, it removes those files the next time it starts and imports the download again. It does this only if the folder is the one it made, each finished file still matches, nothing else is inside and every original is still in Downloads, unchanged. A copy that was cut off has no final size or time to compare. Fablarr knows it by its exact name in that folder, by being next on the list and by being no bigger than the original. If anything doesn't fit, it leaves the whole folder alone and History says which to check. If a disk is away or the folders in Settings have changed, it keeps the list for next time.
 
 **Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). If it's interrupted, it puts things back the next time it starts. If emptying the bin is interrupted, it checks what's left before carrying on.
 
@@ -104,6 +106,7 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/match.ts` | Judges releases and puts them in order |
 | `src/archives.ts`, `src/zip.ts` | Finds extracted books beside rar files and streams selected zip entries to temporary files in the library |
 | `src/importer.ts` | Chooses the book files and scans the library |
+| `src/unfinished.ts` | Clearing up imports that a restart cut off |
 | `src/transfer.ts`, `src/naming.ts`, `src/rename.ts` | Imports, naming patterns and library renames |
 | `src/recycle.ts`, `src/upgrades.ts` | Recycle bin, restore, expiry, upgrade checks and move recovery |
 | `src/failures.ts` | Identifying blocked releases |

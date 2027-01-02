@@ -1,0 +1,88 @@
+import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { folderId } from "./importer.ts";
+import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { createdAt, identity, incomplete, unchanged, type Plan } from "./transfer.ts";
+import type { Store } from "./store.ts";
+
+export interface Unfinished extends Plan {
+  target: string;
+  library: string;
+  downloads: string;
+  itemId?: number;
+}
+
+/** Removes one unfinished folder, or throws before touching it if anything isn't as the plan says. */
+function clear(cfg: Folders, plan: Unfinished) {
+  const { target, created, files, originals } = plan;
+  realFolder(cfg.mediaDir, target);
+  // Cut off before its time was saved, so nothing had been put in it.
+  if (created ? createdAt(target) !== created : readdirSync(target).length) throw new Error("The folder changed");
+  const downloads = realpathSync(plan.downloads) + path.sep;
+  if (!originals.every(([file, stamp]) => unchanged(file, stamp) && realpathSync(file).startsWith(downloads)))
+    throw new Error("The download is missing or changed, so this may be the only copy");
+
+  // Files are made in order. Only the first without a saved identity can have been cut off, and none after it was started.
+  const next = files.findIndex(f => !f.made);
+  const marker = path.join(target, incomplete);
+  const dirs = [target];
+  const found: [file: string, stamp: string][] = [];
+  for (const dir of dirs) for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    const name = path.relative(target, file);
+    if (entry.isDirectory() && files.some(f => path.dirname(f.name) === name)) {
+      dirs.push(file);
+      continue;
+    }
+    const i = files.findIndex(f => f.name === name);
+    const f = files[i];
+    if (!entry.isFile() || (!f && file !== marker)) throw new Error("It has something Fablarr didn't put there");
+    const size = lstatSync(file).size;
+    const stamp = identity(file);
+    // A cut-off copy has no final size or time to compare. Its exact name and turn in this folder identify it.
+    const ours = !f ? size === 0 : f.made ? stamp === f.made : i === next && (stamp === f.source || (plan.copies && size <= f.size));
+    if (!ours) throw new Error("A file changed");
+    if (f) found.push([file, stamp]);
+  }
+
+  // Hide it from scans first, in case this is cut off too.
+  if (!lstatSync(marker, { throwIfNoEntry: false })) writeFileSync(marker, "", { flag: "wx" });
+  for (const [file, stamp] of found) {
+    if (!unchanged(file, stamp)) throw new Error("A file changed");
+    unlinkSync(file);
+  }
+  for (const dir of dirs.slice(1).reverse()) rmdirSync(dir);
+  unlinkSync(marker);
+  rmdirSync(target);
+}
+
+/**
+ * Clears up imports that a restart cut off, so they can start again. Run it after `recoverMoves`, which may have to put an
+ * upgrade's folder back first, before a scan, and never during an import.
+ */
+export function recoverImports(cfg: Folders, store: Store) {
+  for (const plan of store.unfinished()) {
+    const { target, library, downloads, itemId } = plan;
+    try {
+      // The paths may have changed or a disk may be away. Keep the plan for next time.
+      if (!kinds.some(k => folders(cfg, k).library === library && folders(cfg, k).downloads === downloads)) continue;
+      realFolder(cfg.mediaDir, library);
+      realFolder(cfg.mediaDir, downloads);
+      if (!readdirSync(library).length || !readdirSync(downloads).length) continue; // a mount point without its disk
+    } catch { continue; }
+    if (!existsSync(path.dirname(target))) continue;
+    // A scan may have added the book while its plan was waiting, but never one with a marker. An item can also keep the path
+    // of a book that was deleted before this import.
+    const owned = !lstatSync(path.join(target, incomplete), { throwIfNoEntry: false }) && store.items().some(i => i.path && (folderId(i.path) === folderId(target) || i.path.startsWith(target + "/")));
+    if (!owned && lstatSync(target, { throwIfNoEntry: false })) {
+      try {
+        clear(cfg, plan);
+        store.log(`Removed an unfinished copy after a restart: ${target}. If the book isn't imported again soon, choose Match files in Review`, itemId);
+      } catch (e: any) {
+        store.log(`Left an unfinished copy alone. Check ${target} by hand. ${e.code ? `Something went wrong (${e.code})` : e.message}`, itemId);
+        if (e.code) continue; // perhaps the disk, so try again next time
+      }
+    }
+    store.saveUnfinished(target);
+  }
+}
