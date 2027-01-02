@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { binFolder } from "../src/recycle.ts";
 import { testConfig } from "./fakes.ts";
-import { serveApp, signedIn } from "./setup.ts";
+import { book, serveApp, signedIn } from "./setup.ts";
 
 export async function library() {
   const cfg = testConfig();
@@ -221,4 +221,28 @@ test("another copy with a series prefix does not prevent restoring the original"
   await app.restore(app.store.bin()[0]!.id);
   assert.equal(readFileSync(dir + "/book.pdf", "utf8"), "original");
   assert.equal(app.store.items().length, 2);
+});
+
+test("matching keeps the original folder check and invalidates an old delete preview", async () => {
+  const { app, item, dir, layout, source } = await library();
+  await app.saveLayout(layout);
+  const before = (await app.deleteBook(item.id))!;
+  await app.matchBook(item.id, book("South", { sourceId: "test:2" }));
+  await assert.rejects(app.deleteBook(item.id, before.token, false));
+  assert.equal(statSync(dir + "/book.pdf").ino, statSync(source).ino);
+  const preview = (await app.deleteBook(item.id))!;
+  await app.deleteBook(item.id, preview.token, false);
+  await app.restore(app.store.bin()[0]!.id);
+  app.scan();
+  assert.deepEqual(app.store.items().map(b => [b.id, b.title, b.path]), [[item.id, "South", dir]]);
+  assert.equal(readFileSync(dir + "/book.pdf", "utf8"), "original");
+});
+
+test("matching to the folder's name cannot make an unverified folder safe to delete", async () => {
+  const { app, item, layout } = await library();
+  await app.saveLayout(layout);
+  app.store.updateBook(item.id, book("South"));
+  await assert.rejects(app.deleteBook(item.id), /Cannot verify/);
+  await app.matchBook(item.id, book("North"));
+  await assert.rejects(app.deleteBook(item.id), /Cannot verify/);
 });

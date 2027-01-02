@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open a library book and choose **Match book** to correct its catalogue entry or pick another edition. Fablarr remembers the match across scans and leaves your files alone.
 - Fablarr can import books from zip files and find books extracted beside a rar in a torrent’s own folder. It leaves the archives in place.
 - **Show missing books** and **Whole series** now recognize books you own when the catalogue adds part of the series name to the title. Adding or requesting one of these books no longer puts it on your list twice. Automatic search skips existing duplicates on **Wanted** and shows the title you already own.
 - Ebook searches through Prowlarr now find books on indexers that only use the general Books category.

@@ -71,3 +71,13 @@ test("tells books that share the start of a title apart", () => {
   assert.equal(bookKey(book("Tidewater - First Light")), bookKey(book("Tidewater: First Light")));
   assert.notEqual(bookKey(book("Tidewater: First Light")), bookKey(book("Tidewater: Last Light")));
 });
+
+test("catalogue matching keeps separate recordings of the same title", async () => {
+  const audibleUrl = await serve((_, res) => res.end(JSON.stringify({ products: [product({}), product({ asin: "B000000002" }), product({ asin: "B000000003" })] })));
+  const none = "http://127.0.0.1:1";
+  const appleUrl = await serve((_, res) => res.end(JSON.stringify({ results: [{ trackName: "Another Tide", description: "The sea and the shore.", artistName: "Mira Holloway", trackId: 5 }] })));
+  const lookup = new Lookup({ audibleUrl, openLibraryUrl: none, appleUrl, hardcover: { url: none, apiKey: "" } });
+  assert.equal((await lookup.find("Low Tide")).length, 2);
+  assert.deepEqual((await lookup.find("Low Tide", undefined, undefined, true)).map(b => b.sourceId),
+    ["audible:B000000001", "audible:B000000002", "audible:B000000003", "apple:5"]);
+});

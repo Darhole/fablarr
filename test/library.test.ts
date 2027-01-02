@@ -1,7 +1,7 @@
 import { signedIn } from "./setup.ts";
 // The list of books: adding, scanning, changing details and keeping records.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -218,4 +218,122 @@ test("a scanned title can match a longer catalogue title once details supply the
   await app.fillDetails();
   assert.equal(app.add("audiobook", listed).path, dir);
   assert.equal(app.store.items().length, 1);
+});
+
+test("matching replaces folder details, survives a late lookup, Check folders and restart", async () => {
+  const { app, cfg } = await setup();
+  const dir = cfg.mediaDir + "/Audiobooks/Mira West/North";
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(dir + "/book.m4b", "original");
+  app.scan();
+  const { id } = app.store.items()[0]!;
+  const url = await serveApp(app) + "/api";
+  const pending = Promise.withResolvers<typeof harbor[]>();
+  app.lookup.find = () => pending.promise;
+  const late = app.fillDetails();
+  const chosen = { ...harbor, seriesId: "T1", sourceId: "audible:B000000002", cover: "https://example.invalid/book", description: "At sea." };
+  const post = (path: string) => signedIn(url + path, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ book: { ...chosen, path: "/elsewhere", id: 12 } }) });
+  assert.equal((await post("/items/" + id + "/match")).status, 200);
+  pending.resolve([book("North")]);
+  await late;
+  assert.equal((await post("/scan")).status, 200);
+  const restarted = new App(cfg);
+  restarted.scan();
+  await restarted.fillDetails();
+  const item = restarted.store.item(id);
+  assert.deepEqual(item, { ...item, ...chosen, path: dir, wantNarrator: "Tom Reyes", status: "have" });
+  assert.equal(restarted.add("audiobook", { ...chosen, title: "Tidewater: The Glass Harbor" }).id, id);
+  assert.equal(restarted.store.findItem("audiobook", book("North")), null);
+  assert.throws(() => restarted.add("audiobook", book("North")), /folder/);
+  assert.equal(restarted.store.items().length, 1);
+  const preview = (await restarted.rename([{ id }]))[0];
+  assert.ok(preview && "target" in preview && preview.target.endsWith("/02 - The Glass Harbor"));
+});
+
+test("matching rejects another copy by key or series, even when the current item has the exact key", async () => {
+  const { app } = await setup();
+  const chosen = { ...harbor, seriesId: "T1" };
+  const item = app.store.addItem("audiobook", chosen, "have", "/one");
+  const other = app.store.addItem("audiobook", { ...chosen, title: "Tidewater: The Glass Harbor" }, "wanted", null);
+  await assert.rejects(app.matchBook(other.id, chosen), /Choose a book in the library/);
+  await assert.rejects(app.matchBook(item.id, chosen), /already on Wanted/);
+  app.store.updateItem(other.id, { status: "have", path: "/two" });
+  await assert.rejects(app.matchBook(item.id, chosen), /already in the library/);
+  await assert.rejects(app.matchBook(item.id, book("Tidewater: The Glass Harbor", { authors: harbor.authors })), /already in the library/);
+  assert.deepEqual(app.store.item(item.id), item);
+  assert.deepEqual(app.store.history(item.id), []);
+});
+
+test("a second match replaces the recording even when the title stays the same", async () => {
+  const { app } = await setup();
+  const item = app.store.addItem("audiobook", book("North"), "have", "/North");
+  app.store.log("Scanned North", item.id);
+  await app.matchBook(item.id, harbor);
+  const edition = { ...harbor, sourceId: "test:2", narrators: ["Lena Bell"], series: null, seriesNo: null };
+  await app.matchBook(item.id, edition);
+  app.lookup.fillBlanks = async b => ({ ...b, description: "At sea." });
+  await app.fillDetails();
+  const current = app.store.item(item.id);
+  assert.deepEqual(current, { ...current, ...edition, wantNarrator: "Lena Bell", description: "At sea." });
+  assert.ok(app.store.history(item.id).some(e => e.text === "Scanned North"));
+  assert.throws(() => app.setEdition(item.id, harbor), /in the library/);
+  assert.throws(() => app.setDetails(item.id, harbor), /in the library/);
+});
+
+test("a matched folder survives switching libraries, moving into a series and an explicit rename", async () => {
+  const { app, cfg } = await setup();
+  const layout = app.connections.media(cfg);
+  const root = layout.audiobook.library;
+  const dir = root + "/Mira West/North";
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(dir + "/book.m4b", "original");
+  app.scan();
+  const { id } = app.store.items()[0]!;
+  await app.matchBook(id, book("The Subtle Art of F*ck"));
+  mkdirSync(root + "-new");
+  await app.saveLayout({ ...layout, audiobook: { ...layout.audiobook, library: root + "-new" } });
+  assert.equal(app.store.item(id).status, "attention");
+  await app.saveLayout(layout);
+  assert.equal(app.store.item(id).path, dir);
+  const moved = root + "/Mira West/Sea/01 - North";
+  mkdirSync(path.dirname(moved));
+  renameSync(dir, moved);
+  app.scan();
+  assert.equal(app.store.item(id).matchedFolder?.path, moved);
+  assert.deepEqual(app.store.items().map(b => [b.id, b.title, b.path]), [[id, "The Subtle Art of F*ck", moved]]);
+  const preview = (await app.rename([{ id }]))[0];
+  assert.ok(preview && "token" in preview);
+  await app.rename([preview]);
+  assert.equal(app.add("audiobook", book("The Subtle Art of Fck")).id, id);
+});
+
+test("a matched folder renamed by hand keeps its match only while it holds the same files", async () => {
+  const { app, cfg } = await setup();
+  const author = cfg.mediaDir + "/Audiobooks/Mira West";
+  mkdirSync(author + "/North", { recursive: true });
+  writeFileSync(author + "/North/book.m4b", "original");
+  app.scan();
+  const { id } = app.store.items()[0]!;
+  await app.matchBook(id, book("South"));
+  renameSync(author + "/North", author + "/South (Unabridged)");
+  app.scan();
+  assert.deepEqual(app.store.items().map(b => [b.id, b.title, b.path, b.status]), [[id, "South", author + "/South (Unabridged)", "have"]]);
+  assert.equal(app.store.item(id).matchedFolder?.title, "South (Unabridged)");
+  renameSync(author + "/South (Unabridged)", author + "/East");
+  writeFileSync(author + "/East/book.m4b", "another book");
+  app.scan();
+  assert.deepEqual(app.store.items().map(b => [b.title, b.status]).sort(), [["East", "have"], ["South", "attention"]]);
+});
+
+test("a book can't be matched while its own download is running", async () => {
+  const { app } = await setup();
+  const item = app.store.addItem("audiobook", book("North"), "have", "/North");
+  const download = { hash: "a".repeat(40), name: "North", kind: "audiobook" as const, status: "downloading" as const, itemId: item.id, note: null, progress: 0.5 };
+  app.store.saveDownload(download);
+  await assert.rejects(app.matchBook(item.id, book("South")), /downloading/);
+  assert.deepEqual(app.store.item(item.id), item);
+  app.store.saveDownload({ ...download, status: "ignored" });
+  await app.matchBook(item.id, book("South"));
+  assert.equal(app.store.item(item.id).title, "South");
 });
