@@ -14,6 +14,7 @@ export interface Torrent {
   shared?: boolean;
   /** Other jobs have paths we cannot compare. Keep the originals. */
   uncertain?: boolean;
+  mayAlias?: (file: string) => boolean;
   tags?: string[];
   stopped?: boolean;
   finished?: boolean;

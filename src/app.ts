@@ -1,4 +1,4 @@
-import { clientJoin, reportedPath, windows } from "./client-path.ts";
+import { clientJoin, clientKey, reportedPath, windows } from "./client-path.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
 import { binFolder, expire, missingEntry, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
@@ -951,7 +951,8 @@ export class App {
       const protocol = hash.startsWith("u") ? "usenet" : "torrent";
       if (protocol === "usenet" && this.cfg.layout?.usenet === "move") {
         const paths = files.map(f => clientJoin(savePath, f.name));
-        if (t.shared || t.uncertain || (this.#torrentConfigured() && !await separate(this.downloader, paths)))
+        if (t.shared || t.uncertain || paths.some(p => t.mayAlias?.(clientKey(p))) ||
+            (this.#torrentConfigured() && !await separate(this.downloader, paths)))
           throw new NeedsAttention("Other jobs may share these files. Choose Copy before importing");
       }
       await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {

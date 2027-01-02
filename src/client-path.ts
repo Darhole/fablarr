@@ -68,3 +68,12 @@ export function reportedKey(dir: string) {
 export function pathStyle(dir: string) {
   return !windows(dir) ? "posix" : dir[1] === ":" ? "drive" : "unc";
 }
+
+// A second drive letter or share can point at the same files. Call with normalized keys.
+export function differentVolume(a: string, b: string) {
+  return windows(a) && windows(b) && win32.parse(a).root !== win32.parse(b).root;
+}
+
+export function possibleAlias(other: string, ours: string) {
+  return differentVolume(other, ours) && ours.split("\\").includes(win32.basename(other));
+}

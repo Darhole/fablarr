@@ -1,4 +1,4 @@
-import { clientJoin, clientKey, clientPath, clientRelative, pathStyle, reportedKey } from "./client-path.ts";
+import { clientJoin, clientKey, clientPath, clientRelative, pathStyle, reportedKey, differentVolume, possibleAlias } from "./client-path.ts";
 import { lstatSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "./clients.ts";
@@ -19,9 +19,14 @@ export async function separate(client: Client, paths: Iterable<string>, skip?: s
     if (other.hash === skip) continue;
     const root = reportedKey(other.savePath)?.normalize().toLowerCase();
     if (!root || [...files].some(f => pathStyle(f) !== pathStyle(root))) return false;
-    if (![...files].some(f => clientRelative(root, f) !== null)) continue;
-    const list = await client.files(other.hash);
-    if (!list.length || list.some(f => files.has(key(clientJoin(root, f.name))))) return false;
+    const aliases = new Set([...files].filter(f => differentVolume(root, f)).map(f => path.win32.basename(f)));
+    if (!aliases.size && ![...files].some(f => clientRelative(root, f) !== null)) continue;
+    const list = await client.files(other.hash).catch(() => []);
+    if (!list.length) return false;
+    for (const file of list) {
+      const name = key(clientJoin(root, file.name));
+      if (files.has(name) || aliases.has(path.win32.basename(name))) return false;
+    }
   }
   return true;
 }
@@ -58,6 +63,7 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
       let complete = false;
       const job = (await api.jobs((_, ok) => complete = ok)).get(d.hash);
       if (!complete || !job?.done || job.shared || clientKey(job.savePath) !== clientKey(receipt.path) || !job.jobId) continue;
+      if (job.uncertain || [...files].some(f => job.mayAlias?.(f))) continue;
       remove = () => api.remove(job.jobId!);
     } else {
       if (!sent.tag || sent.client !== cfg.client || sent.url !== cfg.qbit.url || !client.all) continue;
@@ -76,7 +82,7 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
       if (!cfg.usenet) return true;
       let safe = false;
       await usenet(cfg).jobs((paths, complete) => safe = complete && !paths.some(p =>
-        [...files].some(f => pathStyle(f) !== pathStyle(p) || clientRelative(key(p), f) !== null)));
+        [...files].some(f => pathStyle(f) !== pathStyle(p) || possibleAlias(key(p), f) || clientRelative(key(p), f) !== null)));
       return safe;
     }
     const nodes = new Map<string, string>();

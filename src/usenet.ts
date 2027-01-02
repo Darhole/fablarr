@@ -1,4 +1,4 @@
-import { clientRelative, parentsOf, pathStyle, reportedKey, reportedPath } from "./client-path.ts";
+import { clientRelative, parentsOf, possibleAlias, pathStyle, reportedKey, reportedPath } from "./client-path.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -151,13 +151,15 @@ export function usenet(cfg: Config) {
       const finished = sab ? history.history.slots : history;
       for (const row of queued) record(row, false);
       for (const row of finished) record(row, true);
+      const windowsPaths = [...paths.keys()].filter(p => pathStyle(p) !== "posix");
       const parents = new Set<string>();
       for (const dir of paths.keys())
         for (const p of parentsOf(dir)) parents.add(p);
       for (const job of jobs.values()) if (job.savePath) {
         const dir = reportedKey(reportedPath(job.savePath, mapping))?.toLowerCase();
         if (!dir) continue;
-        job.uncertain = invalid || styles.size > 1;
+        if (windowsPaths.length) job.mayAlias = file => windowsPaths.some(p => possibleAlias(p, file));
+        job.uncertain = invalid || styles.size > 1 || !!job.mayAlias?.(dir);
         job.shared = paths.get(dir)! > 1 || parents.has(dir);
         for (const p of parentsOf(dir)) if (paths.has(p)) job.shared = true;
       }

@@ -201,3 +201,21 @@ test("Move and cleanup keep originals when another client's path cannot be compa
     assert.equal(await separate(app.downloader, [file]), false);
   }
 });
+
+test("other drives and shares block removal only for matching filenames or missing inventories", async () => {
+  const { separate } = await import("../src/cleanup.ts");
+  const { torrent } = await import("../src/download.ts");
+  const { app } = await setup();
+  for (const [ours, other] of [["D:/Media/Books", "Z:/Books"], ["//nas/media/Books", "//nas/second/Books"]] as const) {
+    app.downloader.all = async () => [torrent("a".repeat(40), "Other", other, 1, true, false)];
+    const files = [ours + "/book.epub"];
+    for (const name of ["Set\\BOOK.epub", "other.epub"]) {
+      app.downloader.files = async () => [{ name, wanted: true, size: 4 }];
+      assert.equal(await separate(app.downloader, files), name === "other.epub");
+    }
+    app.downloader.files = async () => [];
+    assert.equal(await separate(app.downloader, files), false);
+    app.downloader.files = async () => { throw new Error("offline"); };
+    assert.equal(await separate(app.downloader, files), false);
+  }
+});

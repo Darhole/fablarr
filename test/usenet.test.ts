@@ -318,6 +318,14 @@ test("UNC jobs share parent folders across case changes but not sibling names", 
     assert.equal(complete, false);
     assert.equal([...jobs.values()][0]!.uncertain, true);
   }
+  for (const name of ["BOOKS", "Ebooks", "Books2"]) {
+    other.path = "//server/second/" + name;
+    const jobs = await usenet(cfg).jobs();
+    assert.equal([...jobs.values()][0]!.uncertain, name !== "Books2");
+  }
+  other.path = "//server/second/BOOK.epub";
+  const [current] = (await usenet(cfg).jobs()).values();
+  assert.ok(current?.mayAlias?.("\\\\server\\share\\downloads\\ebooks\\books\\book.epub"));
   for (const suffix of ["", "/books", "/BOOKS/sub", "/Books2"]) {
     other.path = "//Server/share/downloads/ebooks" + suffix;
     const jobs = await usenet(cfg).jobs();

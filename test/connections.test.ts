@@ -178,6 +178,11 @@ test("only the client media folder can use a Windows path in Compose", t => {
   assert.equal(loadConfig().qbitMediaDir, process.env.QBIT_MEDIA_DIR);
   process.env.QBIT_MEDIA_DIR = "D:\\Other\\..\\Media";
   assert.throws(loadConfig, /client path/);
+  for (const dir of ["/media", "/mnt/media"]) {
+    process.env = { MEDIA_DIR: "/" + dir };
+    assert.equal(loadConfig().qbitMediaDir, dir);
+    assert.equal(loadConfig().mediaDir, dir);
+  }
   process.env = { MEDIA_DIR: "D:/Media" };
   assert.throws(loadConfig, /MEDIA_DIR/);
 });
