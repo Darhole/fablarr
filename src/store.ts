@@ -271,6 +271,9 @@ export class Store {
     this.together(() => {
       const item = this.item(id);
       if (item.status !== "have" || !item.path) throw new Error("Choose a book in the library");
+      // Its files would be imported under the new title if the library copy went missing.
+      if (this.downloads().some(d => d.itemId === id && d.status === "downloading" && !this.sent(d.hash)?.upgrade))
+        throw new Error("This book is downloading. Wait for it to finish, or ignore the download in Activity");
       const other = this.findItem(item.kind, book, id);
       if (other) throw new Error(other.status === "have" ? "That book is already in the library" :
         other.status === "wanted" ? "That book is already on Wanted" : "That book is already on the list");

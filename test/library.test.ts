@@ -307,3 +307,33 @@ test("a matched folder survives switching libraries, moving into a series and an
   await app.rename([preview]);
   assert.equal(app.add("audiobook", book("The Subtle Art of Fck")).id, id);
 });
+
+test("a matched folder renamed by hand keeps its match only while it holds the same files", async () => {
+  const { app, cfg } = await setup();
+  const author = cfg.mediaDir + "/Audiobooks/Mira West";
+  mkdirSync(author + "/North", { recursive: true });
+  writeFileSync(author + "/North/book.m4b", "original");
+  app.scan();
+  const { id } = app.store.items()[0]!;
+  await app.matchBook(id, book("South"));
+  renameSync(author + "/North", author + "/South (Unabridged)");
+  app.scan();
+  assert.deepEqual(app.store.items().map(b => [b.id, b.title, b.path, b.status]), [[id, "South", author + "/South (Unabridged)", "have"]]);
+  assert.equal(app.store.item(id).matchedFolder?.title, "South (Unabridged)");
+  renameSync(author + "/South (Unabridged)", author + "/East");
+  writeFileSync(author + "/East/book.m4b", "another book");
+  app.scan();
+  assert.deepEqual(app.store.items().map(b => [b.title, b.status]).sort(), [["East", "have"], ["South", "attention"]]);
+});
+
+test("a book can't be matched while its own download is running", async () => {
+  const { app } = await setup();
+  const item = app.store.addItem("audiobook", book("North"), "have", "/North");
+  const download = { hash: "a".repeat(40), name: "North", kind: "audiobook" as const, status: "downloading" as const, itemId: item.id, note: null, progress: 0.5 };
+  app.store.saveDownload(download);
+  await assert.rejects(app.matchBook(item.id, book("South")), /downloading/);
+  assert.deepEqual(app.store.item(item.id), item);
+  app.store.saveDownload({ ...download, status: "ignored" });
+  await app.matchBook(item.id, book("South"));
+  assert.equal(app.store.item(item.id).title, "South");
+});

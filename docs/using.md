@@ -10,7 +10,7 @@ For example, Fablarr recognizes *The Titan’s Curse* as *Percy Jackson and the 
 
 If the longer title is already on **Wanted**, automatic search skips it and shows the title you own. You can still search by hand or choose a version. Library Card shows the book as available, and your request count stays the same.
 
-If Fablarr picked the wrong book or missed it, open the book in **Library** and choose **Match book**. Search by title, author or series. Compare the subtitles, narrators and years, then press **Match** beside the right edition. Fablarr keeps your choice when it checks folders again. It won't merge two books already on your list.
+If Fablarr picked the wrong book or missed it, open the book in **Library** and choose **Match book**. Search by title, author or series. Compare the subtitles, narrators and years, then press **Match** beside the right edition. Fablarr keeps your choice when it checks folders again, and if you rename or move the folder on the same disk. If the book is still downloading, wait for it to finish first. It won't merge two books already on your list.
 
 Matching leaves the files and folder names alone. **Rename existing books** will use the new details if you run it later. Fablarr stops looking for format upgrades for this copy because the original download can no longer confirm the edition.
 
@@ -137,6 +137,16 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 - People can withdraw a request until its download starts. That takes the book off the list, unless someone else asked for it too or you added it.
 - Taking a book off the list yourself shows them their request as declined. If you add it back, they can follow it again.
 - Activity's history shows who asked for what.
+
+## Zip and rar files
+
+If a finished torrent or Usenet job has a zip and no loose book of the requested type, Fablarr opens the zip. It extracts only the files for your book, including extras such as a cover. EPUB and CBZ files stay whole. For several books, use **Review > Match files** and pick one at a time.
+
+Fablarr reads stored and deflated zip files. It refuses encrypted or nested archives, unsafe paths, links and duplicate names. A zip can have up to 5,000 entries. The download can expand to 20 GiB, with a limit of 200 times the compressed size per file.
+
+Fablarr doesn't open rar files. For torrents, extract the book inside the torrent’s own folder, by hand or with a tool such as Unpackerr. Wait a minute after extraction finishes, then choose **Review > Match files** if the download is waiting there. Fablarr won't scan a shared downloads folder for a single-file rar. For Usenet, have the client unpack the book in the finished job folder.
+
+If the download still contains a zip or rar, Fablarr keeps the originals and skips automatic cleanup, even with Usenet **Move**.
 
 ## Torrents you add yourself
 
