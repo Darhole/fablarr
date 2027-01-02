@@ -3,6 +3,8 @@ export interface Torrent {
   hashV1: string;
   name: string;
   savePath: string;
+  /** rTorrent reports the torrent directory itself for multi-file jobs. */
+  ownDirectory?: boolean;
   progress: number;
   /** Finished, and its files are in their final place. */
   done: boolean;
@@ -24,6 +26,7 @@ export interface Torrent {
   jobId?: string | number;
 }
 export interface TorrentFile {
+  entry?: import("./zip.ts").Entry;
   name: string;
   size: number;
   wanted: boolean;

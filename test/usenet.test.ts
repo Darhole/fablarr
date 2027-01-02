@@ -1,5 +1,7 @@
+import { zip } from "./zip.ts";
+import { folders } from "../src/media.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { parseResults, indexer, type Direct } from "../src/indexers.ts";
@@ -294,4 +296,29 @@ test("opted-in removal clears only failed Usenet history and leaves unverified f
   assert.equal(fake.jobs.length, 0);
   assert.equal(statSync(folder + "/partial.epub").size, 4);
   assert.equal(app.store.item(item.id).status, "attention");
+});
+
+test("Usenet Move leaves a zip and any unpacked originals alone, without a cleanup receipt", async () => {
+  for (const unpacked of [false, true]) {
+    const { fake, cfg, app, item } = await news("SABnzbd");
+    cfg.layout = { audiobook: folders(cfg, "audiobook"), ebook: folders(cfg, "ebook"), usenet: "move" };
+    await app.searchAndGrab(item.id);
+    const job = fake.jobs[0]!;
+    await app.checkDownloads();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const folder = cfg.mediaDir + "/Downloads/Ebooks/Finished";
+    mkdirSync(folder);
+    const data = zip(["book.epub"]);
+    writeFileSync(folder + "/book.zip", data);
+    if (unpacked) writeFileSync(folder + "/book.epub", "unpacked");
+    job.path = "/host/media/Downloads/Ebooks/Finished";
+    job.status = "Completed";
+    await app.checkDownloads();
+    const done = app.store.item(item.id);
+    assert.equal(done.status, "have", done.note ?? "");
+    assert.equal(readFileSync(done.path + "/book.epub", "utf8"), unpacked ? "unpacked" : "contents of book.epub");
+    assert.deepEqual(readFileSync(folder + "/book.zip"), data);
+    if (unpacked) assert.equal(readFileSync(folder + "/book.epub", "utf8"), "unpacked");
+    assert.equal(app.store.sent(app.store.downloads()[0]!.hash)!.receipt, undefined);
+  }
 });

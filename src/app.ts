@@ -1,3 +1,5 @@
+import { recoverArchives } from "./zip.ts";
+import { downloadFiles } from "./archives.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
 import { binFolder, expire, missingEntry, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
@@ -75,6 +77,7 @@ export class App {
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
     if (!this.connections.layoutProblem) {
+      recoverArchives(cfg);
       try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); }
       catch { this.connections.layoutProblem = INTERRUPTED; }
     }
@@ -717,7 +720,8 @@ export class App {
   }
 
   async #files(kind: Kind, t: Torrent, chosen = false) {
-    return t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : this.downloader.files(t.hash);
+    const files = t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : await this.downloader.files(t.hash);
+    return downloadFiles(this.cfg, kind, this.downloader, t, files, this.store);
   }
 
   blockAndRetry(hash: string) {
@@ -926,7 +930,7 @@ export class App {
       return d?.status === "downloading" && d.itemId && d.itemId === owner ? { ...d, itemId: d.itemId } : null;
     };
     try {
-      const all = await this.#files(initial.kind, t, !!picked?.files);
+      const { files: all, archived } = await this.#files(initial.kind, t, !!picked?.files);
       const savePath = hash.startsWith("u") ? folders(this.cfg, initial.kind).remote : t.savePath;
       const d = current();
       if (!d) return null;
@@ -946,7 +950,7 @@ export class App {
         throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const protocol = hash.startsWith("u") ? "usenet" : "torrent";
-      if (protocol === "usenet" && this.cfg.layout?.usenet === "move") {
+      if (!archived && protocol === "usenet" && this.cfg.layout?.usenet === "move") {
         const paths = files.map(f => savePath + "/" + f.name);
         if (t.shared || (this.#torrentConfigured() && !await separate(this.downloader, paths)))
           throw new NeedsAttention("Other jobs may share these files. Choose Copy before importing");
@@ -958,7 +962,7 @@ export class App {
           this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
           this.store.rememberFiles(item.id, made, d.name);
           const sent = this.store.sent(hash);
-          if (sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
+          if (!archived && sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
             this.store.saveSent(hash, { ...sent, receipt: { itemId: item.id, path: t.savePath, files: made } });
           else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
         };
@@ -984,7 +988,7 @@ export class App {
           recordImport();
           this.store.log(`${item.title} is in the library`, item.id);
         });
-      }, upgrade ? item.path! : undefined, this.store);
+      }, upgrade ? item.path! : undefined, this.store, archived);
       return null;
     } catch (e) {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;
@@ -1017,7 +1021,7 @@ export class App {
     const d = this.store.download(hash);
     const t = d && (await this.#job(d.kind, hash));
     if (!t) throw new Error("That download isn't in the download client");
-    return { groups: groupFiles(d.kind, await this.#files(d.kind, t, true), formatOrder(d.kind, this.store.settings())) };
+    return { groups: groupFiles(d.kind, (await this.#files(d.kind, t, true)).files, formatOrder(d.kind, this.store.settings())) };
   }
 
   /** A person says which book a download is, and which of its files if it holds several. */
@@ -1030,7 +1034,7 @@ export class App {
       if (hash.startsWith("u") && (!t || t.problem)) throw new Error("Check this job in the Usenet client");
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
-        const all = await this.#files(d.kind, t, !!files);
+        const { files: all } = await this.#files(d.kind, t, !!files);
         planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true, formatOrder(d.kind, this.store.settings()));
       }
       // Everything is checked before anything changes.

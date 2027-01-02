@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fablarr can import books from zip files and find books extracted beside a rar in a torrent’s own folder. It leaves the archives in place.
+
 - Ebook searches through Prowlarr now find books on indexers that only use the general Books category.
 
 ## 1.2.1

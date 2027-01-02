@@ -36,6 +36,12 @@ Yes. Only hard links need a shared filesystem and Docker mount. **Copy** works a
 
 Renaming a hard link inside the library leaves the download alone. An in-place edit to a hard link changes the same file the client is seeding. Make a separate copy for edits and keep [independent backups](SECURITY.md#run-it-safely).
 
+## Can Fablarr import a zip or rar?
+
+Fablarr opens a zip when the download has no loose book files of the requested type. For a box set, choose **Review > Match files** to pick a book inside the zip.
+
+For a rar, let your download client or a tool such as Unpackerr extract the book first. See [where to extract it](docs/using.md#zip-and-rar-files).
+
 ## Why is my finished torrent still in the client?
 
 Cleanup starts off. Forever always keeps the torrent. With a goal, the client must report both a stop and evidence the goal was met. Pausing early won't do it. Jobs added by hand, older downloads, partial imports and shared files stay. See [client limits](docs/setup.md#seeding-and-cleanup).

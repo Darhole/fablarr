@@ -1,3 +1,4 @@
+import { staged } from "./zip.ts";
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { identity, incomplete, transfer, unchanged, type Imported } from "./transfer.ts";
@@ -211,7 +212,7 @@ export function planFiles(kind: Kind, files: TorrentFile[], confirmed = false, o
 }
 
 /** Finds a download's file on this app's side, from the path the client gives. */
-function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number, strict = false): string {
+export function source(kind: Kind, savePath: string, name: string, cfg: Folders, size: number, strict = false): string {
   const { downloads: root, remote } = folders(cfg, kind);
   const rel = path.relative(remote, path.join(savePath, name));
   if (savePath.split("/").includes("..") || !path.isAbsolute(savePath) || path.isAbsolute(name) || name.split("/").includes("..") || rel.startsWith("../") || rel === "..")
@@ -243,15 +244,17 @@ export function alreadyLinked(kind: Kind, savePath: string, files: TorrentFile[]
 
 /** Imports the files into a new folder. Undoes only its own files if anything fails. */
 export async function importBook(item: Named, savePath: string, files: TorrentFile[], cfg: Folders, confirmed = false,
-  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => string | void = () => {}, beside?: string, store?: Store) {
-  const sizes = new Map(files.map(f => [f.name, f.size]));
+  protocol: "torrent" | "usenet" = "torrent", commit: (target: string, made: Imported[]) => string | void = () => {}, beside?: string, store?: Store, archived = false) {
+  const byName = new Map(files.map(f => [f.name, f]));
   const plan = planFiles(item.kind, files, confirmed, formatOrder(item.kind, store?.settings() ?? {}));
   const main = plan.filter(f => isBook(item.kind, f.to));
   const settings = folders(cfg, item.kind);
   item = { ...item, format: ext(main[0]!.to) };
   if (settings.rename) fileNames(main, item, settings.filePattern);
-  const method = cfg.layout?.[protocol] ?? "link";
-  const sources = plan.map((l) => ({ from: source(item.kind, savePath, l.from, cfg, sizes.get(l.from)!, method !== "link" || !!beside), to: l.to, size: sizes.get(l.from)! }));
+  const method = archived && cfg.layout?.[protocol] === "move" ? "copy" : cfg.layout?.[protocol] ?? "link";
+  const inputs = plan.map(l => byName.get(l.from)!);
+  const entries = inputs.flatMap(f => f.entry ?? []);
+  const sources = entries.length ? [] : inputs.map(f => source(item.kind, savePath, f.name, cfg, f.size, method !== "link" || !!beside));
   const { library } = folders(cfg, item.kind);
   const targetStat = realFolder(cfg.mediaDir, library);
   for (const kind of ["audiobook", "ebook"] as const) {
@@ -268,7 +271,10 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   if (settings.naming === "custom") checkDestination(library, target, item.kind, store, item.id);
   mkdirSync(path.dirname(target), { recursive: true });
   if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));
-  await transfer(target, sources, method, made => commit(target, made));
+  const put = (paths: string[]) => transfer(target, plan.map(({ to }, i) => ({ from: paths[i]!, to, size: inputs[i]!.size })),
+    entries.length ? "staged" : method, made => commit(target, made));
+  if (entries.length) await staged(library, entries, put);
+  else await put(sources);
   return target;
 }
 
