@@ -83,8 +83,8 @@ export class App {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
-    try { finishOpf(cfg, this.store); } catch { /* Perhaps the disk is away. The next save tries again. */ }
     if (!this.connections.layoutProblem) {
+      try { finishOpf(cfg, this.store); } catch { /* Perhaps the disk is away. The next save tries again. */ }
       recoverArchives(cfg);
       try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); recoverImports(cfg, this.store); }
       catch { this.connections.layoutProblem = INTERRUPTED; }

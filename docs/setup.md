@@ -162,7 +162,7 @@ For a client that isn't in Docker, the settings are:
 | Audiobooks | `/mnt/media/audio/Library` | `/mnt/media/audio/Incoming` | `/srv/audio/Incoming` |
 | Ebooks | `/mnt/media/books/Library` | `/mnt/media/books/Ready` | `/srv/books/Ready` |
 
-**Downloads on their own disk or share.** Mount both, and nothing else:
+**Downloads on their own disk or share.** Put these two lines in `compose.yml` in place of the media one, keep the `/config` line, and run `docker compose up -d`:
 
 ```yaml
       - /srv/media:/mnt/media
@@ -171,21 +171,7 @@ For a client that isn't in Docker, the settings are:
 
 Set the library folders to `/mnt/media/Audiobooks` and `/mnt/media/Ebooks`, and the download folders to `/downloads/Audiobooks` and `/downloads/Ebooks`. Choose **Hard link, or copy if unsupported**. If the client also sees them as `/downloads`, you don't need a [Remote Path Mapping](#remote-path-mappings).
 
-### Unraid
-
-In the container's settings, add each of these with **Add another Path, Port, Variable, Label or Device**. Change the shares to your own.
-
-| Type | Container path or name | Host path or value |
-|---|---|---|
-| Path | `/config` | `/mnt/user/appdata/fablarr` |
-| Path | `/mnt/media` | `/mnt/user/Media` |
-| Path | `/downloads` | `/mnt/user/Downloads` |
-| Port | `8787` | `8787` |
-| Variable | `TRACKER_ACCESS` | `off`, until you [unlock it](#unlock-it) |
-
-Turn on **Advanced View** and put `--user 99:100` in **Extra Parameters**, so files belong to Unraid's usual account. Then set the folders as in the example above.
-
-Map only the shares Fablarr needs. Mapping all of `/mnt/user` would let it reach everything on the server.
+Mount only the folders Fablarr needs. Mounting a folder further up would let it reach everything inside.
 
 ### Names
 

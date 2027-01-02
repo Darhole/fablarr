@@ -91,8 +91,9 @@ const SYSTEM = ["/app", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/pro
  */
 export function safeFolder(cfg: Folders, dir: string) {
   const chosen = kinds.flatMap(k => { const f = folders(cfg, k); return [f.library, f.downloads, f.bin]; });
-  if (!chosen.some(root => root && (dir === root || inside(root, dir)))) throw new Detailed("That's outside the folders in Settings > Media Management", `Fablarr won't use ${dir}`);
-  return realFolder(inside(cfg.mediaDir, dir) ? cfg.mediaDir : "/", dir);
+  const root = chosen.find(root => root && (dir === root || inside(root, dir)));
+  if (!root) throw new Detailed("That's outside the folders in Settings > Media Management", `Fablarr won't use ${dir}`);
+  return realFolder(inside(cfg.mediaDir, root) ? cfg.mediaDir : "/", dir);
 }
 
 /** The Docker mount a folder is in. Hard links and renames can't cross one, even on the same disk. */

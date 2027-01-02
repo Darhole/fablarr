@@ -42,7 +42,7 @@ Fablarr works out what a scanned book is from its folder names, and that can go 
 
 ## Can audiobooks and ebooks live on different disks?
 
-Yes, and so can your downloads. Mount each folder in Fablarr's container and enter it in Settings. Only hard links need a shared disk and Docker mount. **Copy** works across disks. See [the examples](docs/setup.md#folders), including [Unraid](docs/setup.md#unraid). You can also let Fablarr try linking first. If the client and Fablarr see the same files under different paths, set [Remote Path Mappings](docs/setup.md#remote-path-mappings).
+Yes, and so can your downloads. Mount each folder in Fablarr's container and enter it in Settings. Only hard links need a shared disk and Docker mount. **Copy** works across disks. See [the examples](docs/setup.md#folders). You can also let Fablarr try linking first. If the client and Fablarr see the same files under different paths, set [Remote Path Mappings](docs/setup.md#remote-path-mappings).
 
 ## Why does Silo show different details from Fablarr?
 

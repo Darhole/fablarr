@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { App } from "../src/app.ts";
@@ -169,3 +170,27 @@ test("moving MEDIA_DIR pauses until the paths are checked, including settings fr
   moved.store.close();
   assert.match(open("/elsewhere").folders!, /paused/);
 });
+
+test("a link named as MEDIA_DIR inside a library can't lead out of it", async () => {
+  const { cfg, books } = await apart();
+  const outside = realpathSync(tempDir());
+  mkdirSync(outside + "/Mira West");
+  symlinkSync(outside, books + "/Audiobooks/media");
+  assert.throws(() => safeFolder({ ...cfg, mediaDir: books + "/Audiobooks/media" }, books + "/Audiobooks/media/Mira West"), /symbolic links/);
+});
+
+for (const change of ["a link", "another library", "paused"])
+  test("an interrupted details save removes nothing after " + change, async () => {
+    const { app, cfg, books } = await apart();
+    const dir = books + "/Audiobooks/Mira West/Low Tide", outside = realpathSync(tempDir());
+    const name = ".fablarr-" + randomUUID();
+    mkdirSync(books + "/Audiobooks/Mira West");
+    if (change === "a link") symlinkSync(outside, dir); else mkdirSync(dir);
+    writeFileSync(dir + "/" + name, "mine");
+    const library = change === "another library" ? books + "/Audiobooks/Mira West" : books + "/Audiobooks";
+    app.store.saveOpfPlan({ itemId: 1, library, dir, temp: dir + "/" + name, text: "x", before: null });
+    app.store.close();
+    const next = new App({ ...cfg, layout: undefined, mediaDir: change === "paused" ? "/elsewhere" : cfg.mediaDir });
+    assert.equal(readFileSync(dir + "/" + name, "utf8"), "mine");
+    assert.equal(!!next.store.opfPlan(), change === "paused");
+  });

@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Detailed } from "./errors.ts";
 import { bookFacts, bookFiles, holdsOthers, isBook, looksLikeOne } from "./importer.ts";
-import { folders, kinds, safeFolder, type Folders } from "./media.ts";
+import { folders, inside, kinds, safeFolder, type Folders } from "./media.ts";
 import type { Store } from "./store.ts";
 import { flush, identity } from "./transfer.ts";
 import type { Item } from "./types.ts";
@@ -84,6 +84,11 @@ export function finishOpf(cfg: Folders, store: Store) {
   // Its disk may be away. Don't wait for a library that's no longer in Settings.
   if (!lstatSync(dir, { throwIfNoEntry: false }) && kinds.some((k) => folders(cfg, k).library === library) &&
       !(lstatSync(library, { throwIfNoEntry: false }) && readdirSync(library).length)) throw new Detailed("The library is missing or empty", `Check ${library} and its disk`);
+  // The settings or the folder may have changed since. Then nothing in it is touched, and the write is forgotten.
+  const ours = inside(library, dir) && path.dirname(temp) === dir && /^\.fablarr-[a-f0-9-]{36}$/.test(path.basename(temp)) &&
+    kinds.some((k) => folders(cfg, k).library === library);
+  try { if (ours) safeFolder(cfg, dir); } catch (e: any) { if (e.code && e.code !== "ENOENT") throw e; return store.saveOpfPlan(); }
+  if (!ours) return store.saveOpfPlan();
   // The plan was saved first and the name is random, so this can only be ours.
   if (lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp);
   const file = path.join(dir, opfFile);
