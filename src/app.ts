@@ -384,8 +384,11 @@ export class App {
     if (!match) return bookOf(item);
     // Folder names, and anything corrected by hand, stay in charge of the title, author and series.
     const { title, authors, series, seriesNo, seriesId, matchedFolder, was } = item;
-    return { ...match, title, authors, series: series ?? match.series, seriesNo: seriesNo ?? match.seriesNo,
-      seriesId: seriesId ?? match.seriesId, ...(matchedFolder && { matchedFolder }),
+    // A series or number changed by hand stays as it is, blanks included.
+    const byHand = was && (was.series !== series || was.seriesNo !== seriesNo);
+    const place = byHand ? { series, seriesNo, seriesId: seriesId ?? (series && [was.series, match.series].includes(series) ? match.seriesId : null) }
+      : { series: series ?? match.series, seriesNo: seriesNo ?? match.seriesNo, seriesId: seriesId ?? match.seriesId };
+    return { ...match, title, authors, ...place, ...(matchedFolder && { matchedFolder }),
       ...(was && { was: { title: match.title, subtitle: match.subtitle, authors: match.authors, series: match.series, seriesNo: match.seriesNo, seriesId: match.seriesId } }) };
   }
 
@@ -572,7 +575,7 @@ export class App {
     const item = this.#changeable(itemId);
     if (bookKey(edition) !== bookKey(item)) throw new Error("That's a different book");
     this.store.updateBook(itemId, { ...edition, series: item.series ?? edition.series, seriesNo: item.seriesNo ?? edition.seriesNo, seriesId: item.seriesId ?? edition.seriesId,
-      ...(item.was && { was: item.was }) } as Book);
+      ...(item.was && { was: { ...item.was, subtitle: edition.subtitle } }) } as Book);
     if (item.kind === "audiobook") this.store.updateItem(itemId, { wantNarrator: edition.narrators[0] ?? null });
     this.#judgeAgain(itemId);
   }

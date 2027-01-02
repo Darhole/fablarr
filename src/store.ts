@@ -310,8 +310,6 @@ export class Store {
         ...this.#savedBook(id), ...change, was: this.#wasOf(item),
         seriesId: change.series === item.series ? item.seriesId : change.series && this.seriesIdOf(change.series, item.kind),
       };
-      // The first lookup fills in blanks, but one left when changing the series or number is meant to be there.
-      if ((!change.series || !change.seriesNo) && (change.series !== item.series || change.seriesNo !== item.seriesNo)) book.genres ??= [];
       // Its folder still has the old name. Requests keep the title they were made with, so they're still found by it.
       if (renamed) book.matchedFolder = this.#folderOf(item);
       this.updateBook(id, book);

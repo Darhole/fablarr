@@ -444,7 +444,8 @@ test("a requester still finds their book under the title they asked for after th
   const { id } = app.store.items()[0]!;
   app.store.updateItem(id, { status: "have", path: "/one" });
   await app.setDetails(id, { title: "Ebb", authors: ["Mira West"], series: null, seriesNo: null });
-  for (const { audiobook } of await find(zoe)) assert.deepEqual(audiobook, { status: "available", mine: true });
+  const mine = { status: "available", mine: true };
+  assert.deepEqual((await find(zoe)).map((b: any) => [b.title, b.audiobook]), [["Low Tide", mine], ["Ebb", mine]]);
   assert.equal((await ask(zoe)).request.id, first.request.id);
   assert.equal(app.store.items().length, 1);
   assert.equal(app.store.asks(zoe)[0]!.book.title, "Low Tide");

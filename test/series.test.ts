@@ -58,8 +58,9 @@ test("a later lookup fills in a book edited before its first one, but not what w
     await late;
     await app.fillDetails(Date.now() + 7_200_000);
     const item = app.store.item(id);
-    assert.deepEqual([item.title, item.series, item.seriesNo], ["South", end.series, end.seriesNo]);
-    if (end.seriesNo) assert.deepEqual(item.narrators, ["Tom Reyes"]);
+    assert.deepEqual([item.title, item.series, item.seriesNo, item.narrators], ["South", end.series, end.seriesNo, ["Tom Reyes"]]);
+    // Only a series the catalogue knows, or the folder's own, gets its ID.
+    assert.equal(item.seriesId, end.series === "Ocean" || from.series && from.series === end.series ? "O1" : null);
   }
 });
 
@@ -238,4 +239,14 @@ test("automatic search skips a book owned under its old series, but not another 
     assert.equal(app.store.item(wanted.id).note, subtitle ? "Nothing found yet" : "You already have this as Titan");
     assert.equal(app.add("audiobook", curse("The Titan's Curse", { subtitle })).id, id);
   }
+});
+
+test("choosing another edition of a merged book changes the edition its old name stands for", async () => {
+  const { app } = await setup();
+  const cast = { subtitle: "Full-Cast Edition" };
+  const { id } = app.store.addItem("audiobook", curse("The Titan's Curse", cast), "wanted", null);
+  await app.mergeSeries("Percy Jackson and the Olympians", "Percy Jackson");
+  app.setEdition(id, curse("The Titan's Curse", { narrators: ["Tom Reyes"] }));
+  assert.equal(app.store.findItem("audiobook", curse("Percy Jackson and the Titan's Curse"))?.id, id);
+  assert.equal(app.store.findItem("audiobook", curse("Percy Jackson and the Titan's Curse", cast)), null);
 });
