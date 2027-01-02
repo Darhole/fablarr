@@ -137,14 +137,18 @@ export function onlyChosen(kind: Kind, files: TorrentFile[], chosen: string[]): 
   return files.filter((f) => (isBook(kind, f.name) ? chosen.includes(f.name) : roots.has(root(f.name))));
 }
 
-/** The format and total size of a book folder. */
-export function bookFacts(dir: string, kind: Kind): { format: string | null; size: number | null } {
+/**
+ * The format of a book folder and the size of its book files, so a cover or metadata file added later doesn't change it.
+ * `all` counts every file, as versions up to 1.2.1 did.
+ */
+export function bookFacts(dir: string, kind: Kind): { format: string | null; size: number | null; all: number | null } {
   try {
     const files = bookFiles(dir);
     const format = FORMATS[kind].find((x) => files.some((f) => ext(f) === x)) ?? null;
-    return { format, size: files.reduce((sum, f) => sum + statSync(f).size, 0) };
+    const total = (list: string[]) => list.reduce((sum, f) => sum + statSync(f).size, 0);
+    return { format, size: total(files.filter((f) => isBook(kind, f))), all: total(files) };
   } catch {
-    return { format: null, size: null }; // the disk may be away
+    return { format: null, size: null, all: null }; // the disk may be away
   }
 }
 
@@ -166,6 +170,17 @@ export function holdsBook(dir: string, kind: Kind): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether the book files of a folder look like one book. */
+export function looksLikeOne(dir: string, kind: Kind): boolean {
+  const files = bookFiles(dir).map((f) => ({ name: path.relative(dir, f), size: 0, wanted: true }));
+  return groupFiles(kind, files).length === 1;
+}
+
+/** Whether there are more books in folders inside this one, other than its discs. */
+export function holdsOthers(dir: string, kind: Kind): boolean {
+  return visible(dir).some((e) => e.isDirectory() && !DISC.test(e.name) && holdsBook(path.join(dir, e.name), kind));
 }
 
 /** Path inside the torrent, and path inside the new book folder. */

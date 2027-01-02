@@ -12,7 +12,7 @@ If the longer title is already on **Wanted**, automatic search skips it and show
 
 If Fablarr picked the wrong book or missed it, open the book in **Library** and choose **Match book**. Search by title, author or series. Compare the subtitles, narrators and years, then press **Match** beside the right edition. Fablarr keeps your choice when it checks folders again, and if you rename or move the folder on the same disk. If the book is still downloading, wait for it to finish first. It won't merge two books already on your list.
 
-Matching leaves the files and folder names alone. **Rename existing books** will use the new details if you run it later. Fablarr stops looking for format upgrades for this copy because the original download can no longer confirm the edition.
+Matching leaves the book files and folder names alone. If you [save details for other apps](setup.md#book-details-for-other-apps), it updates that file. **Rename existing books** will use the new details if you run it later. Fablarr stops looking for format upgrades for this copy because the original download can no longer confirm the edition.
 
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
@@ -99,7 +99,7 @@ Fablarr follows Usenet jobs it sent itself. If one fails or needs a password, ch
 
 Each part has its own **Save** button. What you've typed on one stays while you look at another, but only until you leave Settings.
 
-- **[Media Management](setup.md#media-management):** folders, naming, categories or labels and client paths for each book type, how finished downloads are imported, and [deleting and upgrades](setup.md#recycle-bins-and-format-upgrades).
+- **[Media Management](setup.md#media-management):** folders, naming, categories or labels and client paths for each book type, how finished downloads are imported, [book details for other apps](setup.md#book-details-for-other-apps), and [deleting and upgrades](setup.md#recycle-bins-and-format-upgrades).
 - **[Indexers](setup.md#indexers):** Prowlarr's address, which of its indexers to search, and Torznab or Newznab indexers you add directly. If one fails, check its name here for the problem and any pause.
 - **[Download Clients](setup.md#download-client):** one torrent client and one Usenet client, with separate [seeding and cleanup](setup.md#seeding-and-cleanup) controls.
 - **[Quality](#quality):** which formats, sizes and words you prefer.

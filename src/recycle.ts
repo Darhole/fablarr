@@ -5,6 +5,7 @@ import { norm } from "./match.ts";
 import { checkDestination, isBook } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
 import { identity, nodeId } from "./transfer.ts";
+import { opfFile } from "./opf.ts";
 import type { Store } from "./store.ts";
 import type { Item, Kind } from "./types.ts";
 
@@ -40,6 +41,8 @@ export function binFolder(cfg: Folders, kind: Kind) {
   return bin;
 }
 
+const digest = (manifest: string[]) => createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
+
 /** Never follow a link, descend into another book, or guess about unrecognized files. */
 function inspect(cfg: Folders, dir: string, kind: Kind) {
   const root = realFolder(cfg.mediaDir, dir);
@@ -67,8 +70,7 @@ function inspect(cfg: Folders, dir: string, kind: Kind) {
   }
   // Finder adds and changes .DS_Store just by looking.
   const manifest = [...directories, ...files.filter(f => path.basename(f.name) !== ".DS_Store")].map(f => JSON.stringify(f));
-  const stamp = createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
-  return { dirs, files, stamp, size, manifest, nodes };
+  return { dirs, files, stamp: digest(manifest), size, manifest, nodes };
 }
 
 export function ownBook(cfg: Folders, store: Store, item: Item) {
@@ -78,14 +80,16 @@ export function ownBook(cfg: Folders, store: Store, item: Item) {
     throw new Error("Choose one book inside the library");
   binFolder(cfg, kind);
   checkDestination(library, dir, kind, store, item.id);
-  const { files, stamp, size } = inspect(cfg, dir, kind);
+  const { files, stamp, size, manifest } = inspect(cfg, dir, kind);
   const main = files.filter(f => isBook(kind, f.name));
   const known = files.every(f => path.basename(f.name) === ".DS_Store" || store.knownFile(item.id, f.name, f.identity));
   const folderTitle = item.matchedFolder?.path === dir ? item.matchedFolder.title : item.title;
   if (!main.length || (!known && (main.length !== 1 || path.dirname(dir) === library || !norm(path.basename(dir)).includes(norm(folderTitle)) ||
       files.some(f => !isBook(kind, f.name) && /\.pdf$/i.test(f.name)))))
     throw new Error("Cannot verify that this folder holds just one book");
-  const evidence: unknown[] = [item.id, dir, stamp, folders(cfg, kind).bin];
+  // Fablarr may write its own metadata.opf between a preview and a click, or while an upgrade downloads.
+  const own = files.find(f => f.name === opfFile && store.wroteOpf(f.identity));
+  const evidence: unknown[] = [item.id, dir, own ? digest(manifest.filter(f => f !== JSON.stringify(own))) : stamp, folders(cfg, kind).bin];
   if (item.matchedFolder) evidence.push(item.sourceId, item.title, item.authors);
   const token = createHash("sha256").update(JSON.stringify(evidence)).digest("hex");
   return { dir, stamp, size, known, count: files.length, token };

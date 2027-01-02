@@ -398,7 +398,7 @@ function draw() {
   $("page").replaceChildren(...pages[page()]());
   showTab();
 }
-const serviceNames = { bin: "Recycle bin", cleanup: "Download cleanup", folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover", discord: "Discord" };
+const serviceNames = { bin: "Recycle bin", details: "Book details", cleanup: "Download cleanup", folders: "Media folders", categories: "qBittorrent", prowlarr: "Prowlarr", usenet: "Usenet client", qbittorrent: "Torrent client", hardcover: "Hardcover", discord: "Discord" };
 document.addEventListener("snapshot", ({ detail }) => {
   const { asks, books, downloads } = decisions();
   $("wanted-count").textContent = wantedBooks().length || "";

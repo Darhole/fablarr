@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fablarr can save each book's details in a `metadata.opf` file for Silo, Audiobookshelf and Calibre. Turn it on under **Settings > Media Management**. A button there does the books you already have. It leaves the book files and anyone else's metadata files alone. [How it works](docs/setup.md#book-details-for-other-apps).
+- A book's size now counts only its book files, so adding a cover to a matched book and then renaming its folder no longer loses the match. This applies to books added from this version on, and to others once their details are saved.
 - If Fablarr stops during an import, it clears up the unfinished copy when it starts again and imports the book afresh. It removes only files it made, and only while the whole download is still there. Otherwise it leaves the folder alone and **History** says which one to check. Folders left by earlier versions still need [clearing by hand](FAQ.md#what-do-i-do-with-an-unfinished-copy).
 - Open a library book and choose **Match book** to correct its catalogue entry or pick another edition. Fablarr remembers the match across scans and leaves your files alone.
 - Fablarr can import books from zip files and find books extracted beside a rar in a torrent’s own folder. It leaves the archives in place.

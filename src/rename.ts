@@ -4,6 +4,7 @@ import path from "node:path";
 import { bookFiles, checkDestination, isBook, targetDir } from "./importer.ts";
 import { folders, realFolder, type Folders } from "./media.ts";
 import { fileNames } from "./naming.ts";
+import { opfFile } from "./opf.ts";
 import { identity } from "./transfer.ts";
 import type { Store } from "./store.ts";
 
@@ -46,7 +47,9 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   if (rename) fileNames(main, item, filePattern);
   const names = files.map(f => f.to.normalize().toLowerCase());
   if (new Set(names).size !== files.length) throw new Error("Two files would have the same name");
-  const token = createHash("sha256").update(JSON.stringify([id, old, target, files])).digest("hex");
+  // Fablarr may write its own metadata.opf between the preview and the click.
+  const shown = files.filter(f => f.from !== opfFile || !store.wroteOpf(f.identity));
+  const token = createHash("sha256").update(JSON.stringify([id, old, target, shown])).digest("hex");
   if (confirm === undefined) return { id, old, target, files: files.map(({ from, to }) => ({ from, to })), token };
   if (token !== confirm) throw new Error("The book or settings changed. Preview again");
 

@@ -2,6 +2,7 @@ import { preferOwned, sameSeriesBook } from "../public/ownership.js";
 import type { Block } from "./failures.ts";
 import type { Entry, Move } from "./recycle.ts";
 import type { Unfinished } from "./unfinished.ts";
+import type { OpfPlan } from "./opf.ts";
 import { forever, type Rules, type Sent } from "./seeding.ts";
 import { DISCORD_DEFAULTS, type DiscordSettings } from "./discord.ts";
 import type { Direct } from "./indexers.ts";
@@ -339,7 +340,7 @@ export class Store {
   }
   rememberFiles(itemId: number, files: { from: string; source: string; name: string; destination: string }[], title: string) {
     this.#db.prepare("INSERT OR REPLACE INTO editions VALUES (?, ?)").run(itemId, title);
-    this.#db.prepare("DELETE FROM imports WHERE itemId = ?").run(itemId);
+    this.#db.prepare("DELETE FROM imports WHERE itemId = ? AND source NOT LIKE 'opf %'").run(itemId);
     const save = this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)");
     for (const f of files) save.run(JSON.stringify([f.from, f.source]), itemId, f.name, f.destination);
   }
@@ -394,6 +395,30 @@ export class Store {
   }
   knownFile(itemId: number, name: string, destination: string) {
     return !!this.#db.prepare("SELECT 1 FROM imports WHERE itemId = ? AND name = ? AND destination = ?").get(itemId, name, destination);
+  }
+  /**
+   * Notes a metadata.opf that Fablarr wrote, beside the files it imported. It's known wherever its folder goes. Two books'
+   * files can have the same size and times on a disk that only keeps whole seconds, so each book has its own row.
+   */
+  rememberOpf(itemId: number, stamp: string, before: string | null) {
+    this.#db.prepare("DELETE FROM imports WHERE source = ?").run(`opf ${before} ${itemId}`);
+    this.#db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?, 'metadata.opf', ?)").run(`opf ${stamp} ${itemId}`, itemId, stamp);
+  }
+  wroteOpf(stamp: string) {
+    return !!this.#db.prepare("SELECT 1 FROM imports WHERE source > ? AND source < ?").get(`opf ${stamp} `, `opf ${stamp}!`); // "!" comes after a space
+  }
+  opfPlan(): OpfPlan | undefined {
+    const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'opf'").get();
+    return row && JSON.parse(String(row.value));
+  }
+  saveOpfPlan(plan?: OpfPlan) {
+    if (plan) this.#db.prepare("INSERT OR REPLACE INTO settings VALUES ('opf', ?)").run(JSON.stringify(plan));
+    else this.#db.exec("DELETE FROM settings WHERE key = 'opf'");
+  }
+  /** Whether another book has this folder, or one inside it. */
+  sharesFolder(itemId: number, dir: string) {
+    return !!this.#db.prepare("SELECT 1 FROM items WHERE id != ?1 AND (path = ?2 COLLATE NOCASE OR substr(path, 1, length(?2) + 1) COLLATE NOCASE = ?2 || '/') LIMIT 1")
+      .get(itemId, dir);
   }
   pendingRename(): import("./rename.ts").Rename | undefined {
     const row = this.#db.prepare("SELECT value FROM settings WHERE key = 'rename'").get();

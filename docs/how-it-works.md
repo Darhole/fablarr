@@ -67,6 +67,8 @@ If a download could be more than one book, Fablarr asks rather than guesses.
 
 **Library changes.** Fablarr saves a recovery plan before a [rename](using.md#rename-existing-books), [recycle or restore](using.md#delete-and-restore-books) or [upgrade](using.md#format-upgrades). If it's interrupted, it puts things back the next time it starts. If emptying the bin is interrupted, it checks what's left before carrying on.
 
+**Book details.** Fablarr writes [metadata.opf](setup.md#book-details-for-other-apps) to a temporary file in the book's folder, waits until it's on the disk, checks the folder again and then swaps it in. It never opens an existing `metadata.opf` for writing, because that could be a hard link to a download. It replaces one only if it wrote that file itself and the file's size and times haven't changed. It saves the temporary file's name first, so a restart can clear it up. Its own file doesn't stop an upgrade or a deletion, and a book's size counts only the book files.
+
 **[Failed downloads](using.md#failed-downloads).** A blocked torrent is known by its info hash, which Fablarr checks again before sending anything to the client. A blocked Usenet post is known by its indexer, title and size.
 
 **Indexers.** Prowlarr results must link to Prowlarr. If Prowlarr redirects a download, Fablarr follows it to the indexer without Prowlarr's API key, and refuses to go back to Prowlarr or on to a private address, unless that's an indexer's own address in Prowlarr. It looks up a name before each hop, which can't catch a name that changes straight afterwards. Direct download links and redirects stay on the indexer’s own origin. Torrents can also use magnets. Fablarr checks NZB structure and sends the file contents to the client. It checks both the job ID and a random prefix in the job name. If finished files are shared by several jobs or may be older than the job, you choose the files in Review.
@@ -109,6 +111,7 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/unfinished.ts` | Clearing up imports that a restart cut off |
 | `src/transfer.ts`, `src/naming.ts`, `src/rename.ts` | Imports, naming patterns and library renames |
 | `src/recycle.ts`, `src/upgrades.ts` | Recycle bin, restore, expiry, upgrade checks and move recovery |
+| `src/opf.ts` | Saves book details in metadata.opf for other apps |
 | `src/failures.ts` | Identifying blocked releases |
 | `src/seeding.ts`, `src/cleanup.ts` | Seeding limits and checks before removing finished downloads |
 | `src/lookup.ts`, `src/hardcover.ts` | Book details |

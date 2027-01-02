@@ -32,6 +32,10 @@ Yes. Set one library and one download folder for each book type. Choose a naming
 
 Yes. Only hard links need a shared filesystem and Docker mount. **Copy** works across disks. You can also let Fablarr try linking first. If the client and Fablarr see the same files under different paths, set [Remote Path Mappings](docs/setup.md#remote-path-mappings).
 
+## Why does Silo show different details from Fablarr?
+
+Silo reads a book's own tags and folder names. To give it Fablarr's details, turn on [Save book details](docs/setup.md#book-details-for-other-apps), press **Save details for all books**, then scan the library in Silo. Once Silo has matched a book to a catalogue, it keeps most of that catalogue's details.
+
 ## Will editing a library book affect seeding?
 
 Renaming a hard link inside the library leaves the download alone. An in-place edit to a hard link changes the same file the client is seeding. Make a separate copy for edits and keep [independent backups](SECURITY.md#run-it-safely).

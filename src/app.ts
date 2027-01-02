@@ -1,5 +1,6 @@
 import { recoverArchives } from "./zip.ts";
 import { recoverImports } from "./unfinished.ts";
+import { finishOpf, saveOpf } from "./opf.ts";
 import { downloadFiles } from "./archives.ts";
 import { clientJoin, clientKey, reportedPath, windows } from "./client-path.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
@@ -65,19 +66,24 @@ export class App {
   folders: string | null = null;
   categories: string | null = null;
   /** Last problem with each service, or null when it's fine. */
-  readonly problems: { bin?: string | null; cleanup?: string | null; usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
+  readonly problems: { bin?: string | null; details?: string | null; cleanup?: string | null; usenet?: string | null; qbittorrent: string | null; prowlarr: string | null } = { qbittorrent: null, prowlarr: null };
   #queue: Promise<unknown> = Promise.resolve();
   #searchAfter = 0;
   #timers = new Map<string, { elapsed: number; activeAt?: number }>();
   #unmatched = new Map<string, { signature: string; until: number; revision: number }>();
   /** When to look up a book's details again after it failed. */
   #detailsAfter = new Map<number, number>();
+  /** Books whose details couldn't be saved, and why. */
+  #unsaved = new Map<number, string>();
+  /** How saving every book's details is going, or went. `left` lists some of those left alone. */
+  details: { running: boolean; total: number; done: number; saved: number; failed: number; alone: number; left: { title: string; reason: string }[] } | null = null;
   #seriesAfter = new Map<string, number>();
 
   constructor(cfg: Config) {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
+    try { finishOpf(cfg, this.store); } catch { /* Perhaps the disk is away. The next save tries again. */ }
     if (!this.connections.layoutProblem) {
       recoverArchives(cfg);
       try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); recoverImports(cfg, this.store); }
@@ -165,6 +171,7 @@ export class App {
       }
       if (this.store.pendingRename()) throw new Error("Restore the library and restart to finish undoing a rename");
       this.connections.saveLayout(this.cfg, data);
+      if (!this.cfg.layout?.saveDetails) this.#showUnsaved(true);
       this.#unmatched.clear();
       recoverImports(this.cfg, this.store); // skipped at startup if the paths had changed
       this.scan();
@@ -186,6 +193,54 @@ export class App {
         this.problems.qbittorrent = this.categories = null;
       }
     });
+  }
+
+  // Details for other apps
+
+  #showUnsaved(forget = false) {
+    for (const id of this.#unsaved.keys()) if (forget || this.store.itemIfThere(id)?.status !== "have") this.#unsaved.delete(id);
+    const [first, ...others] = this.#unsaved.values();
+    this.problems.details = first ? first + (others.length ? ` (and ${others.length} more)` : "") +
+      ". Once that's fixed, press Save details for all books in Settings > Media Management" : null;
+  }
+
+  /** Saves one book's metadata.opf if that's on. Never throws, as the book itself is fine. Run it in the queue. */
+  async #saveDetails(id: number) {
+    const item = this.store.itemIfThere(id);
+    if (!this.cfg.layout?.saveDetails || item?.status !== "have") return null;
+    try {
+      this.#ready();
+      const result = await saveOpf(this.cfg, this.store, item);
+      this.#unsaved.delete(id);
+      return result;
+    } catch (e) {
+      this.#unsaved.set(id, `Couldn't save ${item.title}. ${message(e)}`);
+      return "failed";
+    } finally {
+      this.#showUnsaved();
+    }
+  }
+
+  /** Saves every library book's details in the background. Each waits its turn, so other work can go in between. */
+  saveAllDetails() {
+    if (!this.cfg.layout?.saveDetails) throw new Error("Turn on saving book details and save Media Management first");
+    if (this.details?.running) return;
+    const ids = this.store.items("have").map(i => i.id);
+    const now: NonNullable<App["details"]> = this.details = { running: true, total: ids.length, done: 0, saved: 0, failed: 0, alone: 0, left: [] };
+    this.#showUnsaved(true);
+    void (async () => {
+      for (const id of ids) {
+        const result = await this.#oneAtATime(() => this.#saveDetails(id));
+        if (!this.cfg.layout?.saveDetails) break;
+        now.done++;
+        if (result === "saved" || result === "failed") now[result]++;
+        else if (result && result !== "same") {
+          now.alone++;
+          if (now.left.length < 100) now.left.push({ title: this.store.itemIfThere(id)?.title ?? "", reason: result.left });
+        }
+        await new Promise(setImmediate); // lets the page be answered too
+      }
+    })().catch(e => console.error(message(e))).finally(() => { now.running = false; });
   }
 
   /** Runs jobs one at a time, so a click and the background check can't both grab or import a book. */
@@ -250,7 +305,7 @@ export class App {
         const previous = moved.size ? moved.get(kind + folderId(f.path)) : null;
         // A folder number can be used again, so a new name needs the same files too.
         const facts = previous?.size && previous.matchedFolder?.title !== f.title ? bookFacts(f.path, kind) : null;
-        if (previous?.matchedFolder && (previous.matchedFolder.title === f.title || (facts && facts.size === previous.size && facts.format === previous.format))) {
+        if (previous?.matchedFolder && (previous.matchedFolder.title === f.title || (facts && [facts.size, facts.all].includes(previous.size) && facts.format === previous.format))) {
           const book = { ...bookOf(previous), matchedFolder: { ...previous.matchedFolder, title: f.title, path: f.path } };
           this.store.updateBook(previous.id, book);
           this.store.updateItem(previous.id, { status: "have", path: f.path, note: null });
@@ -286,6 +341,7 @@ export class App {
     if (!current || JSON.stringify(bookOf(current)) !== JSON.stringify(bookOf(item))) return;
     this.store.updateBook(item.id, book);
     if (bare) this.#detailsAfter.delete(item.id); // so its blanks can be filled next
+    if (JSON.stringify(book) !== JSON.stringify(bookOf(item))) await this.#oneAtATime(() => this.#saveDetails(item.id));
   }
 
   /** Counts the books in one series, and again each month as new ones come out. */
@@ -462,6 +518,7 @@ export class App {
   matchBook(id: number, book: Book) {
     return this.#oneAtATime(async () => {
       this.store.matchBook(id, book);
+      await this.#saveDetails(id);
     });
   }
 
@@ -1040,12 +1097,15 @@ export class App {
           this.store.log(`${item.title} is in the library`, item.id);
         });
       }, upgrade ? item.path! : undefined, this.store, archived);
+      await this.#saveDetails(item.id);
       return null;
     } catch (e) {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;
       if (current()) this.#needsAttention(hash, problem);
-      else if (this.store.download(hash)?.status === "imported")
+      else if (this.store.download(hash)?.status === "imported") {
         this.store.log("Imported, but could not finish moving files. Check Downloads", owner);
+        await this.#saveDetails(owner!);
+      }
       return problem;
     }
   }
