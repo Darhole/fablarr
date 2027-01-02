@@ -152,16 +152,22 @@ test("a symbolic link in place of the folder is never followed", async () => {
 });
 
 test("a missing disk keeps the plan for next time", async () => {
-  for (const gone of ["Audiobooks", "Downloads", "empty"]) {
-    const { cfg, library, target } = await ready("copy");
+  for (const [gone, empty, flat] of [["Audiobooks"], ["Downloads"], ["Audiobooks", true], ["Audiobooks", true, true], ["Downloads/Audiobooks", true]] as [string, boolean?, boolean?][]) {
+    const { cfg, library, target: usual } = await ready("copy");
+    const target = flat ? library + "/Mira West - Low Tide" : usual;
+    if (flat) {
+      const app = new App(cfg);
+      await app.saveLayout({ ...cfg.layout!, audiobook: { ...cfg.layout!.audiobook, naming: "custom", pattern: "{Author} - {Title}" } });
+      app.store.close();
+    }
     await stopAt(cfg, "half");
-    const from = gone === "empty" ? library : cfg.mediaDir + "/" + gone;
+    const from = cfg.mediaDir + "/" + gone;
     renameSync(from, cfg.mediaDir + "/away");
-    if (gone === "empty") mkdirSync(from); // a mount point without its disk
+    if (empty) mkdirSync(from); // a mount point without its disk
     const early = new App(cfg);
     assert.equal(early.store.unfinished().length, 1, gone);
     early.store.close();
-    if (gone === "empty") rmSync(from, { recursive: true });
+    if (empty) rmSync(from, { recursive: true });
     renameSync(cfg.mediaDir + "/away", from);
     assert.ok(existsSync(target));
     const app = new App(cfg);
@@ -198,6 +204,22 @@ test("a book that a scan added while its plan waited is kept", async () => {
   const again = start(cfg);
   assert.equal(readdirSync(target).length, 2);
   assert.deepEqual(again.store.unfinished(), []);
+});
+
+test("a book whose old folder was deleted can still be cleaned up and imported again", async () => {
+  for (const stage of ["half", "complete"]) {
+    const { cfg, item, target } = await ready("copy");
+    const before = new Store(cfg.dataDir);
+    before.updateItem(item.id, { path: target }); // as left by a scan that found the folder gone
+    before.close();
+    await stopAt(cfg, stage);
+    const app = start(cfg);
+    await app.checkDownloads();
+    assert.equal(app.store.item(item.id).status, "have", stage);
+    assert.equal(readdirSync(target).length, 2);
+    assert.deepEqual(app.store.unfinished(), []);
+    app.store.close();
+  }
 });
 
 test("a folder from an older version is left alone", async () => {

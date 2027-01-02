@@ -68,10 +68,12 @@ export function recoverImports(cfg: Folders, store: Store) {
       if (!kinds.some(k => folders(cfg, k).library === library && folders(cfg, k).downloads === downloads)) continue;
       realFolder(cfg.mediaDir, library);
       realFolder(cfg.mediaDir, downloads);
+      if (!readdirSync(library).length || !readdirSync(downloads).length) continue; // a mount point without its disk
     } catch { continue; }
     if (!existsSync(path.dirname(target))) continue;
-    // A scan may have added the book while its plan was waiting.
-    const owned = store.items().some(i => i.path && (folderId(i.path) === folderId(target) || i.path.startsWith(target + "/")));
+    // A scan may have added the book while its plan was waiting, but never one with a marker. An item can also keep the path
+    // of a book that was deleted before this import.
+    const owned = !lstatSync(path.join(target, incomplete), { throwIfNoEntry: false }) && store.items().some(i => i.path && (folderId(i.path) === folderId(target) || i.path.startsWith(target + "/")));
     if (!owned && lstatSync(target, { throwIfNoEntry: false })) {
       try {
         clear(cfg, plan);
