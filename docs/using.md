@@ -6,6 +6,8 @@ Everything you own. A label on the cover shows a book's place in its series, suc
 
 When Fablarr recognizes a series, **Show missing books** lists the audiobooks and ebooks you can add.
 
+For example, Fablarr recognizes *The Titan’s Curse* as *Percy Jackson and the Titan’s Curse* when the format, author, catalogue series ID and book number match. A folder scan alone gives Fablarr no series ID. It gets one when it finds a matching catalogue entry with series details.
+
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
 ## Delete and restore books

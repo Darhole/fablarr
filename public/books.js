@@ -1,9 +1,16 @@
 import { $, h, button, api, toast, refresh, state, cover, line, joined, rows, seriesText, seriesPlace, numberedTitle, count, kindName, kindSwitch,
   mediaIcon, size, runtime, icon, loadInto, openDialog, closeDialog } from "./ui.js";
 import { choose, editions } from "./choose.js";
+import { ownership } from "./ownership.js";
 
-/** The server's key says when two results are the same book. */
-export const owned = (kind, b) => state.items.find((i) => i.kind === kind && i.key === b.key);
+let indexed, find;
+export function owned(kind, book) {
+  if (indexed !== state.items) {
+    indexed = state.items;
+    find = ownership(indexed);
+  }
+  return find(kind, book);
+}
 const labels = { have: "In library", wanted: "Wanted", attention: "Needs review", downloading: "Downloading" };
 
 export function historyList(events) {
