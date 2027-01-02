@@ -229,6 +229,7 @@ Fablarr and the client have to reach the same files, each by its own path. Say t
 2. In `compose.yml`, mount the folder in Fablarr's container.
    - If your library is in that folder too, mount it as `/mnt/media`, as in [Install](#install).
    - **If your library is somewhere else, keep its line** and add another below it, such as `- /path/to/share:/mnt/media/windows`.
+   - Run `docker compose up -d`, so Fablarr can see it.
 3. In **Settings > Media Management**, set **Download folder** to the path inside Fablarr: `/mnt/media/Downloads/Audiobooks`, or `/mnt/media/windows/Downloads/Audiobooks` with the extra line.
 4. On the same page, under **Remote Path Mappings**, enter the same folder as the client sees it: `D:\Media\Downloads\Audiobooks`. A network path such as `\\server\share\Audiobooks` works too.
 5. Do steps 3 and 4 for ebooks, then press **Save Media Management**.
