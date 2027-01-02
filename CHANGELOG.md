@@ -2,14 +2,21 @@
 
 ## Unreleased
 
-- Fablarr can save each book's details in a `metadata.opf` file for Silo, Audiobookshelf and Calibre. Turn it on under **Settings > Media Management**. A button there does the books you already have. It leaves the book files and anyone else's metadata files alone. [How it works](docs/setup.md#book-details-for-other-apps).
-- A book's size now counts only its book files, so adding a cover to a matched book and then renaming its folder no longer loses the match. This applies to books added from this version on, and to others once their details are saved.
-- If Fablarr stops during an import, it clears up the unfinished copy when it starts again and imports the book afresh. It removes only files it made, and only while the whole download is still there. Otherwise it leaves the folder alone and **History** says which one to check. Folders left by earlier versions still need [clearing by hand](FAQ.md#what-do-i-do-with-an-unfinished-copy).
-- Open a library book and choose **Match book** to correct its catalogue entry or pick another edition. Fablarr remembers the match across scans and leaves your files alone.
-- Fablarr can import books from zip files and find books extracted beside a rar in a torrent’s own folder. It leaves the archives in place.
-- **Show missing books** and **Whole series** now recognize books you own when the catalogue adds part of the series name to the title. Adding or requesting one of these books no longer puts it on your list twice. Automatic search skips existing duplicates on **Wanted** and shows the title you already own.
-- Ebook searches through Prowlarr now find books on indexers that only use the general Books category.
-- Fablarr now accepts Windows drive letters and network paths for torrent and Usenet clients.
+Nothing needs changing when you update. Ebook searches may find more than before, as they now cover more indexers.
+
+**New**
+
+- **Match a book by hand:** if Fablarr got a library book wrong, open it and choose **Match book** to pick the right book or edition. It keeps your choice and leaves your files alone. [How to](docs/using.md#match-a-book-by-hand).
+- **Book details for Silo and other apps:** Fablarr can save what it knows in a `metadata.opf` file in each book's folder, for Silo 0.24.0 or newer, Audiobookshelf and Calibre. It's off until you turn it on in **Settings > Media Management**. [How it works](docs/setup.md#book-details-for-other-apps).
+- **Zip and rar:** books that arrive in a zip are unpacked and imported. For a rar, Fablarr can import the book once another tool has extracted it. [What to do](docs/using.md#zip-and-rar-files).
+- **Download clients on Windows:** paths such as `D:\Media` and `\\server\share` now work. [Set it up](docs/setup.md#a-client-on-windows).
+
+**Fixed**
+
+- Ebook searches through Prowlarr skipped indexers that only use the general Books category.
+- **Show missing books** and **Whole series** listed books you already had when the catalogue put part of the series name in the title. Adding or requesting one could download it twice. Automatic search now skips a **Wanted** book you already own, and its note says which one you have.
+- An import cut off by a restart left an unfinished folder that blocked the next try. Fablarr now clears it up when it starts and imports the book again. Folders left by earlier versions still need [clearing by hand](FAQ.md#what-do-i-do-with-an-unfinished-copy).
+- A book's size now counts only its book files, not covers and other extras.
 
 ## 1.2.1
 

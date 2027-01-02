@@ -62,7 +62,7 @@ function connection(service, title, fields, reload) {
         if (name === "QBIT_USERNAME") input.closest("label").hidden = type === "Deluge";
       }
     };
-    controls.push(line("If a book type's downloads are somewhere else, set that under Media Management > Remote Path Mappings."));
+    controls.push(line("The media folder is the one that holds Downloads, such as /data, or D:\\Media for a client on Windows. If a book type's downloads are somewhere else, set that under Media Management > Remote Path Mappings."));
     controls.splice(controls.findIndex(c => c.querySelector("select")) + 1, 0, hint);
     if (inputs.QBIT_CLIENT) inputs.QBIT_CLIENT.onchange = () => {
       for (const [name, input] of Object.entries(inputs)) {
@@ -231,11 +231,11 @@ function media(layout, bin, formats, reload) {
     h("section", { class: "editor" }, h("h2", {}, "Importing"), importing),
     h("section", { class: "editor" }, h("h2", {}, "Book details"),
       h("label", { class: "check" }, saveDetails, "Save book details for Silo and other apps"),
-      line("Adds a metadata.opf file to each book's folder after an import, upgrade, match or details lookup. Files from other apps and ones you've changed are left alone."),
+      line("Adds a metadata.opf file to each book's folder after an import, upgrade, match or details lookup. Files from other apps and ones you've changed are left alone. Use Match book on any wrong books first, so other apps don't get the wrong details."),
       saveAll(layout.saveDetails)),
     h("section", { class: "editor", oninput: showOptions }, h("h2", {}, "Deleting and upgrades"),
       h("label", { class: "check" }, deletion, "Let Fablarr delete book files"), upgrades, upgradeHint, bins, binHints, entries),
-    h("section", { class: "editor" }, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Override only when the client sees a different path."),
+    h("section", { class: "editor" }, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Enter a path only if the client sees a different one, such as /data/Downloads/Audiobooks or D:\\Media\\Downloads\\Audiobooks."),
     mappings),
     h("section", { class: "editor" }, line("Use full paths inside Fablarr. Saving scans the folders. New names are for books imported from now on."), result, h("div", { class: "actions" },
       button("Rename existing books", chooseBooks), button("Save Media Management", async () => {

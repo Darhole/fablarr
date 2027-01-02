@@ -4,17 +4,29 @@
 
 Everything you own. A label on the cover shows a book's place in its series, such as "1 of 7". Browse all books, or by author, series, narrator or genre. **All**, **Audiobooks** and **Ebooks** switch between the two kinds, here and in Wanted and Add a book. Filters and searches are kept in the page address, so Back and bookmarks work.
 
-When Fablarr recognizes a series, **Show missing books** lists the audiobooks and ebooks you can add.
-
-For example, Fablarr recognizes *The Titan’s Curse* as *Percy Jackson and the Titan’s Curse* when the format, author, catalogue series ID and book number match. A folder scan alone gives Fablarr no series ID. It gets one when it finds a matching catalogue entry with series details. Edition labels such as *Full-Cast Edition* in a subtitle can distinguish two versions when their titles differ.
-
-If the longer title is already on **Wanted**, automatic search skips it and shows the title you own. You can still search by hand or choose a version. Library Card shows the book as available, and your request count stays the same.
-
-If Fablarr picked the wrong book or missed it, open the book in **Library** and choose **Match book**. Search by title, author or series. Compare the subtitles, narrators and years, then press **Match** beside the right edition. Fablarr keeps your choice when it checks folders again, and if you rename or move the folder on the same disk. If the book is still downloading, wait for it to finish first. It won't merge two books already on your list.
-
-Matching leaves the book files and folder names alone. If you [save details for other apps](setup.md#book-details-for-other-apps), it updates that file. **Rename existing books** will use the new details if you run it later. Fablarr stops looking for format upgrades for this copy because the original download can no longer confirm the edition.
-
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
+
+### Missing books
+
+When you're looking at one series, **Show missing books** lists the ones you can add. For this, Fablarr has to find the book you have in a catalogue that knows its series. If the button isn't there, [match the book by hand](#match-a-book-by-hand).
+
+Catalogues don't always agree on a title. If you have *The Titan's Curse*, Fablarr knows that *Percy Jackson and the Titan's Curse* is the same book, as long as the format, author, series and number all match. A different edition, such as a full-cast one, still counts as another book.
+
+If the other title is already on **Wanted**, automatic search skips it and its note says which book you have. You can still search for it by hand, or remove it. In Silo, Library Card shows the book as in the library.
+
+### Match a book by hand
+
+If Fablarr got a book wrong or found no details for it:
+
+1. Open the book in **Library** and choose **Match book**.
+2. Search by title, author or series.
+3. Compare the subtitles, narrators and years, and press **Match** beside the right one.
+
+Your files and folders stay as they are. If you [save details for other apps](setup.md#book-details-for-other-apps), that file is updated. **Rename existing books** uses the new details if you run it later.
+
+Fablarr keeps your choice when it checks folders, and when you rename or move the folder on the same disk. It won't match a book that's still downloading, or one to a book that's already on your list.
+
+After a match, Fablarr stops looking for [format upgrades](#format-upgrades) for that copy, as the original download no longer shows which edition it is.
 
 ## Delete and restore books
 
@@ -67,7 +79,7 @@ A result without a matching client tells you which client to set up. Usenet post
 
 - **Requests:** a book someone asked for, if requests wait for you. Approve it, or decline it with a reason they'll see.
 - **Choose a version:** books with search results to pick from.
-- **Match downloads:** a download that doesn't fit one book on your list. Press **Match files**, choose the book and its files, then **Import book**. The book has to be on your wanted list first. For the other books in a box set, add each to the list, then use **Import another book** under Imported downloads in Activity.
+- **Match downloads:** a download that doesn't fit one book on your list, or a [rar](#zip-and-rar-files) that has to be extracted first. Press **Match files**, choose the book and its files, then **Import book**. The book has to be on your wanted list first. For the other books in a box set, add each to the list, then use **Import another book** under Imported downloads in Activity.
 - **Check books:** something else needs a look, such as a library folder that's gone.
 
 **Ignore** stops Fablarr following a download. It stays in the client with its seeding rules, and Fablarr won't pick it by itself again. Ignored downloads are listed in Activity if you change your mind.
@@ -140,13 +152,19 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 
 ## Zip and rar files
 
-If a finished torrent or Usenet job has a zip and no loose book of the requested type, Fablarr opens the zip. It extracts only the files for your book, including extras such as a cover. EPUB and CBZ files stay whole. For several books, use **Review > Match files** and pick one at a time.
+**Zip:** Fablarr unpacks it for you, if the download has no loose book of the type you want. It takes only your book and extras such as a cover. If the zip holds several books, the download waits in Review, where **Match files** lets you pick one at a time.
 
-Fablarr reads stored and deflated zip files. It refuses encrypted or nested archives, unsafe paths, links and duplicate names. A zip can have up to 5,000 entries. The download can expand to 20 GiB, with a limit of 200 times the compressed size per file.
+**Rar:** Fablarr can't open these. SABnzbd and NZBGet normally unpack them before Fablarr sees the job. For a torrent:
 
-Fablarr doesn't open rar files. For torrents, extract the book inside the torrent’s own folder, by hand or with a tool such as Unpackerr. Wait a minute after extraction finishes, then choose **Review > Match files** if the download is waiting there. Fablarr won't scan a shared downloads folder for a single-file rar. For Usenet, have the client unpack the book in the finished job folder.
+1. Extract the book into the torrent's own folder, by hand or with a tool such as Unpackerr.
+2. Wait a minute after it finishes, so Fablarr knows the files are complete.
+3. The download is usually waiting in Review by then. Choose **Match files** there.
 
-If the download still contains a zip or rar, Fablarr keeps the originals and skips automatic cleanup, even with Usenet **Move**.
+A rar that isn't in a folder of its own stays in Review, so Fablarr can't mix it up with another download.
+
+Fablarr never changes the zip or rar, so the torrent keeps seeding. It also leaves these downloads out of cleanup and Usenet **Move**.
+
+It refuses a zip that needs a password, holds another zip or rar, has unsafe or duplicate file names, has more than 5,000 files or unpacks to more than 20 GB. EPUB and CBZ files are zips inside too, but they're kept whole.
 
 ## Torrents you add yourself
 
