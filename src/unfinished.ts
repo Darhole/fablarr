@@ -40,7 +40,7 @@ function clear(cfg: Folders, plan: Unfinished) {
   const { target, created, files, originals } = plan;
   realFolder(cfg.mediaDir, target);
   // Cut off before its time was saved, so nothing had been put in it.
-  if (created ? createdAt(target) !== created : readdirSync(target).length) throw new Error("It isn't the folder Fablarr made");
+  if (created ? createdAt(target) !== created : readdirSync(target).length) throw new Error("Fablarr can't be sure it's the folder it made");
   const downloads = realpathSync(plan.downloads) + path.sep;
   if (!originals.every(([file, stamp]) => unchanged(file, stamp) && realpathSync(file).startsWith(downloads)))
     throw new Error("The download is missing or changed, so this may be the only copy");

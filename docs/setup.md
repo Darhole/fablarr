@@ -361,7 +361,7 @@ Start with **Test** under the affected connection. A successful test checks the 
 | "Hard links need a shared disk and mount with hard link support" | Mount the folder that holds both the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. On Linux, also check who owns the downloaded files. |
 | "Fablarr isn't allowed to use…" | Check that the account in `compose.yml` owns the folder in the message, or can read the downloads and write to the library. |
 | "Nothing usable answered at…" | Use an address the container can reach. Inside it, `localhost` is Fablarr itself. |
-| "Prowlarr couldn't get the file from…" | Prowlarr asked the indexer and got an error. Look in Prowlarr's log, and check that your account at the indexer works and has downloads left. |
+| "Prowlarr couldn't get the file from…" | Prowlarr answered with the error in the message instead of the file. Look in Prowlarr's log first. If it blames the indexer, check that your account there works and has downloads left. If Prowlarr is behind a proxy, check that the proxy lets Fablarr through. |
 | "Prowlarr's download links don't go through Prowlarr" | `PROWLARR_URL` has to be the address Prowlarr uses in its own links |
 | "Prowlarr is set to redirect for this indexer" | Update Fablarr. Version 1.2.0 and earlier can't follow redirects, which Prowlarr always uses for Usenet. |
 | "The download link leads to a private address that isn't an indexer in Prowlarr" | If the indexer runs at home, such as NZBHydra, make its download links use the same address and port you gave Prowlarr. |

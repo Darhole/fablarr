@@ -131,6 +131,7 @@ export class Prowlarr {
       if (url.startsWith("magnet:")) return { magnet: url };
       // The indexer's link can hold a private key, so it never goes in a message.
       const failed = (status?: number) => new Error(left ? `Couldn't get the file from ${site}${status ? ` (error ${status})` : ""}. Check that your account there has downloads left`
+        : status === 401 ? "Prowlarr refused the API key. Copy it again from Prowlarr's Settings > General"
         : `Prowlarr couldn't get the file from ${site}${status ? ` (error ${status})` : ""}. Prowlarr's log may say why`);
       let res: Response;
       try {
