@@ -38,13 +38,15 @@ There's no undo for a merge. To take a book back out, edit it.
 
 Your files and folders stay as they are, and scans keep your changes. If you [save details for other apps](setup.md#book-details-for-other-apps), those files are updated. **Rename existing books** uses the new details if you run it later. A library book that's being downloaded again can't be edited until that finishes.
 
-A new book uses the catalogue's name for its series. If that's the old name, merge again.
+A new book uses the catalogue's name for its series. If that's the old name, merge again. The same goes for a book you restore from the recycle bin.
+
+A changed title, number or series name can stop [format upgrades](#format-upgrades) for a book, as its original download no longer matches.
 
 ## Delete and restore books
 
 [Set up a recycle bin](setup.md#recycle-bins-and-format-upgrades) and enable deletion first. Open a library book and press **Delete files**. Check the title, folder, file count and size. Choose **Recycle and return to Wanted** to pause automatic search for this book until you search by hand, or **Recycle and leave the list**. A hard-linked download keeps seeding and using space.
 
-Fablarr can delete a book it found in a scan only if the folder is named after the book (the original title if you matched it by hand) and holds one book file. Delete others yourself, then press **Check folders**.
+Fablarr can delete a book it found in a scan only if the folder is named after the book (the original title if you matched or edited it by hand) and holds one book file. Delete others yourself, then press **Check folders**.
 
 Deleted books are listed in **Settings > Media Management > Deleting and upgrades**. Press **Restore** to return one to its original folder. That isn't possible if something else is in the folder now, or if the book is downloading or back in the library. The same goes if you took it off the list and then added it again. If a book in the bin has a problem, a warning shows beside it. The others still expire as usual. To go back to the version from before an upgrade, tick **Let Fablarr delete book files** and save. Use **Delete files** on the new version, then **Restore** the old one. If Fablarr finds something in a folder that it doesn't recognize, it leaves the folder alone and says so.
 

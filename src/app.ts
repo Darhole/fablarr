@@ -344,7 +344,6 @@ export class App {
     // It may have been changed or removed meanwhile.
     const current = this.store.itemIfThere(item.id);
     if (!current || JSON.stringify(bookOf(current)) !== JSON.stringify(bookOf(item))) return;
-    if (bare && !this.store.missingDetails().some((m) => m.id === item.id && m.bare)) return; // its blanks were kept by hand
     this.store.updateBook(item.id, book);
     if (bare) this.#detailsAfter.delete(item.id); // so its blanks can be filled next
     if (JSON.stringify(book) !== JSON.stringify(bookOf(item))) await this.#oneAtATime(() => this.#saveDetails(item.id));

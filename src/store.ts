@@ -280,7 +280,9 @@ export class Store {
         other.status === "wanted" ? "That book is already on Wanted" : "That book is already on the list");
 
       const matched = { ...book, matchedFolder: this.#folderOf(item) };
-      this.#keepAsks(id, book);
+      // Keep each request linked, even if the same reader also requested the corrected title.
+      this.#db.prepare("UPDATE asks SET key = 'matched:' || id, book = ? WHERE itemId = ? AND status = 'approved'")
+        .run(JSON.stringify(book), id);
       this.updateBook(id, matched);
       this.updateItem(id, { wantNarrator: item.kind === "audiobook" ? book.narrators[0] ?? null : null, lastSearch: null });
       // The old release no longer proves which edition is on disk.
@@ -302,13 +304,10 @@ export class Store {
         ...this.#savedBook(id), ...change,
         seriesId: change.series === item.series ? item.seriesId : change.series && this.seriesIdOf(change.series, item.kind),
       };
-      // A book that hasn't been looked up yet gets its blanks filled in. One left blank here is meant to be.
-      if (!change.series || !change.seriesNo) book.genres ??= [];
-      if (renamed) {
-        this.#keepAsks(id, book);
-        // Its folder still has the old name.
-        book.matchedFolder = this.#folderOf(item);
-      }
+      // The first lookup fills in blanks, but one left when changing the series or number is meant to be there.
+      if ((!change.series || !change.seriesNo) && (change.series !== item.series || change.seriesNo !== item.seriesNo)) book.genres ??= [];
+      // Its folder still has the old name. Requests keep the title they were made with, so they're still found by it.
+      if (renamed) book.matchedFolder = this.#folderOf(item);
       this.updateBook(id, book);
       this.matchRevision++;
       this.log("Edited the details of " + change.title, id);
@@ -337,10 +336,6 @@ export class Store {
   /** As it was saved, so a book that was never looked up can still be told apart. */
   #savedBook(id: number): Book {
     return JSON.parse(String(this.#db.prepare("SELECT book FROM items WHERE id = ?").get(id)!.book));
-  }
-  /** Keeps each request linked, even if the same reader also requested the corrected title. */
-  #keepAsks(id: number, { matchedFolder: _m, ...book }: Book & Pick<Item, "matchedFolder">) {
-    this.#db.prepare("UPDATE asks SET key = 'matched:' || id, book = ? WHERE itemId = ? AND status = 'approved'").run(JSON.stringify(book), id);
   }
   #folderOf(item: Item) {
     return item.matchedFolder?.path === item.path ? item.matchedFolder : { path: item.path!, title: item.title, node: folderId(item.path!) };

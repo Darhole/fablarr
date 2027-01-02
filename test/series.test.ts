@@ -44,18 +44,21 @@ test("editing a library book keeps its recording, files and folder, and updates 
   assert.deepEqual(restarted.store.items().map(i => [i.id, i.title, i.seriesNo, i.path, i.status]), [[id, "The Glass Harbour", "3.1", moved, "have"]]);
 });
 
-test("a later lookup fills in a book edited before its first one, but not what was left blank", async () => {
-  for (const [series, seriesNo] of [["Sea", "4"], [null, null], ["Sea", null]] as const) {
-    const { app, id } = await scanned();
-    app.lookup.find = async () => [{ ...harbor, title: "South", authors: ["Mira West"], series: "Ocean", seriesNo: "9", seriesId: "O1", narrators: ["Tom Reyes"] }];
+test("a later lookup fills in a book edited before its first one, but not what was blanked by hand", async () => {
+  const at = { series: "Sea", seriesNo: "4" }, none = { series: null, seriesNo: null }, unnumbered = { series: "Sea", seriesNo: null };
+  // What its folder said, what it's changed to, and what it ends up with.
+  for (const [from, to, end] of [[none, at, at], [at, none, none], [none, unnumbered, unnumbered], [at, unnumbered, unnumbered], [none, none, { series: "Ocean", seriesNo: "9" }]] as const) {
+    const { app } = await setup();
+    const { id } = app.store.addItem("audiobook", { ...book("North", from), genres: undefined } as any, "have", "/n");
+    app.lookup.find = async () => [book("South", { series: "Ocean", seriesNo: "9", seriesId: "O1", narrators: ["Tom Reyes"] })];
     app.lookup.fillBlanks = async b => b;
     const late = app.fillDetails(); // it's looking up the old title
-    await app.setDetails(id, { title: "South", authors: ["Mira West"], series, seriesNo });
+    await app.setDetails(id, { title: "South", authors: ["Mira West"], ...to });
     await late;
     await app.fillDetails(Date.now() + 7_200_000);
     const item = app.store.item(id);
-    assert.deepEqual([item.title, item.series, item.seriesNo], ["South", series, seriesNo]);
-    if (seriesNo) assert.deepEqual(item.narrators, ["Tom Reyes"]);
+    assert.deepEqual([item.title, item.series, item.seriesNo], ["South", end.series, end.seriesNo]);
+    if (end.seriesNo) assert.deepEqual(item.narrators, ["Tom Reyes"]);
   }
 });
 
@@ -73,17 +76,6 @@ test("a first lookup keeps the series and folder of a book that was edited or me
   renameSync(dir, moved);
   app.scan();
   assert.deepEqual(app.store.items().filter(i => i.status === "have").map(i => [i.id, i.title, i.path]), [[id, "South", moved]]);
-});
-
-test("saving blanks unchanged during the first lookup keeps them blank", async () => {
-  const { app, id } = await scanned();
-  const found = Promise.withResolvers<ReturnType<typeof book>[]>();
-  app.lookup.find = () => found.promise;
-  const late = app.fillDetails();
-  await app.setDetails(id, { title: "North", authors: ["Mira West"], series: null, seriesNo: null });
-  found.resolve([heroes("North", "9")]);
-  await late;
-  assert.equal(app.store.item(id).series, null);
 });
 
 test("merging takes the exact name, spaces included", async () => {

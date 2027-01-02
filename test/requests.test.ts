@@ -437,3 +437,14 @@ test("a request follows a manual match and the old title can be requested again"
   assert.equal((await ask(zoe, 1)).request.id, first.request.id);
   assert.equal((await ask(zoe)).request.status, "looking");
 });
+
+test("a requester still finds their book under the title they asked for after the owner edits it", async () => {
+  const { app, ask, find } = await asking([book("Low Tide"), book("Ebb")]);
+  const first = await ask(zoe);
+  const { id } = app.store.items()[0]!;
+  app.store.updateItem(id, { status: "have", path: "/one" });
+  await app.setDetails(id, { title: "Ebb", authors: ["Mira West"], series: null, seriesNo: null });
+  for (const { audiobook } of await find(zoe)) assert.deepEqual(audiobook, { status: "available", mine: true });
+  assert.equal((await ask(zoe)).request.id, first.request.id);
+  assert.equal(app.store.items().length, 1);
+});
