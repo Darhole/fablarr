@@ -1,10 +1,19 @@
 # Fablarr changes
 
-## Unreleased
+## 1.4.0
 
-- Library, download and recycle bin folders can now be anywhere you've mounted in Fablarr's container, not only inside `/mnt/media`. So downloads can have their own disk or share, and you no longer need to mount everything above them. If hard links can't work between two folders, Fablarr says so and suggests copying. [Examples](docs/setup.md#folders).
-- If a library's disk is away, Fablarr no longer marks its books as gone.
-- Error messages now say what went wrong and what to check. If Fablarr can't find a file, it shows where it looked and where your download client saved it, instead of "Something went wrong (ENOENT)". Connection problems show the address that didn't answer, and a failed download names the indexer. Paths and addresses show only on Fablarr's own page, never in Library Card, Discord or the log.
+Nothing needs changing when you update. If a library and its downloads are in different Docker mounts and set to **Hard link**, you'll see a new warning. Hard links never worked between those, so choose **Copy** or **Hard link, or copy if unsupported**.
+
+**New**
+
+- **Folders anywhere:** library, download and recycle bin folders can be anywhere you've mounted in Fablarr's container, not only inside `/mnt/media`. Downloads can have their own disk or share, and you no longer need to mount everything above them. [Examples](docs/setup.md#folders).
+- **Hard link warning:** if hard links can't work between a library and its downloads, Fablarr says so in the page before an import fails.
+- **Clearer error messages:** they say what went wrong and what to check. If Fablarr can't find a download, it shows where it looked and where your download client saved it, instead of "Something went wrong (ENOENT)". Connection problems show the address that didn't answer, and failed downloads name the indexer. Paths and addresses show only on Fablarr's own page, never in Library Card, Discord or the log. [Troubleshooting](docs/setup.md#if-somethings-wrong).
+
+**Fixed**
+
+- If a library is missing or completely empty, Fablarr takes its disk to be away and keeps its books on the list. Before, they could all be marked as gone. If you delete your last book by hand, take it off the list yourself.
+- Clearing up an interrupted details save checks the book's folder first, and can't block later saves.
 
 ## 1.3.0
 

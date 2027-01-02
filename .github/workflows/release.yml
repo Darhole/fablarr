@@ -28,7 +28,8 @@ jobs:
           version=$(jq -r .version package.json)
           echo "VERSION=$version" >> "$GITHUB_ENV"
           # The part of CHANGELOG.md under "## 1.2.3".
-          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md |
+            sed -E "s#\]\(((docs/|[A-Z]+\.md)[^)]*)\)#](https://github.com/$GITHUB_REPOSITORY/blob/v$version/\1)#g" > notes.md # links only work inside the repository otherwise
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "::error::Already released"; exit 1; fi
             [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag isn't v$version, the version in package.json"; exit 1; }
