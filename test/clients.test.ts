@@ -12,8 +12,10 @@ const dir = "/seed/audio";
 const file = Buffer.from("pretend");
 const magnet = "magnet:?xt=urn:btih:" + hash;
 
+for (const dir of ["/seed/audio", "D:\\Seed\\Audio", "\\\\Server\\Share\\Audio"])
 for (const type of ["Transmission", "Deluge", "rTorrent"]) {
-  test(type + " checks the login, lists only selected downloads and sends the right folder", async () => {
+  test(type + " checks the login, lists only selected downloads and sends the right folder " + dir, async () => {
+    const reported = type === "Deluge" ? dir.toLowerCase().replaceAll("\\", "/") : dir;
     const calls: string[] = [];
     const url = await serve(async (req, res) => {
       let body = "";
@@ -28,7 +30,7 @@ for (const type of ["Transmission", "Deluge", "rTorrent"]) {
         const xml = (v: any): string => "<value>" + (Array.isArray(v) ? "<array><data>" + v.map(xml).join("") + "</data></array>"
           : typeof v === "string" ? "<string>" + v + "</string>" : "<i8>" + v + "</i8>") + "</value>";
         if (method.startsWith("load.")) {
-          assert.ok(body.includes("d.directory.set=" + dir));
+          assert.ok(body.includes("d.directory.set=" + dir.replaceAll("\\", "/")));
           assert.ok(body.includes("d.custom1.set=" + category));
         }
         const value = method === "system.client_version" ? "0.9.8" : method === "d.multicall2"
@@ -54,13 +56,13 @@ for (const type of ["Transmission", "Deluge", "rTorrent"]) {
         res.setHeader("Set-Cookie", "_session_id=madeup; HttpOnly");
       } else assert.equal(req.headers.cookie, "_session_id=madeup");
       if (method.startsWith("core.add_")) assert.equal(params.at(-1).download_location, dir);
-      const result = method === "core.get_torrents_status" ? { [hash]: { name: "A", save_path: dir, progress: 100, state: "Seeding" }, other: { save_path: "/other" } }
+      const result = method === "core.get_torrents_status" ? { [hash]: { name: "A", save_path: reported, progress: 100, state: "Seeding" }, invalid: { save_path: "./" }, other: { save_path: dir.startsWith("/") ? "/Seed/Audio" : dir + "2" } }
         : method === "core.get_torrent_status" ? { files: [{ index: 0, path: "a.epub", size: 42 }], file_priorities: [1] } : true;
       json({ result });
     });
     const cfg = testConfig({ qbitMediaDir: "/seed" });
     const app = new App(cfg);
-    const values = { QBIT_CLIENT: type, QBIT_URL: url, QBIT_USERNAME: type === "Deluge" ? "" : "user", QBIT_PASSWORD: "secret" };
+    const values = { QBIT_MEDIA_DIR: dir, QBIT_CLIENT: type, QBIT_URL: url, QBIT_USERNAME: type === "Deluge" ? "" : "user", QBIT_PASSWORD: "secret" };
     await app.connections.test(cfg, "qbit", values);
     assert.deepEqual(calls, type === "Transmission" ? ["session-get"] : type === "Deluge" ? ["auth.login", "web.connected"] : ["system.client_version"]);
     await app.saveConnection("qbit", values);
@@ -72,7 +74,7 @@ for (const type of ["Transmission", "Deluge", "rTorrent"]) {
     assert.equal(again.cfg.client, type);
     const list = await again.downloader.list(category);
     assert.equal(list.length, 1);
-    assert.deepEqual([list[0]!.done, list[0]!.savePath], [true, dir]);
+    assert.deepEqual([list[0]!.done, list[0]!.savePath], [true, reported]);
     assert.deepEqual(await again.downloader.files(hash), [{ name: "a.epub", size: 42, wanted: true }]);
     await again.downloader.add({ file }, category, dir);
     await again.downloader.add({ magnet }, category, dir);

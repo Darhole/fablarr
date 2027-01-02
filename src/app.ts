@@ -1,5 +1,6 @@
 import { recoverArchives } from "./zip.ts";
 import { downloadFiles } from "./archives.ts";
+import { clientJoin, clientKey, reportedPath, windows } from "./client-path.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
 import { binFolder, expire, missingEntry, ownBook, recoverMoves, recycle, restore } from "./recycle.ts";
@@ -15,7 +16,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
-import { publicMessage as message } from "./errors.ts";
+import { AlreadyOwned, publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
@@ -571,7 +572,7 @@ export class App {
       this.#stillClaimed(item.id, !!upgrade);
     } catch (e) {
       if (this.store.itemIfThere(item.id)?.status === "downloading") {
-        if (release.protocol === "usenet" && allowed && !(e instanceof NoFile)) this.store.updateItem(item.id, { status: "attention", note: message(e) });
+        if (release.protocol === "usenet" && allowed && !(e instanceof NoFile || e instanceof AlreadyOwned)) this.store.updateItem(item.id, { status: "attention", note: message(e) });
         else this.store.updateItem(item.id, { status: item.status, note: item.note });
       }
       throw e;
@@ -627,13 +628,23 @@ export class App {
    */
   searchAndGrab(itemId: number, automaticAt?: number): Promise<boolean> {
     return this.#oneAtATime(async () => {
-      const allowed = () => automaticAt === undefined || this.store.settings().autoSearch;
+      const enabled = () => automaticAt === undefined || this.store.settings().autoSearch;
       const item = this.store.item(itemId);
+      const allowed = () => {
+        if (automaticAt !== undefined) {
+          const current = this.store.item(itemId);
+          if (!current.seriesId || !current.seriesNo) return enabled();
+          const owned = this.store.findItem(current.kind, current);
+          if (owned?.status === "have" && owned.id !== itemId)
+            throw new AlreadyOwned("You already have this as " + owned.title);
+        }
+        return enabled();
+      };
       if (automaticAt !== undefined) {
-        if (!allowed() || item.status !== "wanted" || item.lastSearch === -1 || (item.lastSearch ?? 0) >= automaticAt - DAY) return false;
+        if (item.status !== "wanted" || item.lastSearch === -1 || (item.lastSearch ?? 0) >= automaticAt - DAY || !allowed()) return false;
       } else checkStillNeeded(item);
 
-      const releases = await this.#search(item, allowed);
+      const releases = await this.#search(item, enabled);
       const ignored = new Set(this.store.downloads().filter((d) => d.status === "ignored" && d.note !== blockedNote).map((d) => d.name));
       const matches = clearMatches(releases, item, this.store.settings()).filter(r => !this.unavailable(r));
       if (await this.#grabFirst(matches.filter((r) => !ignored.has(r.title)), allowed)) return true;
@@ -641,6 +652,10 @@ export class App {
       const maybe = releases.filter((r) => r.verdict !== "no").length;
       const choice = `${maybe} possible ${maybe === 1 ? "match needs" : "matches need"} your choice`;
       this.store.updateItem(itemId, { note: !maybe ? "Nothing found yet" : matches.length ? `The clear matches were ignored or used before. ${choice}` : choice });
+      return false;
+    }).catch(e => {
+      if (!(e instanceof AlreadyOwned)) throw e;
+      this.store.updateItem(itemId, { note: e.message, lastSearch: Date.now() });
       return false;
     });
   }
@@ -719,8 +734,13 @@ export class App {
     return (await this.downloader.list(folders(this.cfg, kind).category)).find((t) => t.hashV1 === hash);
   }
 
+  async #torrentFiles(kind: Kind, t: Torrent) {
+    const files = await this.downloader.files(t.hash);
+    return windows(reportedPath(t.savePath, folders(this.cfg, kind).remote)) ? files.map(f => ({ ...f, name: f.name.replaceAll("\\", "/") })) : files;
+  }
+
   async #files(kind: Kind, t: Torrent, chosen = false) {
-    const files = t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : await this.downloader.files(t.hash);
+    const files = t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : await this.#torrentFiles(kind, t);
     return downloadFiles(this.cfg, kind, this.downloader, t, files, this.store);
   }
 
@@ -875,7 +895,7 @@ export class App {
       const previous = this.#unmatched.get(t.hashV1);
       if (d && t.done && previous?.signature === signature && previous.until > Date.now()
           && previous.revision === this.store.matchRevision) return;
-      const files = t.done ? await this.downloader.files(t.hash) : [];
+      const files = t.done ? await this.#torrentFiles(kind, t) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg, this.store);
       const { ignoreWords, preferWords } = this.store.settings();
@@ -951,8 +971,9 @@ export class App {
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const protocol = hash.startsWith("u") ? "usenet" : "torrent";
       if (!archived && protocol === "usenet" && this.cfg.layout?.usenet === "move") {
-        const paths = files.map(f => savePath + "/" + f.name);
-        if (t.shared || (this.#torrentConfigured() && !await separate(this.downloader, paths)))
+        const paths = files.map(f => clientJoin(savePath, f.name));
+        if (t.shared || t.uncertain || paths.some(p => t.mayAlias?.(clientKey(p))) ||
+            (this.#torrentConfigured() && !await separate(this.downloader, paths)))
           throw new NeedsAttention("Other jobs may share these files. Choose Copy before importing");
       }
       await importBook(item, savePath, files, this.cfg, !!picked, protocol, (target, made) => {

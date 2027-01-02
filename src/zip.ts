@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
@@ -7,6 +8,14 @@ import { pipeline } from "node:stream/promises";
 import { createInflateRaw, crc32 } from "node:zlib";
 
 const invalid = () => new Error("Damaged or unsupported zip. Check the archive");
+// Legacy ZIP names use CP437. Some writers omit the flag even for UTF-8.
+const cp437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";
+function decodeName(bytes: Buffer, flags: number) {
+  if (isUtf8(bytes)) return bytes.toString("utf8");
+  if (flags & 0x800) throw new Error("Invalid UTF-8 file name in the zip");
+  return bytes.toString("latin1").replace(/[\x80-\xff]/g, c => cp437[c.charCodeAt(0) - 128]!);
+}
+
 const limit = 20 * 1024 ** 3;
 
 async function read(file: FileHandle, at: number, length: number) {
@@ -23,6 +32,7 @@ async function read(file: FileHandle, at: number, length: number) {
 export interface Entry {
   archive: string;
   name: string;
+  rawName: Buffer;
   size: number;
   packed: number;
   offset: number;
@@ -99,17 +109,18 @@ export async function entries(archive: string, bytes: number): Promise<Entry[]> 
       if (p > length || after - start > 4096 || offset + 30 + packed > end) throw invalid();
       if (flags & ~0x80e || (method !== 0 && method !== 8) || (!method && packed !== size))
         throw new Error("Use an unencrypted zip with stored or deflated files");
-      const name = dir.toString("utf8", start, after);
+      const rawName = dir.subarray(start, after);
+      const name = decodeName(rawName, flags);
       const folder = name.endsWith("/");
       const key = (folder ? name.slice(0, -1) : name).normalize().toLowerCase();
-      if (/[\\:\x00-\x1f\ufffd]/.test(key) || key.split("/").some(s => !s || s === "." || s === "..") ||
+      if (/[\\\x00-\x1f]/.test(key) || key.split("/").some(s => !s || s === "." || s === ".." || /^[a-z]:/.test(s)) ||
           seen.has(key) || (type && type !== (folder ? 4 : 8)) || (attr & 0x408) || (!folder && attr & 16))
         throw new Error("Unsafe or duplicate file in the zip");
       seen.add(key);
       total += size;
       if (total > limit || size > packed * 200 || (folder && size)) throw new Error("Zip expands too much");
       if (/\.(zip|rar|7z|tar|tgz|gz)$/i.test(key)) throw new Error("Extract nested archives separately");
-      if (!folder) result.push({ archive, name, size, packed, offset, method, crc, flags, end });
+      if (!folder) result.push({ archive, name, rawName, size, packed, offset, method, crc, flags, end });
     }
     if (p !== length) throw invalid();
     return result;
@@ -118,14 +129,14 @@ export async function entries(archive: string, bytes: number): Promise<Entry[]> 
 
 /** The caller supplies a private scratch filename, never the path from the archive. */
 async function extract(entry: Entry, dest: FileHandle) {
-  const { archive, offset, packed, method, flags, size, crc, name } = entry;
+  const { archive, offset, packed, method, flags, size, crc, rawName } = entry;
   const file = await open(archive);
   try {
     const header = await read(file, offset, 30);
     const length = header.readUInt16LE(26);
     const start = offset + 30 + length + header.readUInt16LE(28);
     if (header.readUInt32LE() !== 0x04034b50 || header.readUInt16LE(6) !== flags || header.readUInt16LE(8) !== method ||
-        start + packed > entry.end || !(await read(file, offset + 30, length)).equals(Buffer.from(name))) throw invalid();
+        start + packed > entry.end || !(await read(file, offset + 30, length)).equals(rawName)) throw invalid();
     let bytes = 0, sum = 0;
     const input = packed ? file.createReadStream({ start, end: start + packed - 1, autoClose: false }) : [];
     const inflate = method ? createInflateRaw() : null;

@@ -322,3 +322,65 @@ test("Usenet Move leaves a zip and any unpacked originals alone, without a clean
     assert.equal(app.store.sent(app.store.downloads()[0]!.hash)!.receipt, undefined);
   }
 });
+
+test("UNC jobs share parent folders across case changes but not sibling names", async () => {
+  const { fake, cfg, app, item } = await news("SABnzbd");
+  cfg.qbitMediaDir = "\\\\Server\\Share";
+  cfg.qbit.username = cfg.qbit.password = "";
+  await app.saveRules({ ...app.store.rules(), usenet: true, usenetFiles: true });
+  await app.searchAndGrab(item.id);
+  const job = fake.jobs[0]!;
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const folder = cfg.mediaDir + "/Downloads/Ebooks/Books";
+  mkdirSync(folder);
+  writeFileSync(folder + "/book.epub", "book");
+  job.path = "\\\\server\\SHARE\\Downloads\\Ebooks\\Books";
+  job.status = "Completed";
+  const other = { ...job, name: "Other job" };
+  fake.jobs.push(other);
+  for (const path of ["./", "D:/Books", "/data/Books"]) {
+    other.path = path;
+    let complete = true;
+    const jobs = await usenet(cfg).jobs((_, ok) => complete = ok);
+    assert.equal(complete, false);
+    assert.equal([...jobs.values()][0]!.uncertain, true);
+  }
+  for (const name of ["BOOKS", "Ebooks", "Books2"]) {
+    other.path = "//server/second/" + name;
+    const jobs = await usenet(cfg).jobs();
+    assert.equal([...jobs.values()][0]!.uncertain, name !== "Books2");
+  }
+  other.path = "//server/second/BOOK.epub";
+  const [current] = (await usenet(cfg).jobs()).values();
+  assert.ok(current?.mayAlias?.("\\\\server\\share\\downloads\\ebooks\\books\\book.epub"));
+  for (const suffix of ["", "/books", "/BOOKS/sub", "/Books2"]) {
+    other.path = "//Server/share/downloads/ebooks" + suffix;
+    const jobs = await usenet(cfg).jobs();
+    assert.equal([...jobs.values()][0]!.shared, suffix !== "/Books2");
+  }
+  await app.checkDownloads();
+  assert.equal(fake.jobs.length, 1);
+  assert.equal(statSync(app.store.item(item.id).path + "/book.epub").size, 4);
+  assert.ok(!statSync(folder + "/book.epub", { throwIfNoEntry: false }));
+});
+
+test("Move leaves Windows files alone while a torrent uses them", async () => {
+  const { folders } = await import("../src/media.ts");
+  const { torrent } = await import("../src/download.ts");
+  const { fake, cfg, app, item } = await news("NZBGet");
+  cfg.qbitMediaDir = "D:\\Media";
+  cfg.layout = { audiobook: folders(cfg, "audiobook"), ebook: folders(cfg, "ebook"), usenet: "move" };
+  await app.searchAndGrab(item.id);
+  const job = fake.jobs[0]!;
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const folder = cfg.mediaDir + "/Downloads/Ebooks/Finished";
+  mkdirSync(folder);
+  writeFileSync(folder + "/book.epub", "book");
+  job.path = "d:/Media/Downloads/Ebooks/Finished";
+  job.status = "SUCCESS/ALL";
+  app.downloader.all = async () => [torrent("a".repeat(40), "Other", "D:/MEDIA/downloads", 1, true, false)];
+  app.downloader.files = async () => [{ name: "EBOOKS\\Finished\\Book.epub", size: 4, wanted: true }];
+  await app.checkDownloads();
+  assert.match(app.store.item(item.id).note!, /Other jobs may share/);
+  assert.equal(statSync(folder + "/book.epub").size, 4);
+});

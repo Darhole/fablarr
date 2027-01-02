@@ -4,6 +4,9 @@
 // Anything the title doesn't clearly settle is "unsure" and left to a person.
 import type { Choosing, Item, Judgement, Kind, Quality, Release } from "./types.ts";
 
+import { norm } from "../public/ownership.js";
+export { norm };
+
 export const FORMATS: Record<Kind, string[]> = {
   audiobook: ["m4b", "mp3", "m4a", "flac", "opus", "ogg", "aac"],
   ebook: ["epub", "azw3", "mobi", "azw", "pdf", "fb2", "cbz", "cbr"],
@@ -57,18 +60,6 @@ const UNIT = /^(kbps|kbs|kb|khz|hz|h|hr|hrs|hours|min|mins|minutes|mb|gb|mib|gib
 const NUMBER_WITH_UNIT = /^\d+(p\d+)?(kbps|kbs|kb|k|khz|hz|h|hr|hrs|min|mins|m|mb|gb|mib|gib)$/;
 const BITRATES = new Set(["32", "48", "56", "62", "63", "64", "96", "125", "126", "127", "128", "192", "256", "320"]);
 
-/** Lower case, no accents or punctuation. "1.5" becomes "1p5" so it stays one word. */
-export function norm(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/['’‘`]/g, "")
-    .replace(/&/g, " and ")
-    .replace(/(\d)\.(\d)/g, "$1p$2")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
 /** Writes "Un-Abridged" and "Audio Book" the usual way. */
 const usual = (text: string) => text.replace(/un-?\s?abridged/gi, "unabridged").replace(/audio[ -]books?/gi, "audiobook");
 const words = (text: string) => norm(text).split(" ").filter(Boolean);

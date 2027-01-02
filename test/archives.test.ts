@@ -47,7 +47,7 @@ test("Match files can pick one book in a zip without unpacking the others", asyn
 test("rejects hostile directory entries before extracting anything", async () => {
   const file = testConfig().dataDir + "/bad.zip";
   for (const data of [
-    ...["/x", "../x", "a/../x", "a\\x", "C:x", "d.zip", "x.rar", "a//x"].map(n => zip([n])),
+    ...["/x", "../x", "a/../x", "a\\x", "C:x", "C:/x", "dir/d:x", "d.zip", "x.rar", "a//x"].map(n => zip([n])),
     zip(["a.epub", "A.epub"]), zip(["x"], (_, c) => c.writeUInt16LE(1, 8)),
     ...[0xa000, 0x1000, 0x6000].map(mode => zip(["x"], (_, c) => c.writeUInt16LE(mode, 40))),
     zip(["x"], (_, c) => c.writeUInt32LE(100000, 24)),
@@ -183,4 +183,62 @@ test("the first hard link doesn't restart the rar extraction wait", async ctx =>
   await app.assign(t.hash, item.id, ["Tide/book.m4b"]);
   clock.mock.restore();
   assert.deepEqual((await app.contents(t.hash)).groups[0]!.files, ["Tide/book.m4b"]);
+});
+
+test("CP437 and unflagged UTF-8 zip titles keep accents and use a dash for a colon", async () => {
+  for (const legacy of [true, false]) {
+    const data = zip([legacy ? "Caf@: Tide.m4b" : "Café: Tide.m4b"]);
+    if (legacy) {
+      data[data.indexOf("Caf@") + 3] = 0x82;
+      data[data.lastIndexOf("Caf@") + 3] = 0x82;
+    }
+    const { app, item } = await download(data);
+    const done = app.store.item(item.id);
+    assert.equal(done.status, "have", done.note ?? "");
+    assert.deepEqual(readdirSync(done.path!), ["Café - Tide.m4b"]);
+  }
+});
+
+test("checking a legacy zip compares original name bytes and honors the UTF-8 flag", async () => {
+  for (const flag of [0, 0x800]) {
+    const data = zip(["Caf@.m4b"], (l, c) => { l.writeUInt16LE(flag, 6); c.writeUInt16LE(flag, 8); });
+    data[data.lastIndexOf("Caf@") + 3] = 0x82;
+    if (flag) data[data.indexOf("Caf@") + 3] = 0x82;
+    const { app, item } = await download(data);
+    assert.match(app.store.item(item.id).note!, flag ? /UTF-8/ : /Damaged/);
+  }
+});
+
+test("Windows clients report zip and rar paths with backslashes", async ctx => {
+  for (const ext of ["zip", "rar"]) {
+    const { app, cfg, qbit } = await setup();
+    const item = app.add("audiobook", book("Low Tide"));
+    const t = addByHand(qbit, "a", "Low Tide Mira West M4B");
+    finish(t, cfg.mediaDir, cfg.qbitMediaDir, ["Tide/book." + ext]);
+    const dir = cfg.mediaDir + "/Downloads/Audiobooks/Tide/";
+    cfg.qbitMediaDir = ext === "zip" ? "D:\\Media" : "\\\\server\\media";
+    t.save_path = cfg.qbitMediaDir + "\\Downloads\\Audiobooks";
+    t.files[0]!.name = "Tide\\book." + ext;
+    if (ext === "zip") {
+      const data = zip(["Book.m4b"]);
+      writeFileSync(dir + "book.zip", data);
+      t.files[0]!.size = data.length;
+    } else {
+      writeFileSync(dir + "Book.m4b", "audio");
+      const later = Date.now() + 65000;
+      ctx.mock.method(Date, "now", () => later);
+    }
+    await app.checkDownloads();
+    const done = app.store.item(item.id);
+    assert.equal(done.status, "have", done.note ?? "");
+    assert.deepEqual(readdirSync(done.path!), ["Book.m4b"]);
+    if (ext === "rar") {
+      const other = addByHand(qbit, "b", "Other");
+      other.save_path = "\\\\server\\alias";
+      other.files = [{ name: "TIDE\\other.m4b", size: 5, priority: 1 }];
+      await assert.rejects(app.contents(t.hash), /separate folder/);
+      other.files[0]!.name = "BOOK.m4b";
+      await assert.rejects(app.contents(t.hash), /separate folder/);
+    }
+  }
 });

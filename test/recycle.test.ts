@@ -209,3 +209,16 @@ test("a warning about the bin goes once the bin is back", async () => {
   await app.emptyBin();
   assert.deepEqual([app.store.bin()[0]!.problem, app.problems.bin], [undefined, null]);
 });
+
+test("another copy with a series prefix does not prevent restoring the original", async () => {
+  const { app, item, layout, dir } = await library();
+  await app.saveLayout(layout);
+  const original = { ...item, series: "Compass", seriesNo: "1", seriesId: "test:1" };
+  app.store.updateBook(item.id, original);
+  const { token } = (await app.deleteBook(item.id))!;
+  await app.deleteBook(item.id, token, false);
+  app.store.addItem("ebook", { ...original, title: "Compass: North" }, "have", null);
+  await app.restore(app.store.bin()[0]!.id);
+  assert.equal(readFileSync(dir + "/book.pdf", "utf8"), "original");
+  assert.equal(app.store.items().length, 2);
+});

@@ -1,4 +1,5 @@
 // Only the XML-RPC scalar and array responses used below. No DTDs, entities or external content.
+import { clientPath, windows } from "./client-path.ts";
 import { Locked } from "./config.ts";
 import { torrent } from "./download.ts";
 import type { Client } from "./clients.ts";
@@ -73,11 +74,13 @@ export class RTorrent implements Client {
   async add(data: Parameters<Client["add"]>[0], category: string, dir: string, check?: () => void) {
     if (this.#locked) throw new Locked();
     // rTorrent interprets the last arguments as commands. Only allow simple literal values.
-    if (!/^\/[\w./-]+$/.test(dir) || !/^[\w.-]+$/.test(category))
+    clientPath(dir);
+    const literal = windows(dir) ? /^(?:[a-z]:|[\\/])[\w.\\/-]+$/i : /^\/[\w./-]+$/;
+    if (!literal.test(dir) || !/^[\w.-]+$/.test(category))
       throw new Error("Use simple rTorrent paths and labels without spaces or punctuation");
     await check?.();
     const file = "file" in data;
     await this.#call(file ? "load.raw_start" : "load.start", "", file ? data.file : data.magnet,
-      "d.directory.set=" + dir, "d.custom1.set=" + category);
+      "d.directory.set=" + dir.replaceAll("\\", "/"), "d.custom1.set=" + category);
   }
 }
