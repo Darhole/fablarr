@@ -28,15 +28,32 @@ export interface Imported {
   destination: string;
 }
 
+/** What an import puts in its folder. It's saved before anything is made, so `recoverImports` can clear it up after a restart. */
+export interface Plan {
+  /** When Fablarr made the folder. Missing until it has. */
+  created?: string;
+  /** Whether files may be copied, so a cut-off one can be any size up to its full one. */
+  copies: boolean;
+  /** The files in Downloads the book comes from, with their identities. For a zip, that's the zip. */
+  originals: [file: string, stamp: string][];
+  /** In the order they're made. Each gets its `made` identity once it's finished. */
+  files: { name: string; size: number; source: string; made?: string }[];
+}
+
+export const createdAt = (dir: string) => String(lstatSync(dir, { bigint: true }).birthtimeNs);
+
 /** Waits until a copy is really on the disk, so a power cut can't take it after the original is gone. */
 async function flush(file: string) {
   const handle = await fs.open(file);
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
-/** Reserve the final name exclusively. Even after a restart scans skip unfinished folders. */
+/**
+ * Reserve the final name exclusively. Even after a restart scans skip unfinished folders.
+ * `commit` must also forget the saved plan, in the same database change as the import.
+ */
 export async function transfer(target: string, sources: { from: string; to: string; size: number }[], method: Method | "staged",
-  commit: (files: Imported[]) => string | void) {
+  commit: (files: Imported[]) => string | void, save: (plan?: Plan) => void = () => {}, originals = sources.map(f => f.from)) {
   let final = target;
   const nodes = new Map<string, string>();
   // A copy has no node here, as Docker Desktop can give a new file another number moments later.
@@ -48,16 +65,25 @@ export async function transfer(target: string, sources: { from: string; to: stri
   const marker = path.join(target, incomplete);
   const dirs = [target];
   const made: Imported[] = [];
+  const plan: Plan = {
+    copies: method !== "link", originals: originals.map(file => [file, identity(file)]),
+    files: planned.map(f => ({ name: f.to, size: f.size, source: f.source })),
+  };
+  const occupied = () => new Error(lstatSync(marker, { throwIfNoEntry: false })
+    ? `Unfinished copy in the library. Check ${target} before trying again` : "This book's folder already exists in the library");
+  // Look first, so a saved plan is never about a folder that was already there.
+  if (lstatSync(target, { throwIfNoEntry: false })) throw occupied();
+  save(plan);
   try {
     mkdirSync(target);
   } catch (e: any) {
-    if (e.code === "EEXIST" && lstatSync(marker, { throwIfNoEntry: false }))
-      throw new Error("Unfinished copy in the library. Check the files before trying again");
-    if (e.code === "EEXIST") throw new Error("This book's folder already exists in the library");
-    throw e;
+    save();
+    throw e.code === "EEXIST" ? occupied() : e;
   }
   let marked = false;
   try {
+    plan.created = createdAt(target);
+    save(plan);
     writeFileSync(marker, "", { flag: "wx" });
     marked = true;
     let copy = method === "copy" || method === "move";
@@ -91,6 +117,8 @@ export async function transfer(target: string, sources: { from: string; to: stri
       if (!copy && method !== "staged") nodes.set(dest, nodeId(dest));
       if (copy || method === "staged") await flush(dest);
       if (lstatSync(dest).size !== size || (!copy && method !== "staged" && nodes.get(from) !== nodes.get(dest))) throw new Error("The imported file didn't match the download");
+      plan.files[made.length - 1]!.made = destination;
+      save(plan);
     }
     if (copy || method === "staged") for (const dir of [...dirs].reverse().concat(path.dirname(target))) await flush(dir).catch(() => {});
     if (made.some(f => !same(f.from, f.from, f.source) || !same(path.join(target, f.name), path.join(target, f.name), f.destination)))
@@ -107,6 +135,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
     if (marked && readdirSync(target).some(name => name !== incomplete)) throw e;
     if (marked) unlinkSync(marker);
     rmdirSync(target);
+    try { save(); } catch { /* The folder is gone, so the next start forgets the plan. */ }
     throw e;
   }
   // A failed unlink must never roll back the only remaining copy.

@@ -276,7 +276,9 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   mkdirSync(path.dirname(target), { recursive: true });
   if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));
   const put = (paths: string[]) => transfer(target, plan.map(({ to }, i) => ({ from: paths[i]!, to, size: inputs[i]!.size })),
-    entries.length ? "staged" : method, made => commit(target, made));
+    entries.length ? "staged" : method, made => commit(target, made),
+    plan => store?.saveUnfinished(target, plan && { ...plan, target, library, downloads: settings.downloads, itemId: item.id }),
+    entries.length ? [...new Set(entries.map(e => e.archive))] : paths);
   if (entries.length) await staged(library, entries, put);
   else await put(sources);
   return target;

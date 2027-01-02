@@ -48,7 +48,11 @@ Cleanup starts off. Forever always keeps the torrent. With a goal, the client mu
 
 ## What do I do with an unfinished copy?
 
-Stop Fablarr before inspecting it. A folder containing `.fablarr-incomplete` is skipped by scans. Check that the full download is safe, then move the unfinished folder out of the library. Start Fablarr and choose **Match files** in Review.
+Restart Fablarr first. If it stopped during an import, it removes the unfinished folder when it starts, then imports the download again. If you had picked the files yourself, you may need to choose **Match files** in Review again.
+
+It leaves the whole folder alone if anything in it was added or changed, or if the download is missing or changed. **Activity > History** then says which folder to check. Folders left by versions before this one stay too, as Fablarr has no record of what it put in them.
+
+To clear one by hand, stop Fablarr and check that the full download is safe. Move the unfinished folder out of the library, start Fablarr and choose **Match files** in Review. Scans skip any folder containing `.fablarr-incomplete`.
 
 ## Why did deleting a book free no space?
 

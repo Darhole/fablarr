@@ -1,4 +1,5 @@
 import { recoverArchives } from "./zip.ts";
+import { recoverImports } from "./unfinished.ts";
 import { downloadFiles } from "./archives.ts";
 import { clientJoin, clientKey, reportedPath, windows } from "./client-path.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
@@ -79,7 +80,7 @@ export class App {
     this.connections = new Connections(cfg, this.store);
     if (!this.connections.layoutProblem) {
       recoverArchives(cfg);
-      try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); }
+      try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); recoverImports(cfg, this.store); }
       catch { this.connections.layoutProblem = INTERRUPTED; }
     }
     this.password = new Password(cfg, this.store);
@@ -165,6 +166,7 @@ export class App {
       if (this.store.pendingRename()) throw new Error("Restore the library and restart to finish undoing a rename");
       this.connections.saveLayout(this.cfg, data);
       this.#unmatched.clear();
+      recoverImports(this.cfg, this.store); // skipped at startup if the paths had changed
       this.scan();
     });
   }
@@ -982,6 +984,7 @@ export class App {
         const recordImport = () => {
           this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
           this.store.rememberFiles(item.id, made, d.name);
+          this.store.saveUnfinished(target);
           const sent = this.store.sent(hash);
           if (!archived && sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
             this.store.saveSent(hash, { ...sent, receipt: { itemId: item.id, path: t.savePath, files: made } });

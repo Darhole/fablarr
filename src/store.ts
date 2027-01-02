@@ -1,6 +1,7 @@
 import { preferOwned, sameSeriesBook } from "../public/ownership.js";
 import type { Block } from "./failures.ts";
 import type { Entry, Move } from "./recycle.ts";
+import type { Unfinished } from "./unfinished.ts";
 import { forever, type Rules, type Sent } from "./seeding.ts";
 import { DISCORD_DEFAULTS, type DiscordSettings } from "./discord.ts";
 import type { Direct } from "./indexers.ts";
@@ -97,6 +98,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS editions (itemId INTEGER PRIMARY KEY, title TEXT);
       CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, itemId INTEGER, name TEXT, destination TEXT);
       CREATE INDEX IF NOT EXISTS importsByBook ON imports(itemId);
+      CREATE TABLE IF NOT EXISTS unfinished (target TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS downloads (
         hash TEXT PRIMARY KEY, kind TEXT NOT NULL, itemId INTEGER, name TEXT NOT NULL,
         status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, note TEXT);
@@ -349,6 +351,14 @@ export class Store {
   saveMoves(moves?: Move[]) {
     if (moves) this.#db.prepare("INSERT INTO settings VALUES ('moves', ?)").run(JSON.stringify(moves));
     else this.#db.exec("DELETE FROM settings WHERE key = 'moves'");
+  }
+  /** Imports that haven't been recorded yet, by folder. */
+  unfinished(): Unfinished[] {
+    return this.#db.prepare("SELECT data FROM unfinished").all().map(r => JSON.parse(String(r.data)));
+  }
+  saveUnfinished(target: string, plan?: Unfinished) {
+    if (plan) this.#db.prepare("INSERT OR REPLACE INTO unfinished VALUES (?, ?)").run(target, JSON.stringify(plan));
+    else this.#db.prepare("DELETE FROM unfinished WHERE target = ?").run(target);
   }
   knownFile(itemId: number, name: string, destination: string) {
     return !!this.#db.prepare("SELECT 1 FROM imports WHERE itemId = ? AND name = ? AND destination = ?").get(itemId, name, destination);
