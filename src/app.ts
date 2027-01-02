@@ -13,7 +13,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
-import { publicMessage as message } from "./errors.ts";
+import { AlreadyOwned, publicMessage as message } from "./errors.ts";
 import { alreadyLinked, bookFacts, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
@@ -34,7 +34,6 @@ const missing = (d: Download) => d.status === "attention" && (d.note === GONE ||
 
 /** The download belongs to another book, or was ignored. */
 class UsedBefore extends Error {}
-class AlreadyOwned extends Error {}
 /** The indexer didn't hand over the torrent or NZB, so nothing was sent to the download client. */
 class NoFile extends Error {}
 

@@ -413,3 +413,14 @@ test("Library Card shows an owned copy even when the longer title was already re
   await app.search(wanted.id);
   assert.ok(prowlarr.searches.length);
 });
+
+test("My Requests uses series details added to Wanted after the request", async () => {
+  const listed = book("Compass and the Voyage");
+  const { app, ask, call } = await asking([listed]);
+  assert.equal((await ask(zoe)).request.status, "looking");
+  const series = { series: "Compass and the Stars", seriesId: "series:1", seriesNo: "3" };
+  app.store.updateBook(app.store.items()[0]!.id, { ...listed, ...series });
+  app.store.addItem("audiobook", book("The Voyage", series), "have", null);
+  assert.equal((await call(zoe, "GET", "/requests")).requests[0].status, "available");
+  assert.equal((await ask(zoe)).request.status, "available");
+});

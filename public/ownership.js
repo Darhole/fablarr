@@ -18,8 +18,11 @@ export const ONLY_HEARD = /\bfull[- ]cast\b|\bdramati[sz]ed\b/i;
 // Catalogue subtitles often just repeat the series and number.
 function edition(book) {
   const text = norm(book.title + " " + (book.subtitle ?? ""));
-  if (ONLY_HEARD.test(text) || /\bdramati[sz]ation\b/.test(text)) return "acted";
-  return text.match(/\b(graphic novel|abridged|illustrated|adaptation|[a-z]+ edition)\b/)?.[0];
+  const abridged = /\babridged\b/.test(text);
+  const acted = ONLY_HEARD.test(text) || /\bdramati[sz]ation\b/.test(text);
+  const label = text.replace(/\b(?:un)?abridged(?: edition)?\b/g, "")
+    .match(/\b(graphic novel|illustrated|adaptation|[a-z]+ edition)\b/)?.[0];
+  return (abridged ? "abridged " : "") + (acted ? "acted" : label ?? "");
 }
 
 const withoutThe = title => title.replace(/^the /, "");

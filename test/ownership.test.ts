@@ -56,3 +56,11 @@ test("series prefixes respect edition subtitles and ignore ordinary catalogue la
   const item = { ...short, kind: "ebook", key: bookKey(short) };
   assert.equal(ownership([item])("ebook", { ...item, subtitle: "Graphic Novel" }), item);
 });
+
+test("abridgement is independent of cast and unabridged is the default", () => {
+  const cast = { ...short, subtitle: "Full-Cast Unabridged Edition" };
+  assert.equal(sameSeriesBook(cast, { ...long, subtitle: "Full-Cast Abridged Edition" }), false);
+  assert.ok(sameSeriesBook(cast, { ...long, subtitle: "Full-Cast Edition" }));
+  for (const subtitle of ["Unabridged", "Unabridged Edition"])
+    assert.ok(sameSeriesBook(short, { ...long, subtitle }));
+});
