@@ -161,8 +161,8 @@ test("rTorrent accepts namespaced sizes and rejects incomplete rows", async () =
   assert.deepEqual([job?.savePath, job?.done], [dir + "/Set", true]); // finished, though one file was left out
   assert.deepEqual((await c.files(hash)).map(f => [f.name, f.size, f.wanted]), [["Disc 1/A.m4b", 40, true], ["Disc 2/B.m4b", 2, false]]);
   tag = "unknown";
-  await assert.rejects(c.files(hash), /dialect/);
-  await assert.rejects(c.list(category), /dialect/);
+  await assert.rejects(c.files(hash), /can't read/);
+  await assert.rejects(c.list(category), /can't read/);
 });
 
 test("Transmission sets the ratio only on a new ID, uses a private label and keeps data on removal", async () => {

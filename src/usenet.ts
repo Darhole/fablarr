@@ -4,7 +4,8 @@ import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { Locked, type Config } from "./config.ts";
 import type { Torrent, TorrentFile } from "./download.ts";
-import { readJson } from "./http.ts";
+import { Detailed } from "./errors.ts";
+import { readJson, said, unreachable } from "./http.ts";
 import { folders, kinds, realFolder } from "./media.ts";
 import type { Kind } from "./types.ts";
 import { xml } from "./xml.ts";
@@ -17,7 +18,16 @@ export interface Usenet {
   password: string;
 }
 
+const badNzb = "The indexer sent a damaged NZB, or something else such as a login page. Check your account there, or try another release";
+
+/** Checks an NZB and leaves out the indexer's key. Anything wrong with its XML means the same to whoever asked for it. */
 export function checkNzb(file: Buffer, key = "") {
+  try { return readNzb(file, key); }
+  catch (e) { throw e instanceof BadNzb ? e : new Error(badNzb); }
+}
+class BadNzb extends Error {}
+
+function readNzb(file: Buffer, key: string) {
   // Discard only the standard public identifier. No DTD is read or passed to the client.
   const text = new TextDecoder("utf-8", { fatal: true }).decode(file).replace(
     /^(\s*(?:<\?xml [^?]*\?>\s*)?)<!DOCTYPE nzb PUBLIC "-\/\/newzBin\/\/DTD NZB 1\.1\/\/EN"\s+"http:\/\/www\.newzbin\.com\/DTD\/nzb\/nzb-1\.1\.dtd">/, "$1");
@@ -25,23 +35,23 @@ export function checkNzb(file: Buffer, key = "") {
   let segments = 0;
   const root = xml(text, ({ name, attrs, text, start: offset }, parent, after) => {
     if (name === "head") {
-      if (end || parent?.name !== "nzb") throw new Error("Invalid NZB header");
+      if (end || parent?.name !== "nzb") throw new Error(badNzb);
       start = offset;
       end = after;
     }
     if (name === "meta" && attrs.type?.toLowerCase() === "password" && text.trim())
-      throw new Error("Password-protected NZB. Check the release");
-    if (name === "file" && parent?.name !== "nzb") throw new Error("Invalid NZB file");
-    if (name === "segments" && parent?.name !== "file") throw new Error("Invalid NZB file");
+      throw new BadNzb("This Usenet release needs a password, so Fablarr skipped it");
+    if (name === "file" && parent?.name !== "nzb") throw new Error(badNzb);
+    if (name === "segments" && parent?.name !== "file") throw new Error(badNzb);
     if (name === "segment") {
       if (parent?.name !== "segments" || !text.trim() || !(Number(attrs.number) > 0) || !(Number(attrs.bytes) > 0))
-        throw new Error("Invalid NZB segment");
+        throw new Error(badNzb);
       segments++;
     }
   });
-  if (root !== "nzb" || !segments) throw new Error("Expected an NZB with file segments");
+  if (root !== "nzb" || !segments) throw new Error(badNzb);
   const clean = text.slice(0, start) + text.slice(end);
-  if (key && clean.includes(key)) throw new Error("The NZB contains the indexer key");
+  if (key && clean.includes(key)) throw new BadNzb("The NZB contains the indexer key");
   return Buffer.from(clean);
 }
 
@@ -51,6 +61,7 @@ export function usenet(cfg: Config) {
   const sab = client === "SABnzbd";
   const hash = (id: string | number, tag: string) => "u" + createHash("sha256").update(JSON.stringify([client, url, String(id), tag])).digest("hex");
 
+  const odd = `That address answered, but not the way ${client} does. Check the web address, without /api or /jsonrpc`;
   async function call(mode: string, params: unknown[] = [], form?: FormData, check?: () => void) {
     const endpoint = new URL(url + (sab ? "/api" : "/jsonrpc"));
     const headers: Record<string, string> = {};
@@ -71,17 +82,19 @@ export function usenet(cfg: Config) {
     }
     await check?.();
     const res = await fetch(endpoint, { method: body ? "POST" : "GET", headers, body,
-      redirect: "error", signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error("Couldn't reach the Usenet client"); });
-    if (!res.ok) throw new Error("Check the Usenet client address and login");
-    const data = await readJson(res);
-    if (data.error || data.status === false) throw new Error("The Usenet client refused the request");
+      redirect: "error", signal: AbortSignal.timeout(20_000) }).catch(e => { throw unreachable(client, url, e); });
+    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `${client} refused the login. Check it in Settings > Download Clients`
+      : `${client} answered with error ${res.status}. Check its address`);
+    const data = Object(await readJson(res).catch(() => { throw new Error(odd); }));
+    if (data.error || data.status === false)
+      throw new Error(`${client} refused the request${said(data.error?.message ?? data.error, apiKey, username, password)}. Check its login in Settings > Download Clients, and its own log`);
     return sab ? data : data.result;
   }
 
   return {
     async test() {
       const answer = await call("version");
-      if (typeof (sab ? answer.version : answer) !== "string") throw new Error("Expected a Usenet client version");
+      if (typeof (sab ? answer.version : answer) !== "string") throw new Error(odd);
       await call(sab ? "queue" : "listgroups", [0]);
     },
     async add(file: Buffer, category: string, title: string, check: () => void, key = "") {
@@ -177,7 +190,7 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = fa
   const dir = job.savePath;
   const relative = dir && clientRelative(remote, reportedPath(dir, remote));
   if (relative === null)
-    throw new Error("Check the completed Usenet folder and Remote Path Mappings");
+    throw new Detailed("The finished job isn't in the download folder", `The client saved it in ${dir || "an unknown folder"}, and Fablarr expected it in ${remote}. Check Remote Path Mappings, and the category's folder in the client`);
   if (!relative) throw new Error("Each Usenet job needs its own folder");
   const local = path.join(downloads, relative);
   realFolder(cfg.mediaDir, path.dirname(local));
@@ -194,7 +207,7 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = fa
     const stat = lstatSync(file);
     if (stat.isDirectory()) for (const child of readdirSync(file)) visit(path.join(file, child), depth + 1);
     else if (stat.isFile()) files.push({ name: path.relative(downloads, file), size: stat.size, wanted: true });
-    else throw new Error("Use real files and folders for Usenet downloads");
+    else throw new Detailed("A Usenet download has something that isn't a normal file or folder", `Check ${file}`);
   }
   visit(local, 0);
   return files;

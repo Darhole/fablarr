@@ -18,7 +18,7 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
-import { AlreadyOwned, publicMessage as message } from "./errors.ts";
+import { AlreadyOwned, ownerMessage as message, publicMessage } from "./errors.ts";
 import { alreadyLinked, bookFacts, folderId, groupFiles, holdsBook, isBook, importBook, NeedsAttention, onlyChosen, planFiles, scanLibrary, targetDir, type Group } from "./importer.ts";
 import { bookKey, Lookup } from "./lookup.ts";
 import { formatOrder, BOX_SET_REASON, clearMatches, judge, rank } from "./match.ts";
@@ -33,7 +33,7 @@ import type { Book, Download, Item, Kind, Release } from "./types.ts";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-const INTERRUPTED = "An interrupted move needs the original library, recycle bin and files. Restore them and restart";
+const INTERRUPTED = "Fablarr was stopped while moving or renaming a book, and can't put it back yet. Check that the library and recycle bin folders are there and hold the same files, then restart Fablarr";
 const GONE = "It's no longer in the download client";
 const missing = (d: Download) => d.status === "attention" && (d.note === GONE || d.note === "It's no longer in qBittorrent");
 
@@ -240,7 +240,7 @@ export class App {
         }
         await new Promise(setImmediate); // lets the page be answered too
       }
-    })().catch(e => console.error(message(e))).finally(() => { now.running = false; });
+    })().catch(e => console.error(publicMessage(e))).finally(() => { now.running = false; });
   }
 
   /** Runs jobs one at a time, so a click and the background check can't both grab or import a book. */
@@ -613,11 +613,11 @@ export class App {
       };
       const data = await this.indexers.run(release.siteId, async () => {
         check();
-        const data = await (direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, recheck));
+        const data = await (direct ? this.indexers.request(direct, release.url, check, true) : this.prowlarr.fetchTorrent(release.url, recheck, release.site));
         // An indexer can answer with a login page instead of the file.
         if (release.protocol !== "usenet") hash = "file" in data ? infoHash(data.file) : magnetHash(data.magnet);
         else if ("file" in data) checkNzb(data.file, newsKey);
-        else throw new Error("Expected an NZB file");
+        else throw new Error("The indexer sent a magnet link, but this is a Usenet release");
         return data;
       }).catch((e) => {
         if (e instanceof UsedBefore) throw e;
@@ -755,8 +755,8 @@ export class App {
       if (this.store.downloads().some(d => d.itemId === id && d.status === "downloading")) return false;
       if (automaticAt !== undefined && (item.lastSearch ?? 0) >= automaticAt - 7 * DAY) return false;
       const { token, known } = ownBook(this.cfg, this.store, item);
-      if (!known) throw new Error("Cannot verify the current edition");
-      if (bookFacts(item.path!, item.kind).format !== item.format) throw new Error("Check the current library format");
+      if (!known) throw new Error("Fablarr can't tell which edition you have, so it won't replace it. It only knows for books it downloaded itself");
+      if (bookFacts(item.path!, item.kind).format !== item.format) throw new Error("This book's files have changed since Fablarr added it, so it won't replace them");
       const releases = await this.#search(item, allowed);
       const blocks = this.store.blocks();
       const choices = releases.flatMap(r => {
@@ -843,7 +843,7 @@ export class App {
     const settings = this.store.settings();
     const enabled = d.hash.startsWith("u") ? settings.retryUsenet : settings.retryTorrent || settings.stalledHours;
     if (!enabled || !d.itemId || sent?.attempt?.itemId !== d.itemId)
-      throw new Error("Enable failed download handling for a job sent by Fablarr");
+      throw new Error("Fablarr can only block a download it sent for this book. That also has to be turned on under Settings > Searching");
     const id = d.itemId;
     const item = this.store.item(id);
     const upgrading = !!sent.upgrade;
@@ -1103,7 +1103,7 @@ export class App {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;
       if (current()) this.#needsAttention(hash, problem);
       else if (this.store.download(hash)?.status === "imported") {
-        this.store.log("Imported, but could not finish moving files. Check Downloads", owner);
+        this.store.log(`Imported, but couldn't remove every original from Downloads. ${message(e)}`, owner);
         await this.#saveDetails(owner!);
       }
       return problem;

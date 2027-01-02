@@ -4,12 +4,13 @@ import path from "node:path";
 import { bookFiles, checkDestination, isBook, targetDir } from "./importer.ts";
 import { folders, realFolder, type Folders } from "./media.ts";
 import { fileNames } from "./naming.ts";
+import { Detailed } from "./errors.ts";
 import { opfFile } from "./opf.ts";
 import { identity } from "./transfer.ts";
 import type { Store } from "./store.ts";
 
 function free(file: string) {
-  if (lstatSync(file, { throwIfNoEntry: false })) throw new Error("A file or folder with that name already exists");
+  if (lstatSync(file, { throwIfNoEntry: false })) throw new Detailed("A file or folder with that name already exists", `Check ${file}`);
 }
 
 /** Only the ID and preview fingerprint come from the page. Rebuild every path here. */
@@ -32,7 +33,7 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
     return { from, to: from, identity: identity(file) };
   });
   const main = files.filter(f => isBook(item.kind, f.from));
-  if (!main.length) throw new Error("No book files found");
+  if (!main.length) throw new Detailed("No book files found", `Check ${old}`);
   // Never carry another book, an unseen folder or a symlink along with this one.
   const allowed = new Set(files.map(f => f.from));
   function check(relative: string) {
@@ -40,7 +41,7 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
       const name = path.join(relative, entry.name);
       if (entry.isFile() && (allowed.has(name) || entry.name === ".DS_Store")) continue;
       if (entry.isDirectory() && files.some(f => f.from.startsWith(name + "/"))) check(name);
-      else throw new Error("Check for extra folders, hidden files or links in this book");
+      else throw new Detailed("This book has an extra folder, hidden file or link", `Check ${path.join(old!, name)}`);
     }
   }
   check("");
@@ -53,7 +54,7 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   if (confirm === undefined) return { id, old, target, files: files.map(({ from, to }) => ({ from, to })), token };
   if (token !== confirm) throw new Error("The book or settings changed. Preview again");
 
-  if (store.pendingRename()) throw new Error("Check the unfinished rename first");
+  if (store.pendingRename()) throw new Error("An earlier rename wasn't finished. Restart Fablarr so it can put the names back, then try again");
   mkdirSync(path.dirname(target), { recursive: true });
   const changes = files.filter(f => f.from !== f.to).map(f => ({ ...f, temp: "." + randomUUID() }));
   const plan = { id, old, target, changes, staged: false, created: root.birthtimeMs };
@@ -100,12 +101,12 @@ export function recoverRename(cfg: Folders, store: Store) {
     throw new Error("Restore the previous library paths");
   if (!lstatSync(old, { throwIfNoEntry: false }) && plan.staged) {
     const root = realFolder(cfg.mediaDir, target);
-    if (root.birthtimeMs !== plan.created) throw new Error("The book folder changed");
+    if (root.birthtimeMs !== plan.created) throw new Detailed("The book's folder changed during the rename", `Check ${old}`);
     realFolder(cfg.mediaDir, path.dirname(old));
     move(target, old);
   }
   const root = realFolder(cfg.mediaDir, old);
-  if (root.birthtimeMs !== plan.created) throw new Error("The book folder changed");
+  if (root.birthtimeMs !== plan.created) throw new Detailed("The book's folder changed during the rename", `Check ${old}`);
   function restore(from: string, to: string, expected: string) {
     const source = path.join(old, from), dest = path.join(old, to);
     for (const file of [source, dest]) {
@@ -113,7 +114,7 @@ export function recoverRename(cfg: Folders, store: Store) {
       realFolder(cfg.mediaDir, path.dirname(file));
     }
     if (lstatSync(dest, { throwIfNoEntry: false }) && identity(dest) === expected) return;
-    if (identity(source) !== expected) throw new Error("A file changed during rename");
+    if (identity(source) !== expected) throw new Detailed("A file changed during the rename", `Check ${source}`);
     move(source, dest);
   }
   if (plan.staged) {

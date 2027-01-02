@@ -242,7 +242,7 @@ test("matching to the folder's name cannot make an unverified folder safe to del
   const { app, item, layout } = await library();
   await app.saveLayout(layout);
   app.store.updateBook(item.id, book("South"));
-  await assert.rejects(app.deleteBook(item.id), /Cannot verify/);
+  await assert.rejects(app.deleteBook(item.id), /can't be sure this folder holds only this book/);
   await app.matchBook(item.id, book("North"));
-  await assert.rejects(app.deleteBook(item.id), /Cannot verify/);
+  await assert.rejects(app.deleteBook(item.id), /can't be sure this folder holds only this book/);
 });

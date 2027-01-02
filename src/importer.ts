@@ -9,7 +9,8 @@ import path from "node:path";
 import { folders, realFolder, type Folders } from "./media.ts";
 import { FORMATS, formatOrder, norm, withoutZeros } from "./match.ts";
 import type { TorrentFile } from "./download.ts";
-import type { Kind } from "./types.ts";
+import { Detailed } from "./errors.ts";
+import type { Item, Kind } from "./types.ts";
 
 /** Something a person has to decide. */
 export class NeedsAttention extends Error {}
@@ -232,14 +233,24 @@ export function source(kind: Kind, savePath: string, name: string, cfg: Folders,
   const { downloads: root, remote } = folders(cfg, kind);
   const rel = clientRelative(remote, clientJoin(reportedPath(savePath, remote), name));
   if (!rel)
-    throw new NeedsAttention("The download isn't in the media folder. Check Remote Path Mappings");
+    throw new NeedsAttention(`The download isn't in the media folder. The client saved it in ${savePath}, and Fablarr expected it in ${remote}. Check Remote Path Mappings in Settings > Media Management`);
   const file = path.join(root, rel);
-  realFolder(cfg.mediaDir, strict ? path.dirname(file) : root);
+  try {
+    realFolder(cfg.mediaDir, root);
+    lstatSync(file);
+  } catch (e: any) {
+    if (e.code !== "ENOENT") throw e;
+    throw new NeedsAttention(`Fablarr can't find this download at ${file}. The client says it saved it in ${savePath}. ` +
+      "Check Download folder and Remote Path Mappings in Settings > Media Management, and that compose.yml gives Fablarr the same files");
+  }
+  if (strict) realFolder(cfg.mediaDir, path.dirname(file));
   const downloads = realpathSync(root);
   if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(downloads + path.sep))
-    throw new NeedsAttention("A file isn't a normal file inside Downloads");
-  if (!Number.isSafeInteger(size) || size < 0 || statSync(file).size !== size)
-    throw new NeedsAttention("The file size differs from the download client. Check Remote Path Mappings");
+    throw new NeedsAttention(`${file} isn't a normal file inside Downloads. Fablarr doesn't follow links`);
+  const actual = statSync(file).size;
+  if (!Number.isSafeInteger(size) || size < 0) throw new NeedsAttention(`The download client didn't give a size for ${name}`);
+  if (actual !== size)
+    throw new NeedsAttention(`The file size differs from the download client. ${file} is ${actual} bytes, and the client says ${size}. It may still be moving. If not, check Remote Path Mappings`);
   return file;
 }
 
@@ -313,13 +324,15 @@ export function folderId(dir: string) {
  * usual styles may: "Author/Sand" is a book, and "Author/Sand/02 - Sand Again" is the next one in the series Sand.
  */
 export function checkDestination(library: string, target: string, kind: Kind, store?: Store, except?: number, apart = true) {
-  const others = (store?.items() ?? []).filter(i => i.id !== except && i.path).map(i => i.path!);
-  const ids = new Set(others.map(folderId));
-  if (others.some(p => p.startsWith(target + "/"))) throw new Error("Another book uses this folder");
+  const others = (store?.items() ?? []).filter(i => i.id !== except && i.path);
+  const ids = new Map(others.map(i => [folderId(i.path!), i]));
+  const used = (dir: string, by?: Item) => new Detailed("Another book uses this folder", `${by ? `${by.title} is in ${by.path}` : `There's already a book in ${dir}`}. Move or rename one of them first`);
+  const within = others.find(i => i.path!.startsWith(target + "/"));
+  if (within) throw used(target, within);
   for (let dir = target; dir.startsWith(library + "/"); dir = path.dirname(dir)) {
     if (dir !== target && !apart) return;
-    if (ids.has(folderId(dir)) || (dir !== target && holdsBook(dir, kind)))
-      throw new Error("Another book uses this folder");
+    const by = ids.get(folderId(dir));
+    if (by || (dir !== target && holdsBook(dir, kind))) throw used(dir, by);
   }
 }
 

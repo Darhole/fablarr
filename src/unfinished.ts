@@ -1,5 +1,6 @@
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { ownerMessage } from "./errors.ts";
 import { folderId } from "./importer.ts";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
 import { createdAt, identity, incomplete, unchanged, type Plan } from "./transfer.ts";
@@ -39,7 +40,7 @@ function clear(cfg: Folders, plan: Unfinished) {
   const { target, created, files, originals } = plan;
   realFolder(cfg.mediaDir, target);
   // Cut off before its time was saved, so nothing had been put in it.
-  if (created ? createdAt(target) !== created : readdirSync(target).length) throw new Error("The folder changed");
+  if (created ? createdAt(target) !== created : readdirSync(target).length) throw new Error("It isn't the folder Fablarr made");
   const downloads = realpathSync(plan.downloads) + path.sep;
   if (!originals.every(([file, stamp]) => unchanged(file, stamp) && realpathSync(file).startsWith(downloads)))
     throw new Error("The download is missing or changed, so this may be the only copy");
@@ -58,7 +59,7 @@ function clear(cfg: Folders, plan: Unfinished) {
     }
     const i = files.findIndex(f => f.name === name);
     const f = files[i];
-    if (!entry.isFile() || (!f && file !== marker)) throw new Error("It has something Fablarr didn't put there");
+    if (!entry.isFile() || (!f && file !== marker)) throw new Error(`Fablarr didn't put ${name} there`);
     const size = lstatSync(file).size;
     const stamp = identity(file);
     // A cut-off copy has no final size or time to compare, so it has to be the start of its original. Someone may have put
@@ -66,14 +67,14 @@ function clear(cfg: Folders, plan: Unfinished) {
     const original = originals[i]?.[1] === f?.source ? originals[i]?.[0] : undefined;
     const ours = !f ? size === 0 : f.made ? stamp === f.made : i === next && (stamp === f.source ||
       (plan.copies && size <= f.size && (!size || (!!original && startsLike(file, original)))));
-    if (!ours) throw new Error("A file changed");
+    if (!ours) throw new Error(`${name} has changed`);
     if (f) found.push([file, stamp]);
   }
 
   // Hide it from scans first, in case this is cut off too.
   if (!lstatSync(marker, { throwIfNoEntry: false })) writeFileSync(marker, "", { flag: "wx" });
   for (const [file, stamp] of found) {
-    if (!unchanged(file, stamp)) throw new Error("A file changed");
+    if (!unchanged(file, stamp)) throw new Error(`${path.relative(target, file)} has changed`);
     unlinkSync(file);
   }
   for (const dir of dirs.slice(1).reverse()) rmdirSync(dir);
@@ -104,7 +105,7 @@ export function recoverImports(cfg: Folders, store: Store) {
         clear(cfg, plan);
         store.log(`Removed an unfinished copy after a restart: ${target}. If the book isn't imported again soon, choose Match files in Review`, itemId);
       } catch (e: any) {
-        store.log(`Left an unfinished copy alone. Check ${target} by hand. ${e.code ? `Something went wrong (${e.code})` : e.message}`, itemId);
+        store.log(`Left an unfinished copy alone. Check ${target} by hand. ${ownerMessage(e)}`, itemId);
         if (e.code) continue; // perhaps the disk, so try again next time
       }
     }

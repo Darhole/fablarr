@@ -1,7 +1,7 @@
 import { clientKey, reportedKey, reportedPath } from "./client-path.ts";
 import { forever } from "./seeding.ts";
 import { Locked, type Config } from "./config.ts";
-import { readBody } from "./http.ts";
+import { readBody, said, unreachable } from "./http.ts";
 import { folders, kinds } from "./media.ts";
 import { torrent, type Torrent } from "./download.ts";
 import { QBit } from "./qbit.ts";
@@ -18,6 +18,10 @@ export function client(cfg: Config): Client {
   const { url, username, password } = cfg.qbit;
   const auth = "Basic " + Buffer.from(username + ":" + password).toString("base64");
   let cookie = "", session = "";
+  const odd = `That address answered, but not the way ${type} does. Check the full address, which usually ends in ${type === "Deluge" ? "/json" : "/transmission/rpc"}`;
+  function read(text: string) {
+    try { return Object(JSON.parse(text)); } catch { throw new Error(odd); }
+  }
   async function post(body: string, xml = false, retry = true, check?: () => void): Promise<string> {
     const headers: Record<string, string> = { "Content-Type": xml ? "text/xml" : "application/json" };
     if (type !== "Deluge") headers.Authorization = auth;
@@ -27,8 +31,8 @@ export function client(cfg: Config): Client {
     let res;
     try {
       res = await fetch(url, { method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(20_000) });
-    } catch {
-      throw new Error("Couldn't reach the download client. Check the full address");
+    } catch (e) {
+      throw unreachable(type!, url, e);
     }
     if (res.status === 409 && type === "Transmission" && retry) {
       session = res.headers.get("X-Transmission-Session-Id") ?? "";
@@ -37,7 +41,8 @@ export function client(cfg: Config): Client {
     }
     if (!res.ok) {
       await res.body?.cancel();
-      throw new Error("Check the download client address and login");
+      throw new Error(res.status === 401 || res.status === 403 ? `${type} refused the login or this address. Check both in Settings > Download Clients`
+        : `${type} answered with error ${res.status}. Check the full address, including the part after the port`);
     }
     if (type === "Deluge" && res.headers.has("set-cookie"))
       cookie = res.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
@@ -57,7 +62,7 @@ export function client(cfg: Config): Client {
       await transmission("torrent-remove", { ids: [hash], "delete-local-data": false });
     },
     async test() {
-      if (!(await transmission("session-get", {})).version) throw new Error("Expected a Transmission version");
+      if (!(await transmission("session-get", {})).version) throw new Error(odd);
     },
     async missingCategories() { return []; },
     async list(category) { return (await this.inventory!())(category); },
@@ -88,8 +93,8 @@ export function client(cfg: Config): Client {
   };
 
   async function transmission(method: string, args: object, check?: () => void) {
-    const answer = JSON.parse(await post(JSON.stringify({ method, arguments: args }), false, true, check));
-    if (answer.result !== "success") throw new Error("Transmission refused the request");
+    const answer = read(await post(JSON.stringify({ method, arguments: args }), false, true, check));
+    if (answer.result !== "success") throw new Error("Transmission refused the request" + said(answer.result, username, password));
     return answer.arguments;
   }
 
@@ -97,12 +102,12 @@ export function client(cfg: Config): Client {
   async function deluge(method: string, params: unknown[] = [], check?: () => void, retry = true): Promise<any> {
     if (!cookie && method !== "auth.login" && !await deluge("auth.login", [password]))
       throw new Error("Deluge refused the password");
-    const answer = JSON.parse(await post(JSON.stringify({ method, params, id: 1 }), false, false, check));
+    const answer = read(await post(JSON.stringify({ method, params, id: 1 }), false, false, check));
     if (answer.error) {
       cookie = "";
       if (retry && method.startsWith("core.get_") && answer.error.code === 1)
         return deluge(method, params, check, false);
-      throw new Error("Check the Deluge password and Web UI daemon connection");
+      throw new Error("Deluge couldn't do that. Open its Web UI, check that it's connected to its daemon, and check the password in Settings > Download Clients");
     }
     return answer.result;
   }
@@ -112,7 +117,7 @@ export function client(cfg: Config): Client {
       return Object.entries(rows).map(([hash, t]: any) => torrent(hash, t.name, t.save_path, t.progress / 100, false, false));
     },
     async test() {
-      if (!await deluge("web.connected")) throw new Error("Connect the Deluge Web UI to its daemon first");
+      if (!await deluge("web.connected")) throw new Error("Deluge's Web UI isn't connected to its daemon. Open the Web UI and connect it, then try again");
     },
     async missingCategories() { return []; },
     async list(category) { return (await this.inventory!())(category); },
@@ -136,7 +141,7 @@ export function client(cfg: Config): Client {
         ...(rules.mode === "limits" ? { stop_ratio: rules.ratio, remove_at_ratio: false } : {}) };
       const id = "file" in data ? await deluge("core.add_torrent_file", ["book.torrent", data.file.toString("base64"), options], check)
         : await deluge("core.add_torrent_magnet", [data.magnet, options], check);
-      if (!id) throw new Error("Deluge didn't add the download");
+      if (!id) throw new Error("Deluge didn't add the download. It may already have it");
     },
   };
 }

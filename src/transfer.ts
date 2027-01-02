@@ -1,6 +1,7 @@
 import { constants, lstatSync, mkdirSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { Detailed } from "./errors.ts";
 import type { Method } from "./media.ts";
 
 export const incomplete = ".fablarr-incomplete";
@@ -8,7 +9,7 @@ export const incomplete = ".fablarr-incomplete";
 /** Mounts can assign new device and inode numbers after restart. */
 export function identity(file: string) {
   const s = lstatSync(file, { bigint: true });
-  if (!s.isFile()) throw new Error("Expected a regular file");
+  if (!s.isFile()) throw new Detailed("Expected a normal file", `Check ${file}`);
   return [s.birthtimeNs, s.mtimeNs, s.size].join("/");
 }
 
@@ -42,6 +43,10 @@ export interface Plan {
 
 export const createdAt = (dir: string) => String(lstatSync(dir, { bigint: true }).birthtimeNs);
 
+const gigabytes = (n: bigint) => (Number(n) / 1e9).toFixed(1) + " GB";
+export const noSpace = (needed: bigint, free: bigint) =>
+  new Error(`Not enough free space in the library. This needs ${gigabytes(needed)}, and ${gigabytes(free)} is free`);
+
 /** Waits until a copy is really on the disk, so a power cut can't take it after the original is gone. */
 export async function flush(file: string) {
   const handle = await fs.open(file);
@@ -69,8 +74,8 @@ export async function transfer(target: string, sources: { from: string; to: stri
     copies: method !== "link", originals: originals.map(file => [file, identity(file)]),
     files: planned.map(f => ({ name: f.to, size: f.size, source: f.source })),
   };
-  const occupied = () => new Error(lstatSync(marker, { throwIfNoEntry: false })
-    ? `Unfinished copy in the library. Check ${target} before trying again` : "This book's folder already exists in the library");
+  const occupied = () => lstatSync(marker, { throwIfNoEntry: false })
+    ? new Detailed("Unfinished copy in the library", `Check ${target} before trying again`) : new Detailed("This book's folder already exists in the library", `Check ${target}`);
   // Look first, so a saved plan is never about a folder that was already there.
   if (lstatSync(target, { throwIfNoEntry: false })) throw occupied();
   save(plan);
@@ -99,7 +104,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
         try { await fs.link(from, dest); }
         catch (e: any) {
           if (!["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"].includes(e.code)) throw e;
-          if (method !== "fallback" && method !== "staged") throw new Error("Hard links need a shared disk and mount with hard link support");
+          if (method !== "fallback" && method !== "staged") throw new Error("Hard links need a shared disk and mount with hard link support. If that isn't possible here, choose Copy or Hard link, or copy if unsupported in Settings > Media Management > Importing");
           copy = true;
         }
       }
@@ -107,7 +112,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
         if (!checked) {
           const space = await fs.statfs(target, { bigint: true });
           const bytes = planned.slice(made.length).reduce((sum, f) => sum + BigInt(f.size), 0n);
-          if (space.bavail * space.bsize < bytes) throw new Error("Not enough free space in the library");
+          if (space.bavail * space.bsize < bytes) throw noSpace(bytes, space.bavail * space.bsize);
           checked = true;
         }
         await fs.copyFile(from, dest, constants.COPYFILE_EXCL);
@@ -116,7 +121,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
       made.push({ from, source, name: to, destination });
       if (!copy && method !== "staged") nodes.set(dest, nodeId(dest));
       if (copy || method === "staged") await flush(dest);
-      if (lstatSync(dest).size !== size || (!copy && method !== "staged" && nodes.get(from) !== nodes.get(dest))) throw new Error("The imported file didn't match the download");
+      if (lstatSync(dest).size !== size || (!copy && method !== "staged" && nodes.get(from) !== nodes.get(dest))) throw new Detailed("The imported file didn't match the download", `Check ${from}, and the library's disk`);
       plan.files[made.length - 1]!.made = destination;
       save(plan);
     }
@@ -141,7 +146,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
   // A failed unlink must never roll back the only remaining copy.
   if (method === "move") for (const f of made) {
     if (!same(f.from, f.from, f.source) || !same(path.join(final, f.name), path.join(target, f.name), f.destination))
-      throw new Error("Files changed after import. Check Downloads");
+      throw new Detailed("A file changed after the import, so Fablarr kept it", `Check ${f.from}`);
     unlinkSync(f.from);
   }
 }

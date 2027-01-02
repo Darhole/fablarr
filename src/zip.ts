@@ -2,12 +2,13 @@ import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { noSpace } from "./transfer.ts";
 import { lstatSync, readdirSync, statfsSync, unlinkSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { createInflateRaw, crc32 } from "node:zlib";
 
-const invalid = () => new Error("Damaged or unsupported zip. Check the archive");
+const invalid = () => new Error("Damaged or unsupported zip. Try another release, or extract it yourself");
 // Legacy ZIP names use CP437. Some writers omit the flag even for UTF-8.
 const cp437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";
 function decodeName(bytes: Buffer, flags: number) {
@@ -108,18 +109,18 @@ export async function entries(archive: string, bytes: number): Promise<Entry[]> 
       p = next + dir.readUInt16LE(p + 32);
       if (p > length || after - start > 4096 || offset + 30 + packed > end) throw invalid();
       if (flags & ~0x80e || (method !== 0 && method !== 8) || (!method && packed !== size))
-        throw new Error("Use an unencrypted zip with stored or deflated files");
+        throw new Error(flags & 1 ? "This zip needs a password. Extract it yourself and add the book to your library by hand" : "This zip is packed in a way Fablarr can't open. Extract it yourself and add the book to your library by hand");
       const rawName = dir.subarray(start, after);
       const name = decodeName(rawName, flags);
       const folder = name.endsWith("/");
       const key = (folder ? name.slice(0, -1) : name).normalize().toLowerCase();
       if (/[\\\x00-\x1f]/.test(key) || key.split("/").some(s => !s || s === "." || s === ".." || /^[a-z]:/.test(s)) ||
           seen.has(key) || (type && type !== (folder ? 4 : 8)) || (attr & 0x408) || (!folder && attr & 16))
-        throw new Error("Unsafe or duplicate file in the zip");
+        throw new Error("Unsafe or duplicate file name in the zip, so Fablarr didn't open it. Check the release before you extract it yourself");
       seen.add(key);
       total += size;
-      if (total > limit || size > packed * 200 || (folder && size)) throw new Error("Zip expands too much");
-      if (/\.(zip|rar|7z|tar|tgz|gz)$/i.test(key)) throw new Error("Extract nested archives separately");
+      if (total > limit || size > packed * 200 || (folder && size)) throw new Error("This zip unpacks to far more than its size, so Fablarr didn't open it. Check the release before you extract it yourself");
+      if (/\.(zip|rar|7z|tar|tgz|gz)$/i.test(key)) throw new Error("This zip holds another archive, which Fablarr doesn't open. Extract it yourself and add the book to your library by hand");
       if (!folder) result.push({ archive, name, rawName, size, packed, offset, method, crc, flags, end });
     }
     if (p !== length) throw invalid();
@@ -172,7 +173,8 @@ export function recoverArchives(cfg: Folders) {
 
 export async function staged<T>(library: string, entries: Entry[], use: (paths: string[]) => Promise<T>) {
   const space = statfsSync(library);
-  if (space.bavail * space.bsize < entries.reduce((sum, e) => sum + e.size, 0)) throw new Error("Not enough free space in the library");
+  const needed = entries.reduce((sum, e) => sum + e.size, 0), free = space.bavail * space.bsize;
+  if (free < needed) throw noSpace(BigInt(needed), BigInt(free));
   const paths: string[] = [];
   try {
     for (const entry of entries) {

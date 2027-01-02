@@ -1,5 +1,9 @@
 # Fablarr changes
 
+## Unreleased
+
+- Error messages now say what went wrong and what to check. If Fablarr can't find a file, it shows where it looked and where your download client saved it, instead of "Something went wrong (ENOENT)". Connection problems show the address that didn't answer, and a failed download names the indexer. Paths and addresses show only on Fablarr's own page, never in Library Card, Discord or the log.
+
 ## 1.3.0
 
 Nothing needs changing when you update. Ebook searches may find more than before, as they now cover more indexers.
