@@ -200,7 +200,10 @@ export class Requests {
   }
 
   #view(ask: StoredAsk) {
-    const { status, reason } = this.#state(ask);
+    // An older request can still point to Wanted after a scan found another copy.
+    const owned = ask.status === "approved" && ask.itemStatus === "wanted" && ask.book.seriesId
+      && this.#app.store.findItem(ask.kind, ask.book)?.status === "have";
+    const { status, reason } = owned ? { status: "available", reason: null } : this.#state(ask);
     const { title, authors, cover } = ask.book;
     return { id: ask.id, kind: ask.kind, title, authors, cover, status, reason, askedAt: ask.askedAt, canWithdraw: status === "waiting" || status === "looking" };
   }

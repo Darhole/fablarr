@@ -45,3 +45,14 @@ test("an old Wanted entry cannot hide the owned copy on series pages", () => {
   assert.equal(sameSeriesBook(book("The Last Battle", { ...series, series: "The Last Kingdom" }),
     book("The Battle", { ...series, series: "The Last Kingdom" })), false);
 });
+
+test("series prefixes respect edition subtitles and ignore ordinary catalogue labels", () => {
+  for (const subtitle of ["Full-Cast Edition", "Dramatised Adaptation", "Graphic Novel", "Illustrated Edition"]) {
+    assert.equal(sameSeriesBook(short, { ...long, subtitle }), false);
+    assert.equal(sameSeriesBook({ ...short, subtitle }, long), false);
+  }
+  for (const subtitle of ["A Novel", "Percy Jackson, Book 3"])
+    assert.ok(sameSeriesBook(short, { ...long, subtitle }));
+  const item = { ...short, kind: "ebook", key: bookKey(short) };
+  assert.equal(ownership([item])("ebook", { ...item, subtitle: "Graphic Novel" }), item);
+});

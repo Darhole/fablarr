@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Show missing books** and **Whole series** now recognize books you own when the catalogue adds part of the series name to the title. Adding or requesting one of these books no longer puts it on your list twice. Check **Wanted** for duplicates you added before updating. Remove any you find to prevent another download.
+- **Show missing books** and **Whole series** now recognize books you own when the catalogue adds part of the series name to the title. Adding or requesting one of these books no longer puts it on your list twice. Automatic search skips existing duplicates on **Wanted** and shows the title you already own.
 
 ## 1.2.1
 

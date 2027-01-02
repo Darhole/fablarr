@@ -13,6 +13,15 @@ export function norm(text) {
     .trim();
 }
 
+export const ONLY_HEARD = /\bfull[- ]cast\b|\bdramati[sz]ed\b/i;
+
+// Catalogue subtitles often just repeat the series and number.
+function edition(book) {
+  const text = norm(book.title + " " + (book.subtitle ?? ""));
+  if (ONLY_HEARD.test(text) || /\bdramati[sz]ation\b/.test(text)) return "acted";
+  return text.match(/\b(graphic novel|abridged|illustrated|adaptation|[a-z]+ edition)\b/)?.[0];
+}
+
 const withoutThe = title => title.replace(/^the /, "");
 
 // Only remove a prefix from the longer title. The whole shorter title must remain.
@@ -25,6 +34,7 @@ export function sameSeriesBook(a, b) {
   if (!a.seriesId || a.seriesId !== b.seriesId || !a.seriesNo || a.seriesNo !== b.seriesNo) return false;
   const author = norm(a.authors[0] ?? "");
   if (!author || author !== norm(b.authors[0] ?? "")) return false;
+  if (edition(a) !== edition(b)) return false;
   const left = withoutThe(norm(a.title)), right = withoutThe(norm(b.title));
   const [short, long] = left.length < right.length ? [left, right] : [right, left];
   if (!short) return false;

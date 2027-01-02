@@ -1,6 +1,7 @@
 // Finds books by name. Audible comes first, as it knows the narrators. Hardcover
 // adds missing series and books without an audiobook, then Open Library the rest.
 // Apple Books is the backup, for books the others barely know or have no cover or description for.
+import { ONLY_HEARD } from "../public/ownership.js";
 import type { Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { readJson } from "./http.ts";
@@ -208,8 +209,6 @@ export const bookKey = (b: { title: string; authors: string[] }) => {
   return `${norm(b.authors[0] ?? "")}|${norm(matters ? `${main} ${rest}` : main)}`;
 };
 
-/** Editions that only exist as recordings. The book itself is a separate result. */
-const ONLY_HEARD = /\bfull[- ]cast\b|\bdramati[sz]ed\b/i;
 /** Which kinds a search result suits, for the switch between them. */
 export function kindsOf(b: Book): Kind[] {
   const kinds: Kind[] = [];

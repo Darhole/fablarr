@@ -6,7 +6,9 @@ Everything you own. A label on the cover shows a book's place in its series, suc
 
 When Fablarr recognizes a series, **Show missing books** lists the audiobooks and ebooks you can add.
 
-For example, Fablarr recognizes *The Titan’s Curse* as *Percy Jackson and the Titan’s Curse* when the format, author, catalogue series ID and book number match. A folder scan alone gives Fablarr no series ID. It gets one when it finds a matching catalogue entry with series details.
+For example, Fablarr recognizes *The Titan’s Curse* as *Percy Jackson and the Titan’s Curse* when the format, author, catalogue series ID and book number match. A folder scan alone gives Fablarr no series ID. It gets one when it finds a matching catalogue entry with series details. Edition labels such as *Full-Cast Edition* in a subtitle can distinguish two versions when their titles differ.
+
+If the longer title is already on **Wanted**, automatic search skips it and shows the title you own. You can still search by hand or choose a version. Library Card shows the book as available, and your request count stays the same.
 
 **Check folders** looks again for books you've added or removed yourself. If you change a library folder, books left outside the new folder appear under **Check books**. Fablarr leaves the files where they are.
 
