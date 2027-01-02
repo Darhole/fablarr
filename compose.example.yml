@@ -12,6 +12,7 @@ services:
     volumes:
       - ./data:/config
       - /path/to/media:/mnt/media
+      # - /path/to/downloads:/downloads # if they're on another disk. Then set the folders in Settings
 
 # Configure Torznab, Newznab, SABnzbd and NZBGet in Settings.
 # Mount completed downloads and their library together for hard links.

@@ -2,7 +2,7 @@ import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, real
 import path from "node:path";
 import { ownerMessage } from "./errors.ts";
 import { folderId } from "./importer.ts";
-import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { folders, kinds, safeFolder, type Folders } from "./media.ts";
 import { createdAt, identity, incomplete, unchanged, type Plan } from "./transfer.ts";
 import type { Store } from "./store.ts";
 
@@ -38,7 +38,7 @@ function startsLike(file: string, original: string) {
 /** Removes one unfinished folder, or throws before touching it if anything isn't as the plan says. */
 function clear(cfg: Folders, plan: Unfinished) {
   const { target, created, files, originals } = plan;
-  realFolder(cfg.mediaDir, target);
+  safeFolder(cfg, target);
   // Cut off before its time was saved, so nothing had been put in it.
   if (created ? createdAt(target) !== created : readdirSync(target).length) throw new Error("Fablarr can't be sure it's the folder it made");
   const downloads = realpathSync(plan.downloads) + path.sep;
@@ -92,8 +92,8 @@ export function recoverImports(cfg: Folders, store: Store) {
     try {
       // The paths may have changed or a disk may be away. Keep the plan for next time.
       if (!kinds.some(k => folders(cfg, k).library === library && folders(cfg, k).downloads === downloads)) continue;
-      realFolder(cfg.mediaDir, library);
-      realFolder(cfg.mediaDir, downloads);
+      safeFolder(cfg, library);
+      safeFolder(cfg, downloads);
       if (!readdirSync(library).length || !readdirSync(downloads).length) continue; // a mount point without its disk
     } catch { continue; }
     if (!existsSync(path.dirname(target))) continue;

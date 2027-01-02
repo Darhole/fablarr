@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import path from "node:path";
 import { bookFiles, checkDestination, isBook, targetDir } from "./importer.ts";
-import { folders, realFolder, type Folders } from "./media.ts";
+import { folders, realFolder, safeFolder, type Folders } from "./media.ts";
 import { fileNames } from "./naming.ts";
 import { Detailed } from "./errors.ts";
 import { opfFile } from "./opf.ts";
@@ -19,7 +19,7 @@ export function renameBook(cfg: Folders, store: Store, id: number, confirm?: str
   const { library, rename, filePattern, naming } = folders(cfg, item.kind);
   const old = item.path;
   if (item.status !== "have" || !old?.startsWith(library + "/")) throw new Error("Choose a book in the library");
-  const root = realFolder(cfg.mediaDir, old);
+  const root = safeFolder(cfg, old);
   const target = targetDir(cfg, item);
   checkDestination(library, old, item.kind, store, id, naming === "custom");
   if (target !== old) free(target);
@@ -100,18 +100,18 @@ export function recoverRename(cfg: Folders, store: Store) {
   if (item.path !== old || ![old, target].every(p => path.resolve(p) === p && p.startsWith(library + "/")))
     throw new Error("Restore the previous library paths");
   if (!lstatSync(old, { throwIfNoEntry: false }) && plan.staged) {
-    const root = realFolder(cfg.mediaDir, target);
+    const root = safeFolder(cfg, target);
     if (root.birthtimeMs !== plan.created) throw new Detailed("The book's folder changed during the rename", `Check ${old}`);
-    realFolder(cfg.mediaDir, path.dirname(old));
+    safeFolder(cfg, path.dirname(old));
     move(target, old);
   }
-  const root = realFolder(cfg.mediaDir, old);
+  const root = safeFolder(cfg, old);
   if (root.birthtimeMs !== plan.created) throw new Detailed("The book's folder changed during the rename", `Check ${old}`);
   function restore(from: string, to: string, expected: string) {
     const source = path.join(old, from), dest = path.join(old, to);
     for (const file of [source, dest]) {
       if (!file.startsWith(old + "/")) throw new Error("Invalid rename path");
-      realFolder(cfg.mediaDir, path.dirname(file));
+      safeFolder(cfg, path.dirname(file));
     }
     if (lstatSync(dest, { throwIfNoEntry: false }) && identity(dest) === expected) return;
     if (identity(source) !== expected) throw new Detailed("A file changed during the rename", `Check ${source}`);

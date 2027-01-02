@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Library, download and recycle bin folders can now be anywhere you've mounted in Fablarr's container, not only inside `/mnt/media`. So downloads can have their own disk or share, and you no longer need to mount everything above them. If hard links can't work between two folders, Fablarr says so and suggests copying. [Examples](docs/setup.md#folders).
+- If a library's disk is away, Fablarr no longer marks its books as gone.
 - Error messages now say what went wrong and what to check. If Fablarr can't find a file, it shows where it looked and where your download client saved it, instead of "Something went wrong (ENOENT)". Connection problems show the address that didn't answer, and a failed download names the indexer. Paths and addresses show only on Fablarr's own page, never in Library Card, Discord or the log.
 
 ## 1.3.0

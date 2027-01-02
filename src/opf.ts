@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Detailed } from "./errors.ts";
 import { bookFacts, bookFiles, holdsOthers, isBook, looksLikeOne } from "./importer.ts";
-import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { folders, inside, kinds, safeFolder, type Folders } from "./media.ts";
 import type { Store } from "./store.ts";
 import { flush, identity } from "./transfer.ts";
 import type { Item } from "./types.ts";
@@ -81,9 +81,14 @@ export function finishOpf(cfg: Folders, store: Store) {
   const plan = store.opfPlan();
   if (!plan) return;
   const { itemId, library, dir, temp, text, before } = plan;
-  // Its disk may be away. Don't wait for a library that's no longer in Settings.
-  if (!lstatSync(dir, { throwIfNoEntry: false }) && kinds.some((k) => folders(cfg, k).library === library) &&
+  // The settings may have changed since. Then nothing is touched, and the write is forgotten.
+  if (!kinds.some((k) => folders(cfg, k).library === library) || !inside(library, dir) || path.dirname(temp) !== dir ||
+      !/^\.fablarr-[a-f0-9-]{36}$/.test(path.basename(temp))) return store.saveOpfPlan();
+  // Its disk may be away.
+  if (!lstatSync(dir, { throwIfNoEntry: false }) &&
       !(lstatSync(library, { throwIfNoEntry: false }) && readdirSync(library).length)) throw new Detailed("The library is missing or empty", `Check ${library} and its disk`);
+  // The same goes if there's a link there now.
+  try { safeFolder(cfg, dir); } catch (e: any) { if (e.code && e.code !== "ENOENT") throw e; return store.saveOpfPlan(); }
   // The plan was saved first and the name is random, so this can only be ours.
   if (lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp);
   const file = path.join(dir, opfFile);
@@ -109,7 +114,7 @@ export async function saveOpf(cfg: Folders, store: Store, item: Item): Promise<"
   const { kind, path: dir } = item;
   const { library } = folders(cfg, kind);
   if (!dir || path.resolve(dir) !== dir || !dir.startsWith(library + "/")) return { left: "It isn't in the library folder" };
-  realFolder(cfg.mediaDir, dir);
+  safeFolder(cfg, dir);
   const books = bookFiles(dir).filter((f) => isBook(kind, f));
   if (!books.length) return { left: "Its folder has no book files" };
   // Someone may have said that files which look like several books are one, so an import is taken at its word.

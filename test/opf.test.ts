@@ -350,7 +350,7 @@ test("a restart at any point of a write leaves no temporary file, and the file i
 
 test("a plan is kept while its disk is away", async () => {
   const { app, cfg, dir, id } = await library();
-  const temp = dir + "/.fablarr-temp";
+  const temp = dir + "/.fablarr-" + "0".repeat(8) + "-0000-4000-8000-" + "0".repeat(12);
   writeFileSync(temp, "half");
   app.store.saveOpfPlan({ itemId: id, library: cfg.mediaDir + "/Ebooks", dir, temp, text: "x", before: null });
   app.store.close();

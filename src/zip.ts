@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { folders, kinds, safeFolder, type Folders } from "./media.ts";
 import { noSpace } from "./transfer.ts";
 import { lstatSync, readdirSync, statfsSync, unlinkSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
@@ -161,7 +161,7 @@ export function recoverArchives(cfg: Folders) {
   for (const kind of kinds) {
     const { library } = folders(cfg, kind);
     try {
-      realFolder(cfg.mediaDir, library);
+      safeFolder(cfg, library);
       for (const name of readdirSync(library)) {
         if (!/^\.fablarr-zip-[a-f0-9-]{36}\.partial$/.test(name)) continue;
         const file = path.join(library, name);

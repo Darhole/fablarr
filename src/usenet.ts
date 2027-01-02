@@ -6,7 +6,7 @@ import { Locked, type Config } from "./config.ts";
 import type { Torrent, TorrentFile } from "./download.ts";
 import { Detailed } from "./errors.ts";
 import { readJson, said, unreachable } from "./http.ts";
-import { folders, kinds, realFolder } from "./media.ts";
+import { folders, kinds, safeFolder } from "./media.ts";
 import type { Kind } from "./types.ts";
 import { xml } from "./xml.ts";
 
@@ -193,7 +193,7 @@ export function finishedFiles(cfg: Config, kind: Kind, job: Torrent, chosen = fa
     throw new Detailed("The finished job isn't in the download folder", `The client saved it in ${dir || "an unknown folder"}, and Fablarr expected it in ${remote}. Check Remote Path Mappings, and the category's folder in the client`);
   if (!relative) throw new Error("Each Usenet job needs its own folder");
   const local = path.join(downloads, relative);
-  realFolder(cfg.mediaDir, path.dirname(local));
+  safeFolder(cfg, path.dirname(local));
   const root = lstatSync(local);
   if (!chosen) {
     if (job.shared) throw new Error("Several jobs share these files. In Review, choose Match files and select only this book");

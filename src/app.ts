@@ -15,7 +15,7 @@ import { Discord } from "./discord.ts";
 import { Password } from "./password.ts";
 // What the app does: add books, search, download, follow and import.
 import path from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { folders, layout, folderProblem, kinds as KINDS, type Layout } from "./media.ts";
 import { Locked, type Config } from "./config.ts";
 import { AlreadyOwned, ownerMessage as message, publicMessage } from "./errors.ts";
@@ -83,8 +83,8 @@ export class App {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
-    try { finishOpf(cfg, this.store); } catch { /* Perhaps the disk is away. The next save tries again. */ }
     if (!this.connections.layoutProblem) {
+      try { finishOpf(cfg, this.store); } catch { /* Perhaps the disk is away. The next save tries again. */ }
       recoverArchives(cfg);
       try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); recoverImports(cfg, this.store); }
       catch { this.connections.layoutProblem = INTERRUPTED; }
@@ -273,7 +273,7 @@ export class App {
   scan(): void {
     if (this.store.moves().length) this.connections.layoutProblem = INTERRUPTED;
     this.folders = this.connections.layoutProblem ?? folderProblem(this.cfg);
-    if (this.connections.layoutProblem || !existsSync(this.cfg.mediaDir)) return;
+    if (this.connections.layoutProblem || !KINDS.some(k => existsSync(folders(this.cfg, k).library))) return;
     this.store.together(() => this.#scan());
   }
 
@@ -322,8 +322,13 @@ export class App {
         };
         this.store.addItem(kind, book, "have", f.path);
       }
+    // Without its disk, a library is missing or an empty mount point. Its books aren't gone.
+    const here = new Set(KINDS.filter(k => {
+      const { library, downloads } = folders(this.cfg, k);
+      try { return existsSync(downloads) && readdirSync(library).length > 0; } catch { return false; }
+    }));
     for (const item of this.store.items("have"))
-      if (item.path && !existsSync(item.path) && existsSync(folders(this.cfg, item.kind).downloads))
+      if (item.path && !existsSync(item.path) && here.has(item.kind))
         this.store.updateItem(item.id, { status: "attention", note: "Its library folder is gone" });
       else if (item.path && !item.format) this.store.updateItem(item.id, bookFacts(item.path, item.kind));
   }
