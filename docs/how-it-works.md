@@ -102,6 +102,7 @@ Covers load in your browser straight from Audible, Hardcover, Open Library and A
 | `src/password.ts`, `src/connections.ts` | First setup, sign-in and service settings |
 | `src/app.ts` | Ties it together: adding, searching, downloading, following and importing |
 | `src/match.ts` | Judges releases and puts them in order |
+| `src/archives.ts`, `src/zip.ts` | Finds extracted books beside rar files and streams selected zip entries to temporary files in the library |
 | `src/importer.ts` | Chooses the book files and scans the library |
 | `src/transfer.ts`, `src/naming.ts`, `src/rename.ts` | Imports, naming patterns and library renames |
 | `src/recycle.ts`, `src/upgrades.ts` | Recycle bin, restore, expiry, upgrade checks and move recovery |

@@ -35,14 +35,15 @@ async function flush(file: string) {
 }
 
 /** Reserve the final name exclusively. Even after a restart scans skip unfinished folders. */
-export async function transfer(target: string, sources: { from: string; to: string; size: number }[], method: Method,
+export async function transfer(target: string, sources: { from: string; to: string; size: number }[], method: Method | "staged",
   commit: (files: Imported[]) => string | void) {
   let final = target;
   const nodes = new Map<string, string>();
   // A copy has no node here, as Docker Desktop can give a new file another number moments later.
   const same = (file: string, original: string, stamp: string) =>
     unchanged(file, stamp) && (!nodes.has(original) || nodeId(file) === nodes.get(original));
-  for (const f of sources) nodes.set(f.from, nodeId(f.from));
+  // Zip staging files and their links are also new. Check their timestamps and size instead.
+  if (method !== "staged") for (const f of sources) nodes.set(f.from, nodeId(f.from));
   const planned = sources.map(f => ({ ...f, source: identity(f.from) }));
   const marker = path.join(target, incomplete);
   const dirs = [target];
@@ -72,7 +73,7 @@ export async function transfer(target: string, sources: { from: string; to: stri
         try { await fs.link(from, dest); }
         catch (e: any) {
           if (!["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"].includes(e.code)) throw e;
-          if (method !== "fallback") throw new Error("Hard links need a shared disk and mount with hard link support");
+          if (method !== "fallback" && method !== "staged") throw new Error("Hard links need a shared disk and mount with hard link support");
           copy = true;
         }
       }
@@ -87,11 +88,11 @@ export async function transfer(target: string, sources: { from: string; to: stri
       }
       const destination = identity(dest);
       made.push({ from, source, name: to, destination });
-      if (!copy) nodes.set(dest, nodeId(dest));
-      if (copy) await flush(dest);
-      if (lstatSync(dest).size !== size || (!copy && nodes.get(from) !== nodes.get(dest))) throw new Error("The imported file didn't match the download");
+      if (!copy && method !== "staged") nodes.set(dest, nodeId(dest));
+      if (copy || method === "staged") await flush(dest);
+      if (lstatSync(dest).size !== size || (!copy && method !== "staged" && nodes.get(from) !== nodes.get(dest))) throw new Error("The imported file didn't match the download");
     }
-    if (copy) for (const dir of [...dirs].reverse().concat(path.dirname(target))) await flush(dir).catch(() => {});
+    if (copy || method === "staged") for (const dir of [...dirs].reverse().concat(path.dirname(target))) await flush(dir).catch(() => {});
     if (made.some(f => !same(f.from, f.from, f.source) || !same(path.join(target, f.name), path.join(target, f.name), f.destination)))
       throw new Error("Files changed during import");
     unlinkSync(marker);

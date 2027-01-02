@@ -134,6 +134,16 @@ People ask on the Library Card page in Silo. By default everyone may, for 10 boo
 - Taking a book off the list yourself shows them their request as declined. If you add it back, they can follow it again.
 - Activity's history shows who asked for what.
 
+## Zip and rar files
+
+If a finished torrent or Usenet job has a zip and no loose book of the requested type, Fablarr opens the zip. It extracts only the files for your book, including extras such as a cover. EPUB and CBZ files stay whole. For several books, use **Review > Match files** and pick one at a time.
+
+Fablarr reads stored and deflated zip files. It refuses encrypted or nested archives, unsafe paths, links and duplicate names. A zip can have up to 5,000 entries. The download can expand to 20 GiB, with a limit of 200 times the compressed size per file.
+
+Fablarr doesn't open rar files. For torrents, extract the book inside the torrent’s own folder, by hand or with a tool such as Unpackerr. Wait a minute after extraction finishes, then choose **Review > Match files** if the download is waiting there. Fablarr won't scan a shared downloads folder for a single-file rar. For Usenet, have the client unpack the book in the finished job folder.
+
+If the download still contains a zip or rar, Fablarr keeps the originals and skips automatic cleanup, even with Usenet **Move**.
+
 ## Torrents you add yourself
 
 Use the download folder you chose for audiobooks or ebooks in **Settings > Media Management**. Then check how your client identifies the book type.

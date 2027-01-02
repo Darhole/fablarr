@@ -1,3 +1,5 @@
+import { recoverArchives } from "./zip.ts";
+import { downloadFiles } from "./archives.ts";
 import { clientJoin, clientKey, reportedPath, windows } from "./client-path.ts";
 import { attempt, blocked, blockedNote, retryLimit } from "./failures.ts";
 import { improvement, upgradable } from "./upgrades.ts";
@@ -76,6 +78,7 @@ export class App {
     this.store = new Store(cfg.dataDir);
     this.connections = new Connections(cfg, this.store);
     if (!this.connections.layoutProblem) {
+      recoverArchives(cfg);
       try { recoverMoves(cfg, this.store); recoverRename(cfg, this.store); }
       catch { this.connections.layoutProblem = INTERRUPTED; }
     }
@@ -731,10 +734,14 @@ export class App {
     return (await this.downloader.list(folders(this.cfg, kind).category)).find((t) => t.hashV1 === hash);
   }
 
-  async #files(kind: Kind, t: Torrent, chosen = false) {
-    if (t.hash.startsWith("u")) return finishedFiles(this.cfg, kind, t, chosen);
+  async #torrentFiles(kind: Kind, t: Torrent) {
     const files = await this.downloader.files(t.hash);
     return windows(reportedPath(t.savePath, folders(this.cfg, kind).remote)) ? files.map(f => ({ ...f, name: f.name.replaceAll("\\", "/") })) : files;
+  }
+
+  async #files(kind: Kind, t: Torrent, chosen = false) {
+    const files = t.hash.startsWith("u") ? finishedFiles(this.cfg, kind, t, chosen) : await this.#torrentFiles(kind, t);
+    return downloadFiles(this.cfg, kind, this.downloader, t, files, this.store);
   }
 
   blockAndRetry(hash: string) {
@@ -888,7 +895,7 @@ export class App {
       const previous = this.#unmatched.get(t.hashV1);
       if (d && t.done && previous?.signature === signature && previous.until > Date.now()
           && previous.revision === this.store.matchRevision) return;
-      const files = t.done ? await this.#files(kind, t) : [];
+      const files = t.done ? await this.#torrentFiles(kind, t) : [];
       if (this.store.download(t.hashV1)?.status !== d?.status) return; // ignored or assigned while waiting
       const old = t.done && alreadyLinked(kind, t.savePath, files, this.cfg, this.store);
       const { ignoreWords, preferWords } = this.store.settings();
@@ -943,7 +950,7 @@ export class App {
       return d?.status === "downloading" && d.itemId && d.itemId === owner ? { ...d, itemId: d.itemId } : null;
     };
     try {
-      const all = await this.#files(initial.kind, t, !!picked?.files);
+      const { files: all, archived } = await this.#files(initial.kind, t, !!picked?.files);
       const savePath = hash.startsWith("u") ? folders(this.cfg, initial.kind).remote : t.savePath;
       const d = current();
       if (!d) return null;
@@ -963,7 +970,7 @@ export class App {
         throw new NeedsAttention("These files are already in the library, maybe as another book");
       const files = picked?.files ? onlyChosen(item.kind, all, picked.files) : all;
       const protocol = hash.startsWith("u") ? "usenet" : "torrent";
-      if (protocol === "usenet" && this.cfg.layout?.usenet === "move") {
+      if (!archived && protocol === "usenet" && this.cfg.layout?.usenet === "move") {
         const paths = files.map(f => clientJoin(savePath, f.name));
         if (t.shared || t.uncertain || paths.some(p => t.mayAlias?.(clientKey(p))) ||
             (this.#torrentConfigured() && !await separate(this.downloader, paths)))
@@ -976,7 +983,7 @@ export class App {
           this.store.saveDownload({ ...d, status: "imported", progress: 1, note: null });
           this.store.rememberFiles(item.id, made, d.name);
           const sent = this.store.sent(hash);
-          if (sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
+          if (!archived && sent && !sent.receipt && !picked && !t.shared && all.length === made.length)
             this.store.saveSent(hash, { ...sent, receipt: { itemId: item.id, path: t.savePath, files: made } });
           else if (sent?.receipt) this.store.saveSent(hash, { ...sent, receipt: undefined });
         };
@@ -1002,7 +1009,7 @@ export class App {
           recordImport();
           this.store.log(`${item.title} is in the library`, item.id);
         });
-      }, upgrade ? item.path! : undefined, this.store);
+      }, upgrade ? item.path! : undefined, this.store, archived);
       return null;
     } catch (e) {
       const problem = e instanceof NeedsAttention ? e.message : `Couldn't import it. ${message(e)}`;
@@ -1035,7 +1042,7 @@ export class App {
     const d = this.store.download(hash);
     const t = d && (await this.#job(d.kind, hash));
     if (!t) throw new Error("That download isn't in the download client");
-    return { groups: groupFiles(d.kind, await this.#files(d.kind, t, true), formatOrder(d.kind, this.store.settings())) };
+    return { groups: groupFiles(d.kind, (await this.#files(d.kind, t, true)).files, formatOrder(d.kind, this.store.settings())) };
   }
 
   /** A person says which book a download is, and which of its files if it holds several. */
@@ -1048,7 +1055,7 @@ export class App {
       if (hash.startsWith("u") && (!t || t.problem)) throw new Error("Check this job in the Usenet client");
       if (files && !t?.done) throw new Error("Wait until the download finishes, then choose its files");
       if (t?.done) {
-        const all = await this.#files(d.kind, t, !!files);
+        const { files: all } = await this.#files(d.kind, t, !!files);
         planFiles(d.kind, files ? onlyChosen(d.kind, all, files) : all, true, formatOrder(d.kind, this.store.settings()));
       }
       // Everything is checked before anything changes.
