@@ -28,9 +28,9 @@ export function makeTorrent(name: string): Buffer {
   ]);
 }
 
-export interface FakeRelease { title: string; seeders: number; file: string; indexerId?: number; size?: number; downloadUrl?: string }
+export interface FakeRelease { title: string; seeders: number; file: string; indexerId?: number; size?: number; downloadUrl?: string; categories?: { id: number }[] }
 
-export async function fakeProwlarr(results: (query: string, category: string) => FakeRelease[]) {
+export async function fakeProwlarr(results: (query: string, categories: string[]) => FakeRelease[]) {
   const searches: URLSearchParams[] = [];
   const requests: string[] = [];
   let base = "";
@@ -45,7 +45,7 @@ export async function fakeProwlarr(results: (query: string, category: string) =>
         { id: 2, name: "Another Library", protocol: "torrent", enable: true }]);
     if (url.pathname === "/api/v1/search") {
       searches.push(url.searchParams);
-      return json(results(url.searchParams.get("query")!, url.searchParams.get("categories")!).map((r) => ({
+      return json(results(url.searchParams.get("query")!, url.searchParams.getAll("categories")).map((r) => ({
         protocol: "torrent", indexer: "Example Books", indexerId: 1, size: 400e6,
         downloadUrl: `${base}/1/download?file=${encodeURIComponent(r.file)}`, ...r,
       })));
