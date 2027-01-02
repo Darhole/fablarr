@@ -166,7 +166,7 @@ export function createWebServer(app: App): Server {
   function items() {
     const choices = store.choices();
     const series = store.series();
-    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), seriesTotal: series.get(i.seriesId ?? "")?.total ?? null, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
+    return store.items().map(({ description: _d, ...i }) => ({ ...i, key: bookKey(i), ...(i.was && { was: { ...i.was, key: bookKey(i.was) } }), seriesTotal: series.get(i.seriesId ?? "")?.total ?? null, choices: i.status === "wanted" || i.status === "attention" ? (choices.get(i.id) ?? 0) : 0 }));
   }
   /** The key says when two results are the same book, so the page and the list always agree. */
   const withKeys = <T extends Book>(books: T[]) => books.map((b) => ({ ...b, key: bookKey(b) }));

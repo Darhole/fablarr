@@ -34,6 +34,8 @@ To correct a library book yourself, open it and choose **Edit details**. You can
 
 If one series shows up twice, such as *Heroes Of Olympus* and *The Heroes of Olympus*, open the one you don't want and choose **Merge series**. Pick the other one and press **Merge**. Its audiobooks and ebooks all move and keep their numbers, including those on **Wanted** or still downloading. To rename a series, type a new name instead.
 
+If Fablarr has the wrong book, use [Match book](#match-a-book-by-hand) instead. After an edit or a merge, Fablarr remembers the book's old title and series, so it isn't added and downloaded again under that name. If you edited one book into another, Fablarr would say you own both. **Match book** clears the old name.
+
 There's no undo for a merge. To take a book back out, edit it.
 
 Your files and folders stay as they are, and scans keep your changes. If you [save details for other apps](setup.md#book-details-for-other-apps), those files are updated. **Rename existing books** uses the new details if you run it later. A library book that's being downloaded again can't be edited until that finishes.

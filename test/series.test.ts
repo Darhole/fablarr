@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { App } from "../src/app.ts";
 import { identity } from "../src/transfer.ts";
-import { norm } from "../public/ownership.js";
+import { norm, ownership } from "../public/ownership.js";
+import { bookKey } from "../src/lookup.ts";
 import { book, harbor, serveApp, setup, signedIn } from "./setup.ts";
 
 const heroes = (title: string, seriesNo: string | null, o = {}) =>
@@ -30,7 +31,7 @@ test("editing a library book keeps its recording, files and folder, and updates 
   const url = await serveApp(app) + "/api/items/" + id + "/details";
   const post = (data: object) => signedIn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
   assert.equal((await post({ title: "The Glass Harbour", author: "Mira Holloway", series: "Tidewater", seriesNo: "3.1" })).status, 200);
-  assert.deepEqual(app.store.item(id), { ...before, title: "The Glass Harbour", authors: ["Mira Holloway"], seriesNo: "3.1", size: app.store.item(id).size });
+  assert.deepEqual(app.store.item(id), { ...before, title: "The Glass Harbour", authors: ["Mira Holloway"], seriesNo: "3.1", was: { title: before.title, authors: before.authors, series: "Tidewater", seriesNo: "2", seriesId: "T1" }, size: app.store.item(id).size });
   assert.match(readFileSync(file, "utf8"), /"calibre:series" content="Tidewater"\/>\n.*"calibre:series_index" content="3.1"/);
   assert.equal(identity(dir + "/book.m4b"), stamp);
   assert.equal((await post({ title: "The Glass Harbour", author: "Mira Holloway", series: "Tidewater", seriesNo: "three" })).status, 400);
@@ -134,7 +135,7 @@ test("merging moves both kinds and every status, and leaves downloads alone", as
   const post = (from: string, into: string) => signedIn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, into }) });
   const answer = await post("Heroes Of Olympus", "The Heroes of Olympus");
   assert.deepEqual([answer.status, await answer.json()], [200, { moved: 5 }]);
-  assert.deepEqual(store.items(), before.map(i => i.id === other.id ? i : { ...i, series: "The Heroes of Olympus", seriesId: "H2", size: store.item(i.id).size }));
+  assert.deepEqual(store.items(), before.map(i => i.id === other.id ? i : { ...i, series: "The Heroes of Olympus", seriesId: "H2", was: i.was ?? { title: i.title, authors: i.authors, series: i.series, seriesNo: i.seriesNo, seriesId: i.seriesId }, size: store.item(i.id).size }));
   assert.deepEqual(store.downloads(), downloads);
   assert.equal(app.results(wanted.id).length, 1);
   assert.match(readFileSync(file, "utf8"), /"calibre:series" content="The Heroes of Olympus"/);
@@ -165,4 +166,61 @@ test("the merge form suggests the same series under another name, sends the exac
   await submit!({ preventDefault() {} });
   assert.deepEqual(sent, { path: "/series/merge", from: "Heroes Of Olympus ", into: "The Heroes of Olympus" });
   assert.equal(location.hash, "#library?series=The Heroes of Olympus");
+});
+
+const curse = (title: string, o = {}) => book(title, { series: "Percy Jackson and the Olympians", seriesNo: "3", seriesId: "P1", ...o });
+
+test("a book is still owned under its old title and series, on the page and the server, until it's matched again", async () => {
+  const { app } = await setup();
+  const { store } = app;
+  const url = await serveApp(app);
+  const { id } = store.addItem("audiobook", curse("The Titan's Curse"), "have", "/t");
+  store.addItem("audiobook", curse("The Lightning Thief", { series: "Percy Jackson", seriesNo: "1", seriesId: "P2" }), "have", "/l");
+  const old = [curse("The Titan's Curse"), curse("Percy Jackson and the Titan's Curse")];
+  const owned = async (b: typeof old[0], kind: "audiobook" | "ebook" = "audiobook") => {
+    const { items } = await (await signedIn(url + "/api/state")).json() as any;
+    const page = ownership(items)(kind, { ...b, key: bookKey(b) } as any)?.id ?? null;
+    assert.equal(store.findItem(kind, b)?.id ?? null, page);
+    return page;
+  };
+  await app.mergeSeries("Percy Jackson and the Olympians", "Percy Jackson");
+  for (const b of old) assert.equal(await owned(b), id);
+  await app.setDetails(id, { title: "Titan", authors: ["Mira West"], series: "Percy Jackson", seriesNo: "3" });
+  await app.setDetails(id, { title: "Atlas", authors: ["Mira West"], series: null, seriesNo: null });
+  for (const b of old) {
+    assert.equal(await owned(b), id);
+    assert.equal(app.add("audiobook", b).id, id); // so nothing new is searched for
+    assert.equal(await owned(b, "ebook"), null);
+  }
+  assert.equal(await owned(curse("The Battle of the Labyrinth", { seriesNo: "4" })), null);
+  await app.matchBook(id, book("Atlas", { sourceId: "test:9" }));
+  for (const b of old) assert.equal(await owned(b), null);
+  assert.equal(app.add("audiobook", old[0]!).status, "wanted");
+});
+
+test("old names don't stop a match, a folder of its own, or an automatic search for another book", async () => {
+  const { app, cfg, id } = await scanned();
+  await app.setDetails(id, { title: "South", authors: ["Mira West"], series: null, seriesNo: null });
+  const dir = cfg.mediaDir + "/Audiobooks/Mira West/North (Unabridged)";
+  mkdirSync(dir);
+  writeFileSync(dir + "/book.m4b", "another");
+  const other = app.store.addItem("audiobook", book("East"), "have", "/e");
+  await app.matchBook(other.id, book("North"));
+  assert.equal(app.store.item(other.id).title, "North");
+  app.store.removeItem(other.id);
+  app.scan();
+  assert.deepEqual(app.store.items().map(i => [i.title, i.status]), [["South", "have"], ["North (Unabridged)", "have"]]);
+
+  app.store.addItem("audiobook", heroes("The Lost Hero", "1"), "have", "/h");
+  const wanted = app.store.addItem("audiobook", heroes("The Mark of Athena", "3"), "wanted", null);
+  await app.mergeSeries("Heroes Of Olympus", "Olympus");
+  assert.equal(app.store.findItem("audiobook", app.store.item(wanted.id))?.id, wanted.id);
+});
+
+test("the first lookup puts the catalogue's name in place of the folder's", async () => {
+  const { app, id } = await scanned();
+  app.lookup.find = async () => [heroes("South: A Novel", "9")];
+  await app.setDetails(id, { title: "South", authors: ["Mira West"], series: "Sea", seriesNo: "4" });
+  await app.fillDetails();
+  assert.deepEqual(app.store.item(id).was, { title: "South: A Novel", authors: ["Mira West"], series: "Heroes Of Olympus", seriesNo: "9", seriesId: "H1" });
 });

@@ -1,4 +1,4 @@
-import { preferOwned, sameSeriesBook } from "../public/ownership.js";
+import { orRenamed, preferOwned, sameSeriesBook } from "../public/ownership.js";
 import type { Block } from "./failures.ts";
 import type { Entry, Move } from "./recycle.ts";
 import type { Unfinished } from "./unfinished.ts";
@@ -209,14 +209,20 @@ export class Store {
     const row = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND key = ?").get(kind, bookKey(book));
     return row ? this.#item(row) : null;
   }
+  /** Finds a book under any name it's known by. `except` is for moving one to another entry, where only current names count. */
   findItem(kind: Kind, book: Pick<Book, "title" | "authors"> & Partial<Book>, except?: number): Item | null {
     const found = this.exactItem(kind, book);
     const exact = found?.id === except ? null : found;
-    if (exact?.status === "have" || !book.seriesId || !book.seriesNo) return exact;
-    const candidates = this.#db.prepare(`SELECT * FROM items WHERE kind = ?
+    if (exact?.status === "have") return exact;
+    const candidates = !book.seriesId || !book.seriesNo ? [] : this.#db.prepare(`SELECT * FROM items WHERE kind = ?
       AND json_extract(book, '$.seriesId') = ? AND json_extract(book, '$.seriesNo') = ?`)
       .all(kind, book.seriesId, book.seriesNo);
-    return preferOwned(book, exact, candidates.filter(r => r.id !== except).map(r => this.#item(r)));
+    const match = preferOwned(book, exact, candidates.filter(r => r.id !== except).map(r => this.#item(r)));
+    if (except !== undefined) return match;
+    const key = bookKey(book);
+    const renamed = this.#db.prepare("SELECT * FROM items WHERE kind = ? AND json_extract(book, '$.was') IS NOT NULL ORDER BY id")
+      .all(kind).map(r => this.#item(r)).filter(({ was }) => bookKey(was!) === key || sameSeriesBook(was!, book));
+    return orRenamed(match, renamed) ?? null;
   }
   /** Books never looked up come before those missing just a cover or description. */
   missingDetails() {
@@ -300,8 +306,8 @@ export class Store {
       if (item.status !== "have" || !item.path) throw new Error("Choose a book in the library");
       this.#notArriving(id);
       const renamed = change.title !== item.title || JSON.stringify(change.authors) !== JSON.stringify(item.authors);
-      const book: Book & Pick<Item, "matchedFolder"> = {
-        ...this.#savedBook(id), ...change,
+      const book: Book & Pick<Item, "matchedFolder" | "was"> = {
+        ...this.#savedBook(id), ...change, was: this.#wasOf(item),
         seriesId: change.series === item.series ? item.seriesId : change.series && this.seriesIdOf(change.series, item.kind),
       };
       // The first lookup fills in blanks, but one left when changing the series or number is meant to be there.
@@ -319,8 +325,9 @@ export class Store {
       const moved = this.items().filter((i) => i.series === from);
       if (!moved.length) throw new Error("That series has no books any more");
       const ids = new Map([...new Set(moved.map((i) => i.kind))].map((kind) => [kind, this.seriesIdOf(into, kind)]));
-      for (const { id, kind, seriesId } of moved) {
-        this.updateBook(id, { ...this.#savedBook(id), series: into, seriesId: ids.get(kind) ?? seriesId });
+      for (const item of moved) {
+        const { id, kind, seriesId } = item;
+        this.updateBook(id, { ...this.#savedBook(id), series: into, seriesId: ids.get(kind) ?? seriesId, was: this.#wasOf(item) } as Book);
         this.log(`Moved from the series ${from} to ${into}`, id);
       }
       this.matchRevision++;
@@ -336,6 +343,10 @@ export class Store {
   /** As it was saved, so a book that was never looked up can still be told apart. */
   #savedBook(id: number): Book {
     return JSON.parse(String(this.#db.prepare("SELECT book FROM items WHERE id = ?").get(id)!.book));
+  }
+  /** The first name counts, as that's the catalogue's. */
+  #wasOf({ was, title, authors, series, seriesNo, seriesId }: Item): Item["was"] {
+    return was ?? { title, authors, series, seriesNo, seriesId };
   }
   #folderOf(item: Item) {
     return item.matchedFolder?.path === item.path ? item.matchedFolder : { path: item.path!, title: item.title, node: folderId(item.path!) };

@@ -311,7 +311,7 @@ export class App {
           this.store.updateItem(previous.id, { status: "have", path: f.path, note: null });
           continue;
         }
-        const known = this.store.findItem(kind, { title: f.title, authors: [f.author] });
+        const known = this.store.exactItem(kind, { title: f.title, authors: [f.author] });
         if (known) {
           if (known.status !== "have" || !known.path || !existsSync(known.path)) this.store.updateItem(known.id, { status: "have", path: f.path, note: null });
           continue;
@@ -383,9 +383,10 @@ export class App {
       (await this.lookup.find(`${item.title} ${item.authors[0]}`)).find((b) => bookKey(b) === bookKey(item));
     if (!match) return bookOf(item);
     // Folder names, and anything corrected by hand, stay in charge of the title, author and series.
-    const { title, authors, series, seriesNo, seriesId, matchedFolder } = item;
+    const { title, authors, series, seriesNo, seriesId, matchedFolder, was } = item;
     return { ...match, title, authors, series: series ?? match.series, seriesNo: seriesNo ?? match.seriesNo,
-      seriesId: seriesId ?? match.seriesId, ...(matchedFolder && { matchedFolder }) };
+      seriesId: seriesId ?? match.seriesId, ...(matchedFolder && { matchedFolder }),
+      ...(was && { was: { title: match.title, authors: match.authors, series: match.series, seriesNo: match.seriesNo, seriesId: match.seriesId } }) };
   }
 
   // Searching
@@ -570,7 +571,8 @@ export class App {
   setEdition(itemId: number, edition: Book): void {
     const item = this.#changeable(itemId);
     if (bookKey(edition) !== bookKey(item)) throw new Error("That's a different book");
-    this.store.updateBook(itemId, { ...edition, series: item.series ?? edition.series, seriesNo: item.seriesNo ?? edition.seriesNo, seriesId: item.seriesId ?? edition.seriesId });
+    this.store.updateBook(itemId, { ...edition, series: item.series ?? edition.series, seriesNo: item.seriesNo ?? edition.seriesNo, seriesId: item.seriesId ?? edition.seriesId,
+      ...(item.was && { was: item.was }) } as Book);
     if (item.kind === "audiobook") this.store.updateItem(itemId, { wantNarrator: edition.narrators[0] ?? null });
     this.#judgeAgain(itemId);
   }

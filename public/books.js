@@ -128,7 +128,7 @@ function edit(item, narrator = false) {
     form.append(line("Match only versions that name this narrator. Leave blank for any narrator."));
     field("narrator", "Narrator", item.wantNarrator);
   } else {
-    if (item.status === "have") form.append(line("Your files and folder names stay the same."));
+    if (item.status === "have") form.append(line("Your files and folder names stay the same. If this is the wrong book, use Match book instead."));
     field("title", "Title", item.title, true);
     field("author", "Author", item.authors[0], true);
     form.append(h("label", {}, "Series", seriesInput({ name: "series", value: item.series ?? "" })));

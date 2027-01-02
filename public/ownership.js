@@ -68,9 +68,20 @@ export function preferOwned(book, exact, candidates) {
   return match;
 }
 
+/**
+ * The same for books whose names were changed by hand, by what they were called before.
+ * @template {{status: string}} T
+ * @param {T | null | undefined} match
+ * @param {T[]} renamed
+ */
+export function orRenamed(match, renamed) {
+  if (match?.status === "have" || !renamed.length) return match;
+  return renamed.find(item => item.status === "have") ?? match ?? renamed[0];
+}
+
 /** Build once per library snapshot. The server supplies the exact book keys. */
 export function ownership(items) {
-  const exact = new Map(), series = new Map();
+  const exact = new Map(), series = new Map(), renamed = items.filter(item => item.was);
   const slot = (kind, b) => JSON.stringify([kind, b.seriesId, b.seriesNo]);
   for (const item of items) {
     const id = item.kind + item.key;
@@ -80,5 +91,6 @@ export function ownership(items) {
     if (!series.has(key)) series.set(key, []);
     series.get(key).push(item);
   }
-  return (kind, book) => preferOwned(book, exact.get(kind + book.key), series.get(slot(kind, book)));
+  return (kind, book) => orRenamed(preferOwned(book, exact.get(kind + book.key), series.get(slot(kind, book))),
+    renamed.filter(item => item.kind === kind && (item.was.key === book.key || sameSeriesBook(item.was, book))));
 }
