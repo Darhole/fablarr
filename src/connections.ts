@@ -63,7 +63,8 @@ export class Connections {
       try {
         const data: Layout & { root?: string } = JSON.parse(saved.layout);
         // Up to 1.3.0 every folder was inside the media folder, so one outside means that it moved.
-        if (data.root ? data.root !== cfg.mediaDir : kinds.some(k => !inside(cfg.mediaDir, data[k].library) || !inside(cfg.mediaDir, data[k].downloads)))
+        const { root } = data, dirs = kinds.flatMap(k => [data[k].library, data[k].downloads]);
+        if (root ? root !== cfg.mediaDir && dirs.some(d => inside(root, d) || inside(cfg.mediaDir, d)) : dirs.some(d => !inside(cfg.mediaDir, d)))
           throw new Error("The media folder changed");
         cfg.layout = layout(cfg, data);
       } catch {

@@ -162,7 +162,7 @@ For a client that isn't in Docker, the settings are:
 | Audiobooks | `/mnt/media/audio/Library` | `/mnt/media/audio/Incoming` | `/srv/audio/Incoming` |
 | Ebooks | `/mnt/media/books/Library` | `/mnt/media/books/Ready` | `/srv/books/Ready` |
 
-**Downloads on their own disk or share.** Put these two lines in `compose.yml` in place of the media one, keep the `/config` line, and run `docker compose up -d`:
+**Downloads on their own disk or share.** First create `Audiobooks` and `Ebooks` in both `/srv/media` and `/srv/downloads` on the server, owned by the account in `compose.yml`. Then put these two lines in `compose.yml` in place of the media one, keep the `/config` line, and run `docker compose up -d`:
 
 ```yaml
       - /srv/media:/mnt/media

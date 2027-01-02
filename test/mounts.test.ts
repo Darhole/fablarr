@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { test } from "node:test";
 import { App } from "../src/app.ts";
 import { folderProblem, layout, mountOf, safeFolder, type Layout, type Method } from "../src/media.ts";
+import { finishOpf } from "../src/opf.ts";
 import { forever, rules } from "../src/seeding.ts";
+import { Store } from "../src/store.ts";
 import { createdAt, identity } from "../src/transfer.ts";
 import { finish, tempDir, testConfig } from "./fakes.ts";
 import { addByHand, book, setup } from "./setup.ts";
@@ -93,10 +95,10 @@ test("only works inside the chosen folders, and never through a link on the way"
 test("refuses the system's folders, Fablarr's own and ones that overlap", async () => {
   const { cfg, books, data } = await apart();
   const library = (dir: string) => () => layout(cfg, { ...data, audiobook: { ...data.audiobook, library: dir } });
-  for (const dir of ["/", "/app/books", "/etc", "/usr/share", "/proc/1", "/run/secrets", "/lib", cfg.dataDir, cfg.dataDir + "/books", cfg.mediaDir])
+  for (const dir of ["/", "/app/books", "/etc", "/usr/share", "/proc/1", "/run/secrets", "/run", "/run/media", "/lib", cfg.dataDir, cfg.dataDir + "/books", cfg.mediaDir])
     assert.throws(library(dir), /Choose (a|another) folder/, dir);
   for (const dir of [data.audiobook.downloads, data.audiobook.downloads + "/x", data.ebook.library, books]) assert.throws(library(dir), /Use separate/, dir);
-  for (const dir of ["/books", "/downloads/audio", "/library/x", "/data"]) assert.ok(library(dir)());
+  for (const dir of ["/books", "/downloads/audio", "/library/x", "/data", "/run/media/jo/disk/Audiobooks"]) assert.ok(library(dir)());
 });
 
 test("the client is taken to use the same path, unless a mapping or the media folder says otherwise", () => {
@@ -151,24 +153,49 @@ test("cleanup deletes the original outside the media folder, once the torrent ha
   assert.ok(existsSync(books + "/Audiobooks/Mira West/Low Tide/a.m4b"));
 });
 
-test("moving MEDIA_DIR pauses until the paths are checked, including settings from 1.3.0", async () => {
-  const { app, cfg, data } = await apart();
+test("moving MEDIA_DIR pauses until the paths are checked, unless no folder is in it", async () => {
+  const { app, cfg } = await setup();
+  await app.saveLayout(app.connections.media(cfg));
+  const folder = testConfig().mediaDir;
+  const opened = (mediaDir: string) => { const next = new App({ ...cfg, layout: undefined, mediaDir }); next.scan(); return next; };
   app.store.close();
-  const open = (mediaDir: string) => {
-    const next = new App({ ...cfg, layout: undefined, mediaDir });
-    next.scan();
-    return next;
-  };
-  assert.equal(open(cfg.mediaDir).folders, null);
-  const moved = open("/elsewhere");
-  assert.match(moved.folders!, /paused/);
-  await moved.saveLayout(data);
-  assert.equal(moved.folders, null);
-  const saved = JSON.parse(moved.store.connections().layout!);
-  delete saved.root;
-  moved.store.saveConnections({ ...moved.store.connections(), layout: JSON.stringify(saved) }, "");
-  moved.store.close();
-  assert.match(open("/elsewhere").folders!, /paused/);
+  assert.equal(opened(cfg.mediaDir).folders, null);
+  assert.match(opened(folder).folders!, /paused/);
+  // 1.3.0 didn't save which media folder the settings were for.
+  const older = opened(cfg.mediaDir);
+  const { root, ...saved } = JSON.parse(older.store.connections().layout!);
+  assert.equal(root, cfg.mediaDir);
+  older.store.saveConnections({ ...older.store.connections(), layout: JSON.stringify(saved) }, "");
+  older.store.close();
+  assert.equal(opened(cfg.mediaDir).folders, null);
+  assert.match(opened(folder).folders!, /paused/);
+
+  const away = await apart();
+  away.app.store.close();
+  const next = new App({ ...away.cfg, layout: undefined, mediaDir: "/elsewhere" });
+  next.scan();
+  assert.equal(next.folders, null);
+});
+
+test("settings from 1.3.0 under /run/media still open and save", () => {
+  const root = "/run/media/jo/disk";
+  const cfg = testConfig({ mediaDir: root, qbitMediaDir: root });
+  const store = new Store(cfg.dataDir);
+  const kind = (n: string) => ({ library: `${root}/${n}`, downloads: `${root}/Downloads/${n}`, remote: "", category: n, naming: "series" });
+  store.saveConnections({ layout: JSON.stringify({ torrent: "link", usenet: "link", audiobook: kind("Audiobooks"), ebook: kind("Ebooks") }) }, "");
+  store.close();
+  const app = new App(cfg);
+  assert.equal(app.connections.layoutProblem, null);
+  app.connections.saveLayout(cfg, app.connections.media(cfg));
+});
+
+test("an interrupted details save in an unreadable old library doesn't block later ones", async () => {
+  const { app, cfg, books } = await apart();
+  const old = books + "/old";
+  symlinkSync(old, old); // reading anything below it fails
+  app.store.saveOpfPlan({ itemId: 1, library: old, dir: old + "/Book", temp: old + "/Book/.fablarr-" + randomUUID(), text: "x", before: null });
+  finishOpf(cfg, app.store);
+  assert.equal(app.store.opfPlan(), undefined);
 });
 
 test("a link named as MEDIA_DIR inside a library can't lead out of it", async () => {
@@ -190,7 +217,7 @@ for (const change of ["a link", "another library", "paused"])
     const library = change === "another library" ? books + "/Audiobooks/Mira West" : books + "/Audiobooks";
     app.store.saveOpfPlan({ itemId: 1, library, dir, temp: dir + "/" + name, text: "x", before: null });
     app.store.close();
-    const next = new App({ ...cfg, layout: undefined, mediaDir: change === "paused" ? "/elsewhere" : cfg.mediaDir });
+    const next = new App({ ...cfg, layout: undefined, mediaDir: change === "paused" ? books : cfg.mediaDir });
     assert.equal(readFileSync(dir + "/" + name, "utf8"), "mine");
     assert.equal(!!next.store.opfPlan(), change === "paused");
   });

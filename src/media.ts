@@ -68,7 +68,8 @@ export function layout(cfg: Folders, data: Layout): Layout {
   for (const [i, dir] of roots.entries()) {
     if (dir === "/" || dir === path.resolve(cfg.mediaDir)) throw new Error(`Choose a folder inside ${dir}, not ${dir} itself`);
     if (cfg.dataDir && overlaps(dir, path.resolve(cfg.dataDir))) throw new Error(`Fablarr keeps its own records in ${cfg.dataDir}. Choose another folder`);
-    if (SYSTEM.some(s => overlaps(dir, s))) throw new Error(`${dir} belongs to the system or to Fablarr itself. Choose another folder`);
+    if (SYSTEM.some(s => overlaps(dir, s)) && !inside("/run/media", dir)) // where some systems put external drives
+      throw new Error(`${dir} belongs to the system or to Fablarr itself. Choose another folder`);
     if (roots.slice(i + 1).some(other => overlaps(dir, other))) throw new Error("Use separate library and download folders and recycle bins");
   }
   const [a, b] = [result.audiobook, result.ebook];
