@@ -144,9 +144,11 @@ Fablarr only removes downloads it sent itself and imported completely. It leaves
 
 ### Folders
 
-Set a library folder and a download folder for each book type, as Fablarr sees them. They have to be inside `/mnt/media`, separate from each other, and real folders without symbolic links. Fablarr needs to write to the libraries and read the downloads. On Linux, hard links usually also need its account to own the downloaded files, or be able to write to them. Give the two types different categories or labels. Deluge doesn't use those, so it needs a download folder of its own for each type.
+Set a library folder and a download folder for each book type, as Fablarr sees them. They can be anywhere you've mounted in its container. Keep them separate from each other, and use real folders without symbolic links on the way to them. Fablarr only works on files inside the folders you set here. Fablarr needs to write to the libraries and read the downloads. On Linux, hard links usually also need its account to own the downloaded files, or be able to write to them. Give the two types different categories or labels. Deluge doesn't use those, so it needs a download folder of its own for each type.
 
-Hard links only work if a library and its downloads are on the same disk **and in the same Docker mount**. Audiobooks and ebooks can be on different disks. For the example below, first create `/srv/audio/Library`, `/srv/audio/Incoming`, `/srv/books/Library` and `/srv/books/Ready` on the server, owned by the account in `compose.yml`. Then put these two lines in `compose.yml` in place of the media one, and run `docker compose up -d`:
+Hard links only work if a library and its downloads are on the same disk **and in the same Docker mount**. If they aren't, Fablarr says so at the top of the page. Choose **Copy** or **Hard link, or copy if unsupported** under [Importing](#importing).
+
+**Two disks, with hard links.** Audiobooks and ebooks can be on different disks. For this example, first create `/srv/audio/Library`, `/srv/audio/Incoming`, `/srv/books/Library` and `/srv/books/Ready` on the server, owned by the account in `compose.yml`. Then put these two lines in `compose.yml` in place of the media one, and run `docker compose up -d`:
 
 ```yaml
       - /srv/audio:/mnt/media/audio
@@ -159,6 +161,31 @@ For a client that isn't in Docker, the settings are:
 |---|---|---|---|
 | Audiobooks | `/mnt/media/audio/Library` | `/mnt/media/audio/Incoming` | `/srv/audio/Incoming` |
 | Ebooks | `/mnt/media/books/Library` | `/mnt/media/books/Ready` | `/srv/books/Ready` |
+
+**Downloads on their own disk or share.** Mount both, and nothing else:
+
+```yaml
+      - /srv/media:/mnt/media
+      - /srv/downloads:/downloads
+```
+
+Set the library folders to `/mnt/media/Audiobooks` and `/mnt/media/Ebooks`, and the download folders to `/downloads/Audiobooks` and `/downloads/Ebooks`. Choose **Hard link, or copy if unsupported**. If the client also sees them as `/downloads`, you don't need a [Remote Path Mapping](#remote-path-mappings).
+
+### Unraid
+
+In the container's settings, add each of these with **Add another Path, Port, Variable, Label or Device**. Change the shares to your own.
+
+| Type | Container path or name | Host path or value |
+|---|---|---|
+| Path | `/config` | `/mnt/user/appdata/fablarr` |
+| Path | `/mnt/media` | `/mnt/user/Media` |
+| Path | `/downloads` | `/mnt/user/Downloads` |
+| Port | `8787` | `8787` |
+| Variable | `TRACKER_ACCESS` | `off`, until you [unlock it](#unlock-it) |
+
+Turn on **Advanced View** and put `--user 99:100` in **Extra Parameters**, so files belong to Unraid's usual account. Then set the folders as in the example above.
+
+Map only the shares Fablarr needs. Mapping all of `/mnt/user` would let it reach everything on the server.
 
 ### Names
 
@@ -210,7 +237,7 @@ The button lists what it left alone. If a file can't be saved, the book is still
 [Deleting books](using.md#delete-and-restore-books) and [upgrades](using.md#format-upgrades) both start off, and both need a recycle bin.
 
 1. Back up your library and Fablarr's database.
-2. On the server, make a bin folder for each book type, on the same disk as its library but outside the library and Downloads. With the default folders, make `Recycle/Audiobooks` and `Recycle/Ebooks` inside your media folder. In step 4, enter them as `/mnt/media/Recycle/Audiobooks` and `/mnt/media/Recycle/Ebooks`. In the two-disk example, make `/srv/audio/Recycle` and `/srv/books/Recycle`, and enter `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`.
+2. On the server, make a bin folder for each book type, on the same disk and in the same Docker mount as its library, but outside the library and Downloads. With the default folders, make `Recycle/Audiobooks` and `Recycle/Ebooks` inside your media folder. In step 4, enter them as `/mnt/media/Recycle/Audiobooks` and `/mnt/media/Recycle/Ebooks`. In the two-disk example, make `/srv/audio/Recycle` and `/srv/books/Recycle`, and enter `/mnt/media/audio/Recycle` and `/mnt/media/books/Recycle`.
 3. In **Settings > Media Management > Deleting and upgrades**, tick what you want. The bin settings then appear.
 4. Enter the bin folders and how many days to keep books. It starts at 30, and 0 keeps them forever. For upgrades, also choose the format that's good enough to stop at.
 5. Press **Save Media Management**.
@@ -219,7 +246,7 @@ Every hour, books past their days are deleted for good. That stops if you turn o
 
 ## Remote Path Mappings
 
-These are in **Settings > Media Management**. You need them if a client sees a download folder under a path that doesn't match **Media folder as the client sees it**. Enter the **full download folder as the client sees it**, as in the table above. Both paths have to lead to the same files.
+These are in **Settings > Media Management**. You need them if a client sees a download folder under another path. For a folder inside `/mnt/media`, leave it blank if it matches **Media folder as the client sees it**. For one anywhere else, leave it blank if the client uses the same path as Fablarr. Enter the **full download folder as the client sees it**, as in the table above. Both paths have to lead to the same files.
 
 ### A client on Windows
 
@@ -228,9 +255,9 @@ Fablarr and the client have to reach the same files, each by its own path. Say t
 1. Share that media folder from the Windows computer, and mount the share on the computer that runs Fablarr. If both run on the same computer, skip this.
 2. In `compose.yml`, mount the folder in Fablarr's container.
    - If your library is in that folder too, mount it as `/mnt/media`, as in [Install](#install).
-   - **If your library is somewhere else, keep its line** and add another below it, such as `- /path/to/share:/mnt/media/windows`.
+   - **If your library is somewhere else, keep its line** and add another below it, such as `- /path/to/share:/windows`.
    - Run `docker compose up -d`, so Fablarr can see it.
-3. In **Settings > Media Management**, set **Download folder** to the path inside Fablarr: `/mnt/media/Downloads/Audiobooks`, or `/mnt/media/windows/Downloads/Audiobooks` with the extra line.
+3. In **Settings > Media Management**, set **Download folder** to the path inside Fablarr: `/mnt/media/Downloads/Audiobooks`, or `/windows/Downloads/Audiobooks` with the extra line.
 4. On the same page, under **Remote Path Mappings**, enter the same folder as the client sees it: `D:\Media\Downloads\Audiobooks`. A network path such as `\\server\share\Audiobooks` works too.
 5. Do steps 3 and 4 for ebooks, then press **Save Media Management**.
 
@@ -267,7 +294,7 @@ These are environment variables. For a secret, add `_FILE` to the name and give 
 | `QBIT_API_KEY` | | For qBittorrent 5.2 or newer |
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | | Used when there's no API key |
 | `HARDCOVER_API_KEY` | | Optional |
-| `MEDIA_DIR` | `/mnt/media` | The media folder as Fablarr sees it |
+| `MEDIA_DIR` | `/mnt/media` | The media folder as Fablarr sees it. Used for the default folders. If you change it, check the folders in Settings |
 | `QBIT_MEDIA_DIR` | same as `MEDIA_DIR` | The media folder as the download client sees it. A Remote Path Mapping for a book type wins |
 | `DATA_DIR` | `/config` | Where it keeps its records |
 | `BIND`, `PORT` | `127.0.0.1`, `8787` | The container uses `0.0.0.0`, so other devices can open it |
@@ -358,6 +385,7 @@ Start with **Test** under the affected connection. A successful test checks the 
 | "Use a full client path such as…" | Enter the whole path, as the client shows it: `/data/Downloads`, `D:\Media\Downloads` or `\\server\share\Downloads`. It can't contain `..` |
 | "This download is a rar" or "This rar needs its own torrent folder" | Fablarr can't open rar files. See [zip and rar files](using.md#zip-and-rar-files). |
 | "Unfinished copy in the library" | An import was cut off. [Restart Fablarr](../FAQ.md#what-do-i-do-with-an-unfinished-copy) to clear it up. |
+| "…are on different disks or Docker mounts" | Hard links can't work between those two. Choose **Copy** or **Hard link, or copy if unsupported** under [Importing](#importing), or mount one folder that holds both. |
 | "Hard links need a shared disk and mount with hard link support" | Mount the folder that holds both the library and downloads once per disk. Separate Docker mounts can prevent hard links even on one disk. On Linux, also check who owns the downloaded files. |
 | "Fablarr isn't allowed to use…" | Check that the account in `compose.yml` owns the folder in the message, or can read the downloads and write to the library. |
 | "Nothing usable answered at…" | Use an address the container can reach. Inside it, `localhost` is Fablarr itself. |

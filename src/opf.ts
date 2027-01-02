@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Detailed } from "./errors.ts";
 import { bookFacts, bookFiles, holdsOthers, isBook, looksLikeOne } from "./importer.ts";
-import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { folders, kinds, safeFolder, type Folders } from "./media.ts";
 import type { Store } from "./store.ts";
 import { flush, identity } from "./transfer.ts";
 import type { Item } from "./types.ts";
@@ -109,7 +109,7 @@ export async function saveOpf(cfg: Folders, store: Store, item: Item): Promise<"
   const { kind, path: dir } = item;
   const { library } = folders(cfg, kind);
   if (!dir || path.resolve(dir) !== dir || !dir.startsWith(library + "/")) return { left: "It isn't in the library folder" };
-  realFolder(cfg.mediaDir, dir);
+  safeFolder(cfg, dir);
   const books = bookFiles(dir).filter((f) => isBook(kind, f));
   if (!books.length) return { left: "Its folder has no book files" };
   // Someone may have said that files which look like several books are one, so an import is taken at its word.

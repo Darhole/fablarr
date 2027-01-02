@@ -3,7 +3,7 @@ import { lstatSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "./clients.ts";
 import type { Config } from "./config.ts";
-import { folders, realFolder } from "./media.ts";
+import { folders, safeFolder } from "./media.ts";
 import { reached } from "./seeding.ts";
 import type { Store } from "./store.ts";
 import { nodeId, unchanged } from "./transfer.ts";
@@ -94,13 +94,13 @@ export async function cleanup(cfg: Config, store: Store, client: Client) {
     }
     function verified() {
       if (cfg.locked || store.itemIfThere(item.id)?.path !== item.path) return false;
-      realFolder(cfg.mediaDir, item.path!);
+      safeFolder(cfg, item.path!);
       return receipt!.files.every(f => {
         const saved = store.importedFile(f.from, f.source);
         if (!saved || saved.path !== item.path || saved.destination !== f.destination) return false;
         const dest = path.join(saved.path, saved.name);
-        realFolder(cfg.mediaDir, path.dirname(dest));
-        realFolder(cfg.mediaDir, path.dirname(f.from));
+        safeFolder(cfg, path.dirname(dest));
+        safeFolder(cfg, path.dirname(f.from));
         return same(dest, f.destination) && (moved || same(f.from, f.source));
       });
     }

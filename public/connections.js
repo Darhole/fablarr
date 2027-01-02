@@ -237,7 +237,7 @@ function media(layout, bin, formats, reload) {
       h("label", { class: "check" }, deletion, "Let Fablarr delete book files"), upgrades, upgradeHint, bins, binHints, entries),
     h("section", { class: "editor" }, h("h2", {}, "Remote Path Mappings"), line("Leave blank to use the media folder from Download Clients. Enter a path only if the client sees a different one, such as /data/Downloads/Audiobooks or D:\\Media\\Downloads\\Audiobooks."),
     mappings),
-    h("section", { class: "editor" }, line("Use full paths inside Fablarr. Saving scans the folders. New names are for books imported from now on."), result, h("div", { class: "actions" },
+    h("section", { class: "editor" }, line("Use full paths as Fablarr's container sees them. They can be in any folder you've mounted. Saving scans the folders. New names are for books imported from now on."), result, h("div", { class: "actions" },
       button("Rename existing books", chooseBooks), button("Save Media Management", async () => {
       const data = { deleteBooks: deletion.checked, saveDetails: saveDetails.checked, torrent: methods.torrent.value, usenet: methods.usenet.value };
       for (const [kind, fields] of Object.entries(inputs))

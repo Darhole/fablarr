@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } 
 import path from "node:path";
 import { norm } from "./match.ts";
 import { checkDestination, isBook } from "./importer.ts";
-import { folders, kinds, realFolder, type Folders } from "./media.ts";
+import { folders, kinds, mountOf, safeFolder, type Folders } from "./media.ts";
 import { identity, nodeId } from "./transfer.ts";
 import { Detailed, ownerMessage } from "./errors.ts";
 import { opfFile } from "./opf.ts";
@@ -29,9 +29,9 @@ export interface Move {
 export function binFolder(cfg: Folders, kind: Kind) {
   const { library, bin } = folders(cfg, kind);
   if (!bin) throw new Error("Set up the recycle bin in Media Management first");
-  const book = realFolder(cfg.mediaDir, library);
-  const trash = realFolder(cfg.mediaDir, bin);
-  if (book.dev !== trash.dev || book.ino === trash.ino) throw new Detailed("Use a separate recycle bin on the library disk", `${bin} has to be on the same disk and mount as ${library}, in a folder of its own`);
+  const book = safeFolder(cfg, library);
+  const trash = safeFolder(cfg, bin);
+  if (book.dev !== trash.dev || book.ino === trash.ino || mountOf(library) !== mountOf(bin)) throw new Detailed("Use a separate recycle bin on the library disk", `${bin} has to be on the same disk and mount as ${library}, in a folder of its own`);
   for (const k of kinds) {
     const f = folders(cfg, k);
     for (const dir of [f.library, f.downloads, ...(k !== kind && f.bin ? [f.bin] : [])]) {
@@ -46,7 +46,7 @@ const digest = (manifest: string[]) => createHash("sha256").update(JSON.stringif
 
 /** Never follow a link, descend into another book, or guess about unrecognized files. */
 function inspect(cfg: Folders, dir: string, kind: Kind) {
-  const root = realFolder(cfg.mediaDir, dir);
+  const root = safeFolder(cfg, dir);
   const dirs = [dir];
   const files = [];
   let size = 0;
@@ -102,7 +102,7 @@ function inside(cfg: Folders, move: Move) {
   for (const file of [move.from, move.to]) {
     if (path.resolve(file) !== file || (!file.startsWith(library + "/") && path.dirname(file) !== bin))
       throw new Detailed("The library or recycle bin folder has changed", `Set them back in Settings > Media Management, so they include ${file}`);
-    realFolder(cfg.mediaDir, path.dirname(file));
+    safeFolder(cfg, path.dirname(file));
   }
 }
 
@@ -188,9 +188,10 @@ export function restore(cfg: Folders, store: Store, id: string) {
   checkDestination(library, to, kind, store, item.id);
   const existing = store.exactItem(kind, item) ?? store.itemIfThere(item.id);
   if (existing && (existing.id !== item.id || existing.status !== "wanted")) throw new Error("This book is already on the list");
+  safeFolder(cfg, library);
   let parent = path.dirname(to);
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = path.dirname(parent);
-  realFolder(cfg.mediaDir, parent);
+  safeFolder(cfg, parent);
   mkdirSync(path.dirname(to), { recursive: true });
   run(cfg, store, [{ from: file, to, stamp, kind }], () => {
     const book = existing ?? store.restoreBook(item);
@@ -230,12 +231,12 @@ export function expire(cfg: Folders, store: Store, now = Date.now()) {
       }
       for (const f of tree.files) {
         const file = path.join(entry.file, f.name);
-        realFolder(cfg.mediaDir, path.dirname(file));
+        safeFolder(cfg, path.dirname(file));
         if (identity(file) !== f.identity || nodeId(file) !== tree.nodes.get(file)) throw new Detailed("A recycled file changed, so Fablarr stopped deleting this book", `Check ${entry.file}`);
         unlinkSync(file);
       }
       for (const d of tree.dirs.reverse()) {
-        realFolder(cfg.mediaDir, d);
+        safeFolder(cfg, d);
         if (nodeId(d) !== tree.nodes.get(d)) throw new Detailed("A recycled folder changed, so Fablarr stopped deleting this book", `Check ${d}`);
         rmdirSync(d);
       }

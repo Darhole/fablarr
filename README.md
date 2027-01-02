@@ -34,7 +34,7 @@ It works with one torrent client, one Usenet client or both:
 
 The client can run on another computer, [Windows included](docs/setup.md#a-client-on-windows), if Fablarr can reach the finished files too.
 
-Audiobooks and ebooks each have their own folders, which can be on different disks.
+Audiobooks and ebooks each have their own library and download folders, which can be on different disks or shares. There's an [Unraid example](docs/setup.md#unraid).
 
 <details>
 <summary>See the setup screens</summary>

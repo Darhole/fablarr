@@ -6,7 +6,7 @@ import { identity, incomplete, transfer, unchanged, type Imported } from "./tran
 import { fileNames, render, safeName, type Named } from "./naming.ts";
 import type { Store } from "./store.ts";
 import path from "node:path";
-import { folders, realFolder, type Folders } from "./media.ts";
+import { folders, realFolder, safeFolder, type Folders } from "./media.ts";
 import { FORMATS, formatOrder, norm, withoutZeros } from "./match.ts";
 import type { TorrentFile } from "./download.ts";
 import { Detailed } from "./errors.ts";
@@ -236,7 +236,7 @@ export function source(kind: Kind, savePath: string, name: string, cfg: Folders,
     throw new NeedsAttention(`The download isn't in the media folder. The client saved it in ${savePath}, and Fablarr expected it in ${remote}. Check Remote Path Mappings in Settings > Media Management`);
   const file = path.join(root, rel);
   try {
-    realFolder(cfg.mediaDir, strict ? path.dirname(file) : root);
+    safeFolder(cfg, strict ? path.dirname(file) : root);
     lstatSync(file);
   } catch (e: any) {
     if (e.code !== "ENOENT") throw e;
@@ -285,7 +285,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
     link.to = link.to.replace(/\s*:\s*/g, " - ");
   const sources = entries.length ? [] : inputs.map(f => source(item.kind, savePath, f.name, cfg, f.size, method !== "link" || !!beside));
   const { library } = folders(cfg, item.kind);
-  const targetStat = realFolder(cfg.mediaDir, library);
+  const targetStat = safeFolder(cfg, library);
   for (const kind of ["audiobook", "ebook"] as const) {
     const download = lstatSync(folders(cfg, kind).downloads, { throwIfNoEntry: false });
     if (download && download.dev === targetStat.dev && download.ino === targetStat.ino)
@@ -299,7 +299,7 @@ export async function importBook(item: Named, savePath: string, files: TorrentFi
   if ((method !== "link" || beside) && parent !== library) realFolder(library, parent);
   if (settings.naming === "custom") checkDestination(library, target, item.kind, store, item.id);
   mkdirSync(path.dirname(target), { recursive: true });
-  if (method !== "link" || beside) realFolder(cfg.mediaDir, path.dirname(target));
+  if (method !== "link" || beside) safeFolder(cfg, path.dirname(target));
   const put = (paths: string[]) => transfer(target, plan.map(({ to }, i) => ({ from: paths[i]!, to, size: inputs[i]!.size })),
     entries.length ? "staged" : method, made => commit(target, made),
     plan => store?.saveUnfinished(target, plan && { ...plan, target, library, downloads: settings.downloads, itemId: item.id }),
@@ -355,7 +355,7 @@ export function scanLibrary(cfg: Folders, kind: Kind, known = new Set<string>())
   };
   const found: Found[] = [];
   const { library, naming } = folders(cfg, kind);
-  try { realFolder(cfg.mediaDir, library); } catch { return []; }
+  try { safeFolder(cfg, library); } catch { return []; }
   // A custom book can be one level deep or many. Its saved path owns its disc folders too.
   const knownIds = new Set([...known].map(folderId));
   const parents = new Set<string>();

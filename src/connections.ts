@@ -1,7 +1,7 @@
 import { clientPath } from "./client-path.ts";
 import { address } from "./http.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { folders, layout, type Layout } from "./media.ts";
+import { folders, inside, kinds, layout, type Layout } from "./media.ts";
 import { type Config } from "./config.ts";
 import { Hardcover } from "./hardcover.ts";
 import { Prowlarr } from "./prowlarr.ts";
@@ -61,7 +61,11 @@ export class Connections {
     this.apply(cfg);
     if (saved.layout) {
       try {
-        cfg.layout = layout(cfg, JSON.parse(saved.layout));
+        const data: Layout & { root?: string } = JSON.parse(saved.layout);
+        // Up to 1.3.0 every folder was inside the media folder, so one outside means that it moved.
+        if (data.root ? data.root !== cfg.mediaDir : kinds.some(k => !inside(cfg.mediaDir, data[k].library) || !inside(cfg.mediaDir, data[k].downloads)))
+          throw new Error("The media folder changed");
+        cfg.layout = layout(cfg, data);
       } catch {
         this.layoutProblem = "Media paths changed. Imports and automatic searches are paused. Check the paths and press Save Media Management";
       }
@@ -150,7 +154,7 @@ export class Connections {
 
   saveLayout(cfg: Config, data: Layout) {
     const next = layout(cfg, data);
-    this.#store.saveConnections({ ...this.#store.connections(), layout: JSON.stringify(next) }, fingerprint(cfg.prowlarr.url));
+    this.#store.saveConnections({ ...this.#store.connections(), layout: JSON.stringify({ ...next, root: cfg.mediaDir }) }, fingerprint(cfg.prowlarr.url));
     cfg.layout = next;
     this.layoutProblem = null;
   }

@@ -228,7 +228,7 @@ test("custom media pairs map remote paths, keep hard links and scan all naming s
     assert.equal(statSync(downloads + "/one.m4b").ino, statSync(dir + "/one.m4b").ino);
     assert.equal(scanLibrary(cfg, "audiobook")[0]?.title, item.title);
     await assert.rejects(() => importBook(item, remote + "-elsewhere", [file("one.m4b")], cfg), /Mappings/);
-    for (const bad of [downloads, downloads + "/sub", library + "/../outside", "/outside"])
+    for (const bad of [downloads, downloads + "/sub", library + "/../outside", "/etc/books"])
       assert.throws(() => layout(cfg, { ...data, audiobook: { ...data.audiobook, library: bad } }));
     assert.throws(() => layout(cfg, { ...data, ebook: { ...data.ebook, remote: remote + "/child" } }));
   }

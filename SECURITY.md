@@ -27,7 +27,7 @@ This is a hobby project, so there's no promised response time. Only the latest v
 ### Your files
 
 - **Run it as an ordinary account, not root.** It needs to write to `data` and your libraries, and to read your downloads. It needs to write to Downloads if you turn on Move or deleting downloaded files. On Linux, hard links may need that too.
-- **Mount only your media.** Keep settings, backups and personal files out of that folder, and don't mount the same folder twice.
+- **Mount only your media and downloads.** Fablarr works only inside the folders you choose in Settings, but anything you mount is within its reach. Keep settings, backups and personal files out of that folder, and don't mount the same folder twice.
 - **Give each Usenet job its own folder,** and keep it in the client's history until it's imported.
 - **Editing a hard-linked book changes the download too.** They're the same file, so a tag editor can break seeding. Edit a separate copy. A hard link is no protection against damage either, so keep backups.
 
